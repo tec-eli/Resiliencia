@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.Serial;
+import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -288,7 +289,13 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
         if (overallDeadline.isEmpty()) {
             return false;
         }
-        return !clock.instant().isBefore(startInstant.plusMillis(overallDeadline.getAsLong()));
+        Instant deadline;
+        try {
+            deadline = startInstant.plusMillis(overallDeadline.getAsLong());
+        } catch (DateTimeException | ArithmeticException e) {
+            return false;
+        }
+        return !clock.instant().isBefore(deadline);
     }
 
     private record ExecutionResult<T>(Outcome<T> outcome, int attempts, FailureKind failureKind) {}

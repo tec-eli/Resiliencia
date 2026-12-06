@@ -155,6 +155,25 @@ class RetryPatternTest {
     }
 
     @Test
+    void should_returnFailureUntilAttemptsExhausted_when_overallDeadlineOverflows() {
+        var attempts = new AtomicInteger();
+        var retry = Retry.<String>create("retry-under-test")
+                .withMaxAttempts(3)
+                .withInitialDelay(10)
+                .withOverallDeadline(Long.MAX_VALUE)
+                .withShouldRetry(e -> true)
+                .withClock(new RecordingClock());
+
+        var outcome = retry.outcome(() -> {
+            attempts.incrementAndGet();
+            throw new RuntimeException("Always fails");
+        });
+
+        assertThat(outcome).isInstanceOf(Outcome.Failure.class);
+        assertThat(attempts).hasValue(3);
+    }
+
+    @Test
     void should_reportHasOwnDeadline_when_overallDeadlineConfigured() {
         var withDeadline = Retry.<String>create("retry-under-test").withOverallDeadline(1_000);
         var withoutDeadline = Retry.<String>create("retry-under-test");
