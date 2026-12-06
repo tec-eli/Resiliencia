@@ -259,8 +259,13 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
             return Optional.of(exhausted(attempt, e));
         }
 
+        var waitMs = Math.min(applyJitter(delayMs), maxDelayMs);
+        if (backoffReachesDeadline(startInstant, waitMs)) {
+            return Optional.of(exhausted(attempt, e));
+        }
+
         try {
-            sleep(Math.min(applyJitter(delayMs), maxDelayMs));
+            sleep(waitMs);
         } catch (InterruptedDuringBackoff interrupted) {
             emit(new RetryEvent.Interrupted(clock.instant(), name, attempt, e));
             return Optional.of(new ExecutionResult<>(new Outcome.Failure<>(e), attempt, FailureKind.INTERRUPTED));
@@ -286,16 +291,31 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
      * attempt. Always false when the deadline is disabled (the default).
      */
     private boolean deadlineExceeded(Instant startInstant) {
+        return deadlineInstant(startInstant)
+                .map(deadline -> !clock.instant().isBefore(deadline))
+                .orElse(false);
+    }
+
+    /**
+     * Whether sleeping {@code waitMs} from now would reach or pass the overall deadline, in
+     * which case no further attempt can start in time and the wait would only be wasted.
+     */
+    private boolean backoffReachesDeadline(Instant startInstant, long waitMs) {
+        return deadlineInstant(startInstant)
+                .map(deadline -> Duration.ofMillis(waitMs).compareTo(Duration.between(clock.instant(), deadline)) >= 0)
+                .orElse(false);
+    }
+
+    /** The overall deadline instant, or empty when disabled or too large to be representable. */
+    private Optional<Instant> deadlineInstant(Instant startInstant) {
         if (overallDeadline.isEmpty()) {
-            return false;
+            return Optional.empty();
         }
-        Instant deadline;
         try {
-            deadline = startInstant.plusMillis(overallDeadline.getAsLong());
+            return Optional.of(startInstant.plusMillis(overallDeadline.getAsLong()));
         } catch (DateTimeException | ArithmeticException e) {
-            return false;
+            return Optional.empty();
         }
-        return !clock.instant().isBefore(deadline);
     }
 
     private record ExecutionResult<T>(Outcome<T> outcome, int attempts, FailureKind failureKind) {}

@@ -148,10 +148,26 @@ class RetryPatternTest {
             throw new RuntimeException("Always fails");
         }));
 
-        // attempt 1 (t=0, deadline not reached) -> sleep 100 -> attempt 2 (t=100, deadline not
-        // reached) -> sleep 200 -> recheck at t=300, deadline of 150 elapsed -> stop before attempt 3.
         assertThat(exception.attemptCount()).isEqualTo(2);
         assertThat(events).last().isInstanceOf(RetryEvent.Exhausted.class);
+    }
+
+    @Test
+    void should_notSleep_when_backoffReachesOverallDeadline() {
+        var clock = new RecordingClock();
+        var retry = Retry.<String>create("retry-under-test")
+                .withMaxAttempts(3)
+                .withInitialDelay(60_000)
+                .withOverallDeadline(1_000)
+                .withShouldRetry(e -> true)
+                .withClock(clock);
+
+        var exception = assertThrows(RetryExhaustedException.class, () -> retry.call(() -> {
+            throw new RuntimeException("Always fails");
+        }));
+
+        assertThat(exception.attemptCount()).isEqualTo(1);
+        assertThat(clock.sleeps).isEmpty();
     }
 
     @Test
