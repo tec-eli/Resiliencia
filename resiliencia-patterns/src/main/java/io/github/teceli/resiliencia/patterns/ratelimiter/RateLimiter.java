@@ -292,10 +292,11 @@ public final class RateLimiter<T> implements Resilient<T> {
         }
         var untilWindowEnd = Duration.between(now, nextWindowStart);
 
-        if (safePlus(clock.instant(), untilWindowEnd).isAfter(deadline)) {
+        if (nextWindowStart.isAfter(deadline)) {
             return Optional.of(AcquireOutcome.rejected(untilWindowEnd));
         }
-        clock.sleep(Math.max(1, clampToMaxMillis(untilWindowEnd).toMillis()));
+        var remaining = Duration.between(clock.instant(), nextWindowStart);
+        clock.sleep(Math.max(1, clampToMaxMillis(remaining).toMillis()));
         return Optional.empty();
     }
 

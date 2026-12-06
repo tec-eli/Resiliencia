@@ -136,6 +136,20 @@ class RateLimiterPatternTest {
     }
 
     @Test
+    void should_acquirePermit_when_maxWaitEqualsTimeRemainingUntilNextWindow() {
+        var manualClock = new ManualClock();
+        var limiter = RateLimiter.<String>of("rate-limiter",1, PERIOD)
+                .withMaxWait(PERIOD)
+                .withClock(manualClock);
+        limiter.call(() -> "first");
+        manualClock.tickPerRead(Duration.ofMillis(10));
+
+        var result = limiter.outcome(() -> "second");
+
+        assertThat(result).isInstanceOf(Outcome.Success.class);
+    }
+
+    @Test
     void should_rejectWithoutWaiting_when_maxWaitEndsBeforeNextWindow() {
         var manualClock = new ManualClock();
         var limiter = RateLimiter.<String>of("rate-limiter",1, PERIOD)
@@ -434,6 +448,7 @@ class RateLimiterPatternTest {
      */
     private static final class ManualClock implements Clock {
         private Instant now;
+        private Duration tickPerRead = Duration.ZERO;
 
         ManualClock() {
             this(Instant.parse("2026-01-01T00:00:00Z"));
@@ -445,7 +460,13 @@ class RateLimiterPatternTest {
 
         @Override
         public synchronized Instant instant() {
-            return now;
+            var current = now;
+            now = now.plus(tickPerRead);
+            return current;
+        }
+
+        synchronized void tickPerRead(Duration tick) {
+            this.tickPerRead = tick;
         }
 
         @Override
