@@ -12,9 +12,18 @@ import java.time.Instant;
  */
 public interface Clock {
     /**
-     * The current instant, as seen by this clock.
+     * The current instant, as seen by this clock. Meant for timestamps (e.g. event times); it can
+     * jump backwards when the system time is adjusted, so never measure durations with it.
      */
     Instant instant();
+
+    /**
+     * A monotonic time reading in nanoseconds, with an arbitrary origin: only the difference
+     * between two readings of the same clock is meaningful. Used to measure elapsed time, since
+     * unlike {@link #instant()} it never goes backwards. It must advance together with
+     * {@link #sleep(long)}.
+     */
+    long nanoTime();
 
     /**
      * Suspend the calling thread for the given duration, as measured by this clock.

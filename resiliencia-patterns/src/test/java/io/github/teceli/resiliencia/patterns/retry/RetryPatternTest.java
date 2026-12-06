@@ -529,6 +529,7 @@ class RetryPatternTest {
      */
     private static final class RecordingClock implements Clock {
         private Instant now = Instant.parse("2026-01-01T00:00:00Z");
+        private long nanos;
         final List<Long> sleeps = new ArrayList<>();
 
         @Override
@@ -537,9 +538,15 @@ class RetryPatternTest {
         }
 
         @Override
+        public synchronized long nanoTime() {
+            return nanos;
+        }
+
+        @Override
         public synchronized void sleep(long millis) {
             sleeps.add(millis);
             now = now.plusMillis(millis);
+            nanos += millis * 1_000_000L;
         }
     }
 
@@ -550,6 +557,11 @@ class RetryPatternTest {
         @Override
         public Instant instant() {
             return Instant.parse("2026-01-01T00:00:00Z");
+        }
+
+        @Override
+        public long nanoTime() {
+            return 0L;
         }
 
         @Override

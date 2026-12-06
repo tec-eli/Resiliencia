@@ -10,9 +10,7 @@ import io.github.teceli.resiliencia.core.spi.ResilienceEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.time.DateTimeException;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -35,7 +33,7 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class RateLimiter<T> implements Resilient<T> {
 
     private static final Logger log = LoggerFactory.getLogger(RateLimiter.class);
-    private static final Duration MAX_MILLIS_DURATION = Duration.ofMillis(Long.MAX_VALUE);
+    private static final long NANOS_PER_MILLI = 1_000_000L;
 
     /**
      * Number of consecutive CAS failures in {@link #tryAcquire()} that back off with
@@ -48,6 +46,7 @@ public final class RateLimiter<T> implements Resilient<T> {
     private final String name;
     private final int limit;
     private final Duration period;
+    private final long periodNanos;
     private final Duration maxWait;
     private final List<ResilienceEvent.Listener> listeners;
     private final Clock clock;
@@ -58,7 +57,7 @@ public final class RateLimiter<T> implements Resilient<T> {
      * Atomic source of truth for the window state: window start time and used permits.
      * All updates use CAS (Compare-And-Set) to ensure atomicity under concurrent access.
      */
-    private record WindowState(Instant windowStart, int used) {
+    private record WindowState(long windowStartNanos, int used) {
     }
 
     private RateLimiter(String name, int limit, Duration period, Duration maxWait,
@@ -79,10 +78,11 @@ public final class RateLimiter<T> implements Resilient<T> {
         this.name = name;
         this.limit = limit;
         this.period = period;
+        this.periodNanos = saturatedNanos(period);
         this.maxWait = maxWait;
         this.listeners = List.copyOf(listeners);
         this.clock = clock;
-        this.state = new AtomicReference<>(new WindowState(clock.instant(), 0));
+        this.state = new AtomicReference<>(new WindowState(clock.nanoTime(), 0));
     }
 
     /**
@@ -218,10 +218,11 @@ public final class RateLimiter<T> implements Resilient<T> {
      * deadline can no longer be met.
      */
     private AcquireOutcome tryAcquire() throws InterruptedException {
-        var deadline = safePlus(clock.instant(), clampToMaxMillis(maxWait));
+        var startNanos = clock.nanoTime();
+        var maxWaitNanos = saturatedNanos(maxWait);
         var casRetries = 0;
         while (true) {
-            var now = clock.instant();
+            var now = clock.nanoTime();
             var current = state.get();
             var advanced = advanceWindow(current, now);
 
@@ -235,7 +236,7 @@ public final class RateLimiter<T> implements Resilient<T> {
                 continue;
             }
 
-            var outcome = awaitNextWindow(now, advanced, deadline);
+            var outcome = awaitNextWindow(startNanos, now, advanced, maxWaitNanos);
             if (outcome.isPresent()) {
                 return outcome.get();
             }
@@ -244,7 +245,7 @@ public final class RateLimiter<T> implements Resilient<T> {
 
     /** CAS {@code current} to one more used permit in {@code advanced}'s window; empty on CAS loss. */
     private Optional<AcquireOutcome> attemptPermit(WindowState current, WindowState advanced) {
-        var newState = new WindowState(advanced.windowStart, advanced.used + 1);
+        var newState = new WindowState(advanced.windowStartNanos, advanced.used + 1);
         if (state.compareAndSet(current, newState)) {
             return Optional.of(AcquireOutcome.acquired(limit - newState.used));
         }
@@ -278,25 +279,20 @@ public final class RateLimiter<T> implements Resilient<T> {
     }
 
     /**
-     * The current window is full: reject if the next window is unreachable (see {@link #safePlus})
-     * or falls past {@code deadline}; otherwise sleep until it opens and return empty so the
-     * caller retries.
+     * The current window is full: reject if the next window opens later than {@code maxWaitNanos}
+     * after the call started; otherwise sleep until it opens and return empty so the caller
+     * retries. All times are monotonic readings, compared as differences from {@code startNanos}.
      */
-    private Optional<AcquireOutcome> awaitNextWindow(Instant now, WindowState advanced, Instant deadline)
-            throws InterruptedException {
-        Instant nextWindowStart;
-        try {
-            nextWindowStart = advanced.windowStart.plus(period);
-        } catch (DateTimeException | ArithmeticException e) {
-            return Optional.of(AcquireOutcome.rejected(Duration.between(now, Instant.MAX)));
-        }
-        var untilWindowEnd = Duration.between(now, nextWindowStart);
+    private Optional<AcquireOutcome> awaitNextWindow(long startNanos, long now, WindowState advanced,
+                                                     long maxWaitNanos) throws InterruptedException {
+        var untilNextWindow = saturatedAdd(periodNanos, advanced.windowStartNanos - now);
+        var nextWindowFromStart = saturatedAdd(untilNextWindow, now - startNanos);
 
-        if (nextWindowStart.isAfter(deadline)) {
-            return Optional.of(AcquireOutcome.rejected(untilWindowEnd));
+        if (nextWindowFromStart > maxWaitNanos) {
+            return Optional.of(AcquireOutcome.rejected(Duration.ofNanos(untilNextWindow)));
         }
-        var remaining = Duration.between(clock.instant(), nextWindowStart);
-        clock.sleep(Math.max(1, clampToMaxMillis(remaining).toMillis()));
+        var remaining = nextWindowFromStart - (clock.nanoTime() - startNanos);
+        clock.sleep(Math.max(1, remaining / NANOS_PER_MILLI));
         return Optional.empty();
     }
 
@@ -309,36 +305,30 @@ public final class RateLimiter<T> implements Resilient<T> {
      * @return a WindowState with advanced windowStart and reset used (if period passed), or
      *         the same as current if no period has passed
      */
-    private WindowState advanceWindow(WindowState current, Instant now) {
-        var elapsed = Duration.between(current.windowStart, now);
-        if (elapsed.compareTo(period) >= 0) {
-            // Clamp elapsed and fall back to resetting the window straight to `now` if the
-            // multiplied-back duration still overflows Instant's representable range.
-            try {
-                var periodsElapsed = clampToMaxMillis(elapsed).dividedBy(period);
-                var newWindowStart = current.windowStart.plus(period.multipliedBy(periodsElapsed));
-                return new WindowState(newWindowStart, 0);
-            } catch (DateTimeException | ArithmeticException e) {
-                return new WindowState(now, 0);
-            }
+    private WindowState advanceWindow(WindowState current, long now) {
+        var elapsed = now - current.windowStartNanos;
+        if (elapsed >= periodNanos) {
+            var periodsElapsed = elapsed / periodNanos;
+            return new WindowState(current.windowStartNanos + periodsElapsed * periodNanos, 0);
         }
         return current;
     }
 
-    /**
-     * {@code instant + duration}, clamped to {@link Instant#MAX} instead of throwing on overflow.
-     */
-    private static Instant safePlus(Instant instant, Duration duration) {
+    /** {@code duration} in nanoseconds, clamped to {@link Long#MAX_VALUE} instead of throwing on overflow. */
+    private static long saturatedNanos(Duration duration) {
         try {
-            return instant.plus(duration);
-        } catch (DateTimeException | ArithmeticException e) {
-            return Instant.MAX;
+            return duration.toNanos();
+        } catch (ArithmeticException e) {
+            return Long.MAX_VALUE;
         }
     }
 
-    /** Clamps {@code duration} to {@link #MAX_MILLIS_DURATION} so {@code toMillis()} cannot overflow. */
-    private static Duration clampToMaxMillis(Duration duration) {
-        return duration.compareTo(MAX_MILLIS_DURATION) > 0 ? MAX_MILLIS_DURATION : duration;
+    private static long saturatedAdd(long a, long b) {
+        try {
+            return Math.addExact(a, b);
+        } catch (ArithmeticException e) {
+            return b > 0 ? Long.MAX_VALUE : Long.MIN_VALUE;
+        }
     }
 
     /**

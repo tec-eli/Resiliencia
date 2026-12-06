@@ -10,9 +10,7 @@ import io.github.teceli.resiliencia.core.spi.ResilienceEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.time.DateTimeException;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -253,24 +251,25 @@ public final class CircuitBreaker<T> implements Resilient<T> {
             case CircuitState.HalfOpen halfOpen ->
                 new CircuitState.HalfOpen(slot.permitsIssued.get(), slot.successes.get());
             case CircuitState.Open open -> {
-                var remaining = Duration.between(clock.instant(), openDeadline(open.openedAt()));
-                yield new CircuitState.Open(open.openedAt(), remaining.isNegative() ? Duration.ZERO : remaining);
+                var remaining = Duration.ofNanos(Math.max(0, remainingOpenNanos(slot)));
+                yield new CircuitState.Open(open.openedAt(), remaining);
             }
         };
     }
 
     /**
-     * The instant a HalfOpen test call becomes due, i.e. {@code openedAt + waitDurationInOpenState}.
-     * Clamped to {@link Instant#MAX} instead of letting {@code Instant.plus} throw when
-     * {@code openedAt} is already near the representable range's end (e.g. a contrived clock) —
-     * an unreachable deadline just means the circuit correctly never transitions early.
+     * Nanoseconds left until a HalfOpen test call becomes due. Measured on the monotonic clock
+     * so a system time adjustment can't stretch or shrink the open wait; a wait too long for a
+     * {@code long} of nanoseconds is clamped, which only means the circuit never transitions early.
      */
-    private Instant openDeadline(Instant openedAt) {
+    private long remainingOpenNanos(StateSlot openSlot) {
+        long waitNanos;
         try {
-            return openedAt.plus(waitDurationInOpenState);
-        } catch (DateTimeException | ArithmeticException e) {
-            return Instant.MAX;
+            waitNanos = waitDurationInOpenState.toNanos();
+        } catch (ArithmeticException e) {
+            waitNanos = Long.MAX_VALUE;
         }
+        return waitNanos - (clock.nanoTime() - openSlot.openedAtNanos);
     }
 
     @Override
@@ -303,7 +302,7 @@ public final class CircuitBreaker<T> implements Resilient<T> {
             return new Outcome.Failure<>(admission.rejection());
         }
         var admittedBy = admission.slot();
-        var start = clock.instant();
+        var startNanos = clock.nanoTime();
         // Only the operation runs inside this try: recording happens outside it, so an Error
         // thrown while recording (e.g. by a listener) can never be caught here and recorded a
         // second time as a failure.
@@ -314,17 +313,17 @@ public final class CircuitBreaker<T> implements Resilient<T> {
             if (isIgnored(e)) {
                 releaseHalfOpenPermit(admittedBy);
             } else {
-                recordOutcome(admittedBy, isFailure(e), start);
+                recordOutcome(admittedBy, isFailure(e), startNanos);
             }
             return new Outcome.Failure<>(e);
         } catch (Error e) {
             // Not wrapped into Outcome, consistent with Timeout: an Error is not a business
             // outcome. Still recorded as a failed test call so a HalfOpen permit consumed
             // above is resolved instead of leaking the circuit's HalfOpen budget forever.
-            recordOutcome(admittedBy, true, start);
+            recordOutcome(admittedBy, true, startNanos);
             throw e;
         }
-        recordSuccessfulCall(admittedBy, result, start);
+        recordSuccessfulCall(admittedBy, result, startNanos);
         return new Outcome.Success<>(result);
     }
 
@@ -334,15 +333,15 @@ public final class CircuitBreaker<T> implements Resilient<T> {
      * throwing an {@code Exception}: the call is still recorded as successful, resolving any
      * HalfOpen permit it holds, before the {@code Error} propagates.
      */
-    private void recordSuccessfulCall(StateSlot admittedBy, T result, Instant start) {
+    private void recordSuccessfulCall(StateSlot admittedBy, T result, long startNanos) {
         boolean failed;
         try {
             failed = testRecordOnResult(result);
         } catch (Error e) {
-            recordOutcome(admittedBy, false, start);
+            recordOutcome(admittedBy, false, startNanos);
             throw e;
         }
-        recordOutcome(admittedBy, failed, start);
+        recordOutcome(admittedBy, failed, startNanos);
     }
 
     /**
@@ -395,13 +394,12 @@ public final class CircuitBreaker<T> implements Resilient<T> {
         return switch (slot.publicState) {
             case CircuitState.Closed c -> Admission.permitted(slot);
             case CircuitState.Open open -> {
-                var deadline = openDeadline(open.openedAt());
-                var now = clock.instant();
-                if (now.isBefore(deadline)) {
+                var remaining = remainingOpenNanos(slot);
+                if (remaining > 0) {
                     emit(new CircuitBreakerEvent.Rejected(
                         clock.instant(), name, CircuitBreakerEvent.RejectingPhase.OPEN));
                     yield Admission.rejected(CircuitBreakerOpenException.forOpenState(
-                        name, open.openedAt(), Duration.between(now, deadline)));
+                        name, open.openedAt(), Duration.ofNanos(remaining)));
                 }
                 if (current.compareAndSet(slot, new StateSlot(new CircuitState.HalfOpen(0, 0)))) {
                     emit(new CircuitBreakerEvent.HalfOpened(clock.instant(), name));
@@ -444,8 +442,8 @@ public final class CircuitBreaker<T> implements Resilient<T> {
      * between them can let one stale observation into the new window. State transitions stay
      * safe because they are compare-and-swap against {@code admittedBy}.
      */
-    private void recordOutcome(StateSlot admittedBy, boolean failed, Instant start) {
-        var elapsed = Duration.between(start, clock.instant());
+    private void recordOutcome(StateSlot admittedBy, boolean failed, long startNanos) {
+        var elapsed = Duration.ofNanos(clock.nanoTime() - startNanos);
         var slow = slowCallDurationThreshold != null && elapsed.compareTo(slowCallDurationThreshold) > 0;
         var stale = current.get() != admittedBy;
         if (!stale) {
@@ -497,7 +495,9 @@ public final class CircuitBreaker<T> implements Resilient<T> {
         // Captured once so the Open state's openedAt and the Opened event's timestamp always
         // agree on the exact instant the circuit opened, instead of two separate clock reads.
         var openedAt = clock.instant();
-        if (current.compareAndSet(from, new StateSlot(new CircuitState.Open(openedAt, waitDurationInOpenState)))) {
+        var openedAtNanos = clock.nanoTime();
+        var openSlot = new StateSlot(new CircuitState.Open(openedAt, waitDurationInOpenState), openedAtNanos);
+        if (current.compareAndSet(from, openSlot)) {
             emit(new CircuitBreakerEvent.Opened(openedAt, name, reason));
         }
     }
@@ -658,8 +658,15 @@ public final class CircuitBreaker<T> implements Resilient<T> {
         private final AtomicInteger permitsIssued = new AtomicInteger(0);
         private final AtomicInteger successes = new AtomicInteger(0);
 
+        private final long openedAtNanos;
+
         private StateSlot(CircuitState publicState) {
+            this(publicState, 0L);
+        }
+
+        private StateSlot(CircuitState publicState, long openedAtNanos) {
             this.publicState = publicState;
+            this.openedAtNanos = openedAtNanos;
         }
     }
 }

@@ -12,9 +12,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.Serial;
-import java.time.DateTimeException;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -42,6 +40,7 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
     private static final double DEFAULT_BACKOFF_MULTIPLIER = 2.0;
     private static final long DEFAULT_MAX_DELAY_MS = Long.MAX_VALUE;
     private static final double DEFAULT_JITTER_FACTOR = 0.0;
+    private static final long NANOS_PER_MILLI = 1_000_000L;
 
     public Retry {
         Objects.requireNonNull(name, "name must not be null");
@@ -219,7 +218,7 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
      */
     private ExecutionResult<T> execute(Operation<T> operation) {
         long delayMs = initialDelayMs;
-        var startInstant = clock.instant();
+        var startNanos = clock.nanoTime();
 
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
             try {
@@ -227,7 +226,7 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
                 emit(new RetryEvent.Success(clock.instant(), name, attempt));
                 return new ExecutionResult<>(new Outcome.Success<>(result), attempt, FailureKind.EXHAUSTED);
             } catch (Exception e) {
-                var failureResult = handleFailedAttempt(e, attempt, startInstant, delayMs);
+                var failureResult = handleFailedAttempt(e, attempt, startNanos, delayMs);
                 if (failureResult.isPresent()) {
                     return failureResult.get();
                 }
@@ -243,7 +242,7 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
      * whether the retry loop must stop here (Rejected, Exhausted, or Interrupted) or continue.
      * An empty result means the caller should grow the backoff delay and try again.
      */
-    private Optional<ExecutionResult<T>> handleFailedAttempt(Exception e, int attempt, Instant startInstant,
+    private Optional<ExecutionResult<T>> handleFailedAttempt(Exception e, int attempt, long startNanos,
                                                                long delayMs) {
         emit(new RetryEvent.AttemptFailed(clock.instant(), name, attempt, e));
 
@@ -255,12 +254,12 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
             return Optional.of(new ExecutionResult<>(new Outcome.Failure<>(e), attempt, FailureKind.REJECTED));
         }
 
-        if (attempt == maxAttempts || deadlineExceeded(startInstant)) {
+        if (attempt == maxAttempts || deadlineExceeded(startNanos)) {
             return Optional.of(exhausted(attempt, e));
         }
 
         var waitMs = Math.min(applyJitter(delayMs), maxDelayMs);
-        if (backoffReachesDeadline(startInstant, waitMs)) {
+        if (backoffReachesDeadline(startNanos, waitMs)) {
             return Optional.of(exhausted(attempt, e));
         }
 
@@ -274,7 +273,7 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
         // Re-check deadline after sleep: if it passed, stop immediately without attempting another
         // operation — the overall deadline bounds total time spent, so a wait that itself crosses
         // the deadline must not be followed by yet another attempt.
-        if (deadlineExceeded(startInstant)) {
+        if (deadlineExceeded(startNanos)) {
             return Optional.of(exhausted(attempt, e));
         }
 
@@ -290,32 +289,31 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
      * Whether {@link #overallDeadline} (if configured) has already elapsed since the first
      * attempt. Always false when the deadline is disabled (the default).
      */
-    private boolean deadlineExceeded(Instant startInstant) {
-        return deadlineInstant(startInstant)
-                .map(deadline -> !clock.instant().isBefore(deadline))
-                .orElse(false);
+    private boolean deadlineExceeded(long startNanos) {
+        var remaining = remainingNanos(startNanos);
+        return remaining.isPresent() && remaining.getAsLong() <= 0;
     }
 
     /**
      * Whether sleeping {@code waitMs} from now would reach or pass the overall deadline, in
      * which case no further attempt can start in time and the wait would only be wasted.
      */
-    private boolean backoffReachesDeadline(Instant startInstant, long waitMs) {
-        return deadlineInstant(startInstant)
-                .map(deadline -> Duration.ofMillis(waitMs).compareTo(Duration.between(clock.instant(), deadline)) >= 0)
-                .orElse(false);
+    private boolean backoffReachesDeadline(long startNanos, long waitMs) {
+        var remaining = remainingNanos(startNanos);
+        return remaining.isPresent() && millisToNanos(waitMs) >= remaining.getAsLong();
     }
 
-    /** The overall deadline instant, or empty when disabled or too large to be representable. */
-    private Optional<Instant> deadlineInstant(Instant startInstant) {
+    private static long millisToNanos(long millis) {
+        return millis > Long.MAX_VALUE / NANOS_PER_MILLI ? Long.MAX_VALUE : millis * NANOS_PER_MILLI;
+    }
+
+    /** Nanoseconds left before the overall deadline, or empty when it is disabled. */
+    private OptionalLong remainingNanos(long startNanos) {
         if (overallDeadline.isEmpty()) {
-            return Optional.empty();
+            return OptionalLong.empty();
         }
-        try {
-            return Optional.of(startInstant.plusMillis(overallDeadline.getAsLong()));
-        } catch (DateTimeException | ArithmeticException e) {
-            return Optional.empty();
-        }
+        var elapsed = clock.nanoTime() - startNanos;
+        return OptionalLong.of(millisToNanos(overallDeadline.getAsLong()) - elapsed);
     }
 
     private record ExecutionResult<T>(Outcome<T> outcome, int attempts, FailureKind failureKind) {}

@@ -776,19 +776,14 @@ class CircuitBreakerPatternTest {
     }
 
     @Test
-    void should_notThrowException_when_openedAtIsNearInstantMax() {
+    void should_allowTestCall_when_systemTimeJumpsBackwardsWhileOpen() {
         var clock = new ManualClock();
-        var nearMax = Instant.MAX.minusSeconds(10);
-        clock.advance(Duration.between(clock.instant(), nearMax));
         var circuitBreaker = openedCircuitBreaker(clock);
 
-        // openedAt.plus(waitDurationInOpenState) overflows past Instant.MAX here; state() and
-        // tryAcquirePermission() must clamp instead of letting ArithmeticException/DateTimeException escape.
-        assertThat(circuitBreaker.state())
-                .isInstanceOfSatisfying(CircuitState.Open.class, open ->
-                        assertThat(open.remainingWait()).isPositive());
-        assertThrows(CircuitBreakerOpenException.class, () ->
-            circuitBreaker.call(() -> "rejected"));
+        clock.jumpBackwards(Duration.ofHours(1));
+        clock.advance(WAIT_DURATION);
+
+        assertThat(circuitBreaker.call(() -> "test call")).isEqualTo("test call");
     }
 
     @Test
@@ -1233,6 +1228,7 @@ class CircuitBreakerPatternTest {
      */
     private static final class ManualClock implements Clock {
         private Instant now = Instant.parse("2026-01-01T00:00:00Z");
+        private long nanos;
 
         @Override
         public synchronized Instant instant() {
@@ -1240,12 +1236,23 @@ class CircuitBreakerPatternTest {
         }
 
         @Override
+        public synchronized long nanoTime() {
+            return nanos;
+        }
+
+        @Override
         public synchronized void sleep(long millis) {
             now = now.plusMillis(millis);
+            nanos += millis * 1_000_000L;
+        }
+
+        synchronized void jumpBackwards(Duration duration) {
+            now = now.minus(duration);
         }
 
         synchronized void advance(Duration duration) {
             now = now.plus(duration);
+            nanos += duration.toNanos();
         }
     }
 }
