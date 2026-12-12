@@ -65,14 +65,22 @@ var policy = Policy.compose(circuitBreaker)
                    .and(retry)
                    .and(timeout);
 
+Resilient.Operation<String> fetch = () -> {
+    try {
+        return api.fetch();
+    } catch (IOException e) {
+        throw new UncheckedIOException(e);
+    }
+};
+
 // Blocking
-String result = policy.call(() -> api.fetch());
+String result = policy.call(fetch);
 
 // Async
-CompletableFuture<String> future = policy.callAsync(() -> api.fetch());
+CompletableFuture<String> future = policy.callAsync(fetch);
 
 // No exceptions — returns a typed result
-Outcome<String> outcome = policy.outcome(() -> api.fetch());
+Outcome<String> outcome = policy.outcome(fetch);
 
 switch (outcome) {
     case Success<String> s  -> System.out.println(s.value());

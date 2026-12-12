@@ -44,7 +44,7 @@ public final class RetryExample {
 
         var attempts = new AtomicInteger();
 
-        // The default Retry only retries IOException; this example fails with an unchecked exception
+        // The default Retry only retries I/O failures; this example fails with a different exception
         var retry = Retry.<String>create("success-after-retry")
                 .withMaxAttempts(MAX_ATTEMPTS)
                 .withInitialDelay(INITIAL_DELAY_MS)
