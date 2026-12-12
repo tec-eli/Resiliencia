@@ -449,11 +449,19 @@ public final class CircuitBreaker<T> implements Resilient<T> {
         if (!stale) {
             window.observe(failed, slow);
         }
-        emit(new CircuitBreakerEvent.CallRecorded(clock.instant(), name, !failed, elapsed, window.failureRate()));
-        if (stale) {
-            return;
+        // The transition is evaluated even if a listener throws an Error here: skipping it would leave
+        // a HalfOpen permit consumed but unresolved, and the circuit rejecting every later call.
+        try {
+            emit(new CircuitBreakerEvent.CallRecorded(
+                clock.instant(), name, !failed, elapsed, window.failureRate()));
+        } finally {
+            if (!stale) {
+                evaluateTransition(admittedBy, failed);
+            }
         }
+    }
 
+    private void evaluateTransition(StateSlot admittedBy, boolean failed) {
         switch (admittedBy.publicState) {
             case CircuitState.Closed closed -> evaluateFailureThresholds(admittedBy);
             case CircuitState.HalfOpen halfOpen -> evaluateHalfOpenOutcome(admittedBy, failed);

@@ -573,6 +573,38 @@ class CircuitBreakerPatternTest {
     }
 
     @Test
+    void should_resolveHalfOpenPermitAndClose_when_listenerThrowsErrorOnCallRecorded() {
+        var clock = new ManualClock();
+        var circuitBreaker = openCircuit(baseCircuitBreaker(clock)
+                .withPermittedCallsInHalfOpenState(1)
+                .withListener(event -> {
+                    if (event instanceof CircuitBreakerEvent.CallRecorded recorded && recorded.isSuccessful()) {
+                        throw new TestError();
+                    }
+                }));
+        clock.advance(WAIT_DURATION);
+
+        assertThrows(TestError.class, () -> circuitBreaker.outcome(() -> "done"));
+
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Closed.class);
+    }
+
+    @Test
+    void should_openCircuit_when_listenerThrowsErrorOnCallRecordedThatMeetsThreshold() {
+        var circuitBreaker = baseCircuitBreaker(new ManualClock())
+                .withListener(event -> {
+                    if (event instanceof CircuitBreakerEvent.CallRecorded) {
+                        throw new TestError();
+                    }
+                });
+
+        assertThrows(TestError.class, () -> circuitBreaker.outcome(CircuitBreakerPatternTest::boom));
+        assertThrows(TestError.class, () -> circuitBreaker.outcome(CircuitBreakerPatternTest::boom));
+
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Open.class);
+    }
+
+    @Test
     void should_recordCallAsSuccessful_when_recordOnResultThrowsError() {
         var events = new ArrayList<CircuitBreakerEvent>();
         var circuitBreaker = CircuitBreaker.<String>of("test")

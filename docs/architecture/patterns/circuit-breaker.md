@@ -131,7 +131,8 @@ propagating, so the circuit's accounting stays consistent: in HalfOpen it resolv
 failure and counts toward the failure rate like any other recorded failure.
 
 Each call is recorded exactly once. An `Error` thrown while the call is being recorded — for example by a listener
-handling `CallRecorded` — propagates to the caller, but it does not change how that call was recorded.
+handling `CallRecorded` — propagates to the caller, but it does not change how that call was recorded, and the
+transition that call triggers is still evaluated: a HalfOpen test call is never left unresolved.
 
 ---
 
