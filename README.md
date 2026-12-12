@@ -44,11 +44,19 @@ records, and pattern matching throughout.
 ```java
 var retry = Retry.<String>create("api-fetch-retry")
     .withMaxAttempts(3)
-    .withInitialDelay(500)
-    .withShouldRetry(IOException.class::isInstance);
+    .withInitialDelay(500);
 
-String result = retry.call(() -> api.fetch());
+String result = retry.call(() -> {
+    try {
+        return api.fetch();
+    } catch (IOException e) {
+        throw new UncheckedIOException(e);
+    }
+});
 ```
+
+The default `shouldRetry` retries `IOException` and `UncheckedIOException`; operations cannot throw checked
+exceptions, so wrap them as above.
 
 ### Composed policy
 

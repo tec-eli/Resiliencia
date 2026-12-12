@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.Serial;
+import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -64,9 +65,12 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
      * A {@code Retry} instance configured with sensible defaults, ready to use as-is
      * or refine further via {@code withX} methods.
      *
-     * By default, retries only on {@code IOException} and its subclasses, which are assumed
-     * to be transient (network errors, timeouts, connection resets). Other exceptions are
-     * treated as permanent failures. To customize, use {@link #withShouldRetry(Predicate)}.
+     * By default, retries only on {@code IOException} and {@code UncheckedIOException} (and their
+     * subclasses), which are assumed to be transient (network errors, timeouts, connection resets).
+     * {@code UncheckedIOException} is included because an operation cannot throw a checked
+     * {@code IOException}, so an I/O failure reaches Retry wrapped in it. The cause chain is not
+     * inspected. Other exceptions are treated as permanent failures. To customize, use
+     * {@link #withShouldRetry(Predicate)}, which replaces this default entirely.
      *
      * @param name identifier used in every {@link RetryEvent} emitted by this instance. Not
      *             enforced unique across instances — there is no global registry to check against.
@@ -74,8 +78,11 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
     public static <T> Retry<T> create(String name) {
         return new Retry<>(name, DEFAULT_MAX_ATTEMPTS, DEFAULT_INITIAL_DELAY_MS, DEFAULT_BACKOFF_MULTIPLIER,
                 DEFAULT_MAX_DELAY_MS, DEFAULT_JITTER_FACTOR, OptionalLong.empty(),
-            IOException.class::isInstance,
-                List.of(), Clock.systemClock());
+                Retry::isIoFailure, List.of(), Clock.systemClock());
+    }
+
+    private static boolean isIoFailure(Throwable error) {
+        return error instanceof IOException || error instanceof UncheckedIOException;
     }
 
     /**
@@ -143,7 +150,9 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
      * attempt, before the attempt count and deadline are checked. If the predicate itself throws,
      * that is logged as a warning and treated as {@code false} — a broken predicate rejects the
      * retry instead of replacing the real exception. Default: retries only {@code IOException}
-     * and its subclasses.
+     * and {@code UncheckedIOException} (and their subclasses). A custom predicate replaces that
+     * default entirely, so it must match {@code UncheckedIOException} itself if I/O failures
+     * should still be retried.
      */
     public Retry<T> withShouldRetry(Predicate<Throwable> predicate) {
         return new Retry<>(name, maxAttempts, initialDelayMs, backoffMultiplier, maxDelayMs, jitterFactor,

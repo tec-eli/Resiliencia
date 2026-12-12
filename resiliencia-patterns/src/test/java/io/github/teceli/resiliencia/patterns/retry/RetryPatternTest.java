@@ -5,6 +5,8 @@ import io.github.teceli.resiliencia.core.api.PatternKind;
 import io.github.teceli.resiliencia.core.spi.Clock;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -86,6 +88,24 @@ class RetryPatternTest {
         assertThat(exception.attemptCount()).isEqualTo(1);
 
         assertThat(counter.get()).isEqualTo(1);
+    }
+
+    @Test
+    void should_retryUpToDefaultMaxAttempts_when_operationThrowsUncheckedIOException() {
+        var counter = new AtomicInteger(0);
+
+        var retry = Retry.<String>create("retry-under-test")
+                .withInitialDelay(1);
+        var defaultMaxAttempts = retry.maxAttempts();
+
+        var exception = assertThrows(RetryExhaustedException.class, () -> retry.call(() -> {
+            counter.incrementAndGet();
+            throw new UncheckedIOException(new IOException("connection reset"));
+        }));
+
+        assertThat(exception).hasCauseInstanceOf(UncheckedIOException.class);
+        assertThat(exception.attemptCount()).isEqualTo(defaultMaxAttempts);
+        assertThat(counter.get()).isEqualTo(defaultMaxAttempts);
     }
 
     @Test
