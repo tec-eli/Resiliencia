@@ -117,7 +117,7 @@ public record Timeout<T>(String name, Duration timeout, boolean cancelOnTimeout,
 
     @Override
     public Outcome<T> outcome(Operation<T> operation) {
-        var start = clock.instant();
+        var startNanos = clock.nanoTime();
         var result = new AtomicReference<Outcome<T>>();
         var error = new AtomicReference<Error>();
         var timedOut = new AtomicBoolean(false);
@@ -164,7 +164,7 @@ public record Timeout<T>(String name, Duration timeout, boolean cancelOnTimeout,
         var outcome = result.get();
         switch (outcome) {
             case Outcome.Success<T> success ->
-                    emit(new TimeoutEvent.Succeeded(clock.instant(), name, Duration.between(start, clock.instant())));
+                    emit(new TimeoutEvent.Succeeded(clock.instant(), name, Duration.ofNanos(clock.nanoTime() - startNanos)));
             case Outcome.Failure<T> failure -> emit(new TimeoutEvent.Failed(clock.instant(), name, failure.cause()));
             case Outcome.TimedOut<T> ignored -> { /* never produced by the worker */ }
         }

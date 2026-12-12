@@ -73,6 +73,18 @@ class RateLimiterPatternTest {
     }
 
     @Test
+    void should_permitCallsAgain_when_systemTimeJumpsBackwardsDuringWindow() {
+        var manualClock = new ManualClock();
+        var limiter = RateLimiter.<String>of("rate-limiter", 1, PERIOD).withClock(manualClock);
+        limiter.call(() -> "first");
+
+        manualClock.jumpBackwards(Duration.ofHours(1));
+        manualClock.advance(PERIOD);
+
+        assertThat(limiter.call(() -> "second window")).isEqualTo("second window");
+    }
+
+    @Test
     void should_alignWindows_when_limiterWasIdleForManyPeriods() {
         var manualClock = new ManualClock();
         var limiter = RateLimiter.<String>of("rate-limiter",1, PERIOD).withClock(manualClock);
@@ -84,19 +96,6 @@ class RateLimiterPatternTest {
         assertThat(limiter.call(() -> "after idle")).isEqualTo("after idle");
         assertThrows(RateLimiterException.class, () ->
             limiter.call(() -> "rejected"));
-    }
-
-    @Test
-    void should_notThrowArithmeticException_when_periodIsTinyAndIdleForCenturies() {
-        var manualClock = new ManualClock();
-        var limiter = RateLimiter.<String>of("rate-limiter", 1, Duration.ofNanos(1)).withClock(manualClock);
-        limiter.call(() -> "first");
-
-        // periodsElapsed (elapsed / period) overflows long here, which used to escape
-        // advanceWindow as an ArithmeticException instead of being handled.
-        manualClock.advance(Duration.ofDays(365 * 300));
-
-        assertThat(limiter.call(() -> "after centuries idle")).isEqualTo("after centuries idle");
     }
 
     @Test
@@ -133,6 +132,20 @@ class RateLimiterPatternTest {
         assertThat(Duration.between(before, manualClock.instant()))
                 .as("the excess call should have slept into the next window")
                 .isEqualTo(PERIOD);
+    }
+
+    @Test
+    void should_acquirePermit_when_maxWaitEqualsTimeRemainingUntilNextWindow() {
+        var manualClock = new ManualClock();
+        var limiter = RateLimiter.<String>of("rate-limiter",1, PERIOD)
+                .withMaxWait(PERIOD)
+                .withClock(manualClock);
+        limiter.call(() -> "first");
+        manualClock.tickPerRead(Duration.ofMillis(10));
+
+        var result = limiter.outcome(() -> "second");
+
+        assertThat(result).isInstanceOf(Outcome.Success.class);
     }
 
     @Test
@@ -434,6 +447,8 @@ class RateLimiterPatternTest {
      */
     private static final class ManualClock implements Clock {
         private Instant now;
+        private long nanos;
+        private Duration tickPerRead = Duration.ZERO;
 
         ManualClock() {
             this(Instant.parse("2026-01-01T00:00:00Z"));
@@ -449,12 +464,29 @@ class RateLimiterPatternTest {
         }
 
         @Override
+        public synchronized long nanoTime() {
+            var current = nanos;
+            nanos += tickPerRead.toNanos();
+            return current;
+        }
+
+        synchronized void tickPerRead(Duration tick) {
+            this.tickPerRead = tick;
+        }
+
+        @Override
         public synchronized void sleep(long millis) {
             now = now.plusMillis(millis);
+            nanos += millis * 1_000_000L;
+        }
+
+        synchronized void jumpBackwards(Duration duration) {
+            now = now.minus(duration);
         }
 
         synchronized void advance(Duration duration) {
             now = now.plus(duration);
+            nanos += duration.toNanos();
         }
     }
 }

@@ -12,8 +12,8 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.Serial;
+import java.io.UncheckedIOException;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -41,6 +41,7 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
     private static final double DEFAULT_BACKOFF_MULTIPLIER = 2.0;
     private static final long DEFAULT_MAX_DELAY_MS = Long.MAX_VALUE;
     private static final double DEFAULT_JITTER_FACTOR = 0.0;
+    private static final long NANOS_PER_MILLI = 1_000_000L;
 
     public Retry {
         Objects.requireNonNull(name, "name must not be null");
@@ -64,9 +65,12 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
      * A {@code Retry} instance configured with sensible defaults, ready to use as-is
      * or refine further via {@code withX} methods.
      *
-     * By default, retries only on {@code IOException} and its subclasses, which are assumed
-     * to be transient (network errors, timeouts, connection resets). Other exceptions are
-     * treated as permanent failures. To customize, use {@link #withShouldRetry(Predicate)}.
+     * By default, retries only on {@code IOException} and {@code UncheckedIOException} (and their
+     * subclasses), which are assumed to be transient (network errors, timeouts, connection resets).
+     * {@code UncheckedIOException} is included because an operation cannot throw a checked
+     * {@code IOException}, so an I/O failure reaches Retry wrapped in it. The cause chain is not
+     * inspected. Other exceptions are treated as permanent failures. To customize, use
+     * {@link #withShouldRetry(Predicate)}, which replaces this default entirely.
      *
      * @param name identifier used in every {@link RetryEvent} emitted by this instance. Not
      *             enforced unique across instances — there is no global registry to check against.
@@ -74,8 +78,11 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
     public static <T> Retry<T> create(String name) {
         return new Retry<>(name, DEFAULT_MAX_ATTEMPTS, DEFAULT_INITIAL_DELAY_MS, DEFAULT_BACKOFF_MULTIPLIER,
                 DEFAULT_MAX_DELAY_MS, DEFAULT_JITTER_FACTOR, OptionalLong.empty(),
-            IOException.class::isInstance,
-                List.of(), Clock.systemClock());
+                Retry::isIoFailure, List.of(), Clock.systemClock());
+    }
+
+    private static boolean isIoFailure(Throwable error) {
+        return error instanceof IOException || error instanceof UncheckedIOException;
     }
 
     /**
@@ -143,7 +150,9 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
      * attempt, before the attempt count and deadline are checked. If the predicate itself throws,
      * that is logged as a warning and treated as {@code false} — a broken predicate rejects the
      * retry instead of replacing the real exception. Default: retries only {@code IOException}
-     * and its subclasses.
+     * and {@code UncheckedIOException} (and their subclasses). A custom predicate replaces that
+     * default entirely, so it must match {@code UncheckedIOException} itself if I/O failures
+     * should still be retried.
      */
     public Retry<T> withShouldRetry(Predicate<Throwable> predicate) {
         return new Retry<>(name, maxAttempts, initialDelayMs, backoffMultiplier, maxDelayMs, jitterFactor,
@@ -218,7 +227,7 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
      */
     private ExecutionResult<T> execute(Operation<T> operation) {
         long delayMs = initialDelayMs;
-        var startInstant = clock.instant();
+        var startNanos = clock.nanoTime();
 
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
             try {
@@ -226,7 +235,7 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
                 emit(new RetryEvent.Success(clock.instant(), name, attempt));
                 return new ExecutionResult<>(new Outcome.Success<>(result), attempt, FailureKind.EXHAUSTED);
             } catch (Exception e) {
-                var failureResult = handleFailedAttempt(e, attempt, startInstant, delayMs);
+                var failureResult = handleFailedAttempt(e, attempt, startNanos, delayMs);
                 if (failureResult.isPresent()) {
                     return failureResult.get();
                 }
@@ -242,7 +251,7 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
      * whether the retry loop must stop here (Rejected, Exhausted, or Interrupted) or continue.
      * An empty result means the caller should grow the backoff delay and try again.
      */
-    private Optional<ExecutionResult<T>> handleFailedAttempt(Exception e, int attempt, Instant startInstant,
+    private Optional<ExecutionResult<T>> handleFailedAttempt(Exception e, int attempt, long startNanos,
                                                                long delayMs) {
         emit(new RetryEvent.AttemptFailed(clock.instant(), name, attempt, e));
 
@@ -254,12 +263,17 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
             return Optional.of(new ExecutionResult<>(new Outcome.Failure<>(e), attempt, FailureKind.REJECTED));
         }
 
-        if (attempt == maxAttempts || deadlineExceeded(startInstant)) {
+        if (attempt == maxAttempts || deadlineExceeded(startNanos)) {
+            return Optional.of(exhausted(attempt, e));
+        }
+
+        var waitMs = Math.min(applyJitter(delayMs), maxDelayMs);
+        if (backoffReachesDeadline(startNanos, waitMs)) {
             return Optional.of(exhausted(attempt, e));
         }
 
         try {
-            sleep(Math.min(applyJitter(delayMs), maxDelayMs));
+            sleep(waitMs);
         } catch (InterruptedDuringBackoff interrupted) {
             emit(new RetryEvent.Interrupted(clock.instant(), name, attempt, e));
             return Optional.of(new ExecutionResult<>(new Outcome.Failure<>(e), attempt, FailureKind.INTERRUPTED));
@@ -268,7 +282,7 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
         // Re-check deadline after sleep: if it passed, stop immediately without attempting another
         // operation — the overall deadline bounds total time spent, so a wait that itself crosses
         // the deadline must not be followed by yet another attempt.
-        if (deadlineExceeded(startInstant)) {
+        if (deadlineExceeded(startNanos)) {
             return Optional.of(exhausted(attempt, e));
         }
 
@@ -284,11 +298,31 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
      * Whether {@link #overallDeadline} (if configured) has already elapsed since the first
      * attempt. Always false when the deadline is disabled (the default).
      */
-    private boolean deadlineExceeded(Instant startInstant) {
+    private boolean deadlineExceeded(long startNanos) {
+        var remaining = remainingNanos(startNanos);
+        return remaining.isPresent() && remaining.getAsLong() <= 0;
+    }
+
+    /**
+     * Whether sleeping {@code waitMs} from now would reach or pass the overall deadline, in
+     * which case no further attempt can start in time and the wait would only be wasted.
+     */
+    private boolean backoffReachesDeadline(long startNanos, long waitMs) {
+        var remaining = remainingNanos(startNanos);
+        return remaining.isPresent() && millisToNanos(waitMs) >= remaining.getAsLong();
+    }
+
+    private static long millisToNanos(long millis) {
+        return millis > Long.MAX_VALUE / NANOS_PER_MILLI ? Long.MAX_VALUE : millis * NANOS_PER_MILLI;
+    }
+
+    /** Nanoseconds left before the overall deadline, or empty when it is disabled. */
+    private OptionalLong remainingNanos(long startNanos) {
         if (overallDeadline.isEmpty()) {
-            return false;
+            return OptionalLong.empty();
         }
-        return !clock.instant().isBefore(startInstant.plusMillis(overallDeadline.getAsLong()));
+        var elapsed = clock.nanoTime() - startNanos;
+        return OptionalLong.of(millisToNanos(overallDeadline.getAsLong()) - elapsed);
     }
 
     private record ExecutionResult<T>(Outcome<T> outcome, int attempts, FailureKind failureKind) {}
