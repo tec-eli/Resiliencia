@@ -6,7 +6,7 @@ import java.io.Serial;
 
 /**
  * Thrown by the Retry pattern when all configured attempts have failed.
- * Carries the total number of attempts made; the last failure is available via {@link #getCause()}.
+ * Carries the total number of attempts made, with the last failure as its cause.
  */
 public final class RetryExhaustedException extends ResilientException {
 

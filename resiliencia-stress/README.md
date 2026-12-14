@@ -6,10 +6,9 @@ Unlike unit tests, these don't assert a single expected outcome — they run an 
 forks, deliberately reordering and interleaving instructions (via JIT stress flags), and check that only the
 outcomes listed as `@Outcome(expect = Expect.ACCEPTABLE)` are ever observed. Anything else fails the run.
 
-This module is **not published** to Maven Central (`maven.deploy.skip=true`) and its tests are **not run on every
-PR** — each jcstress fork takes real wall-clock time (seconds to minutes), and results depend on the CPU/JIT
-behavior of the machine running them. They are release-gated: run manually before cutting a release, and
-automatically on every version tag (see `.github/workflows/stress-tests.yml`).
+This module is **not published** to Maven Central (`maven.deploy.skip=true`). CI runs it in `quick` mode on pull
+requests that touch `core`, `patterns` or this module, and a release is only published if it passes. Results depend
+on the CPU/JIT behavior of the machine running them.
 
 ## Running
 
@@ -23,24 +22,27 @@ mvn package -DskipTests
 Run every stress test:
 
 ```bash
-java -jar target/resiliencia-stress-1.0-SNAPSHOT-shaded.jar
+java -jar target/resiliencia-stress-*-shaded.jar
 ```
 
 Run a subset by class name regex, e.g. only CircuitBreaker tests:
 
 ```bash
-java -jar target/resiliencia-stress-1.0-SNAPSHOT-shaded.jar -t ".*circuitbreaker.*"
+java -jar target/resiliencia-stress-*-shaded.jar -t ".*circuitbreaker.*"
 ```
 
 Useful flags during development (fewer iterations run much faster; drop them for a full pre-release run):
 
 ```bash
-java -jar target/resiliencia-stress-1.0-SNAPSHOT-shaded.jar -t ".*circuitbreaker.*" -iters 5
+java -jar target/resiliencia-stress-*-shaded.jar -t ".*circuitbreaker.*" -iters 5
 ```
 
 An HTML report is written to `results/index.html` after each run.
 
 ## Writing a new test
+
+Use at most 4 `@Actor` methods. jcstress silently skips a test with more actors than the machine has CPUs, and the
+CI runner has 4, so CI rejects bigger tests.
 
 Each test is a `@JCStressTest`-annotated class under
 `src/main/java/io/github/teceli/resiliencia/stress/<pattern>/`, with:

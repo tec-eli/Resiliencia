@@ -47,9 +47,9 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
         Objects.requireNonNull(name, "name must not be null");
         if (maxAttempts < 1) throw new IllegalArgumentException("maxAttempts must be >= 1");
         if (initialDelayMs < 0) throw new IllegalArgumentException("initialDelay must be >= 0");
-        if (backoffMultiplier < 1.0) throw new IllegalArgumentException("backoffMultiplier must be >= 1.0");
+        if (!(backoffMultiplier >= 1.0)) throw new IllegalArgumentException("backoffMultiplier must be >= 1.0");
         if (maxDelayMs < 0) throw new IllegalArgumentException("maxDelay must be >= 0");
-        if (jitterFactor < 0.0 || jitterFactor > 1.0) {
+        if (!(jitterFactor >= 0.0 && jitterFactor <= 1.0)) {
             throw new IllegalArgumentException("jitterFactor must be between 0.0 and 1.0");
         }
         Objects.requireNonNull(overallDeadline, "overallDeadline must not be null");
@@ -255,9 +255,8 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
                                                                long delayMs) {
         emit(new RetryEvent.AttemptFailed(clock.instant(), name, attempt, e));
 
-        // shouldRetry is evaluated before the attempt count and deadline, per its contract
-        // (see withShouldRetry Javadoc) — a non-retryable exception is Rejected even on the
-        // last attempt, not misreported as Exhausted.
+        // shouldRetry is evaluated before the attempt count and deadline: a non-retryable
+        // exception is Rejected even on the last attempt, not misreported as Exhausted.
         if (!testShouldRetry(e)) {
             emit(new RetryEvent.Rejected(clock.instant(), name, attempt, e));
             return Optional.of(new ExecutionResult<>(new Outcome.Failure<>(e), attempt, FailureKind.REJECTED));

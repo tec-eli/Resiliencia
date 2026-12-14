@@ -1,5 +1,6 @@
 package io.github.teceli.resiliencia.patterns.ratelimiter;
 
+import io.github.teceli.resiliencia.core.api.ResilientException;
 import io.github.teceli.resiliencia.core.api.Outcome;
 import io.github.teceli.resiliencia.core.api.PatternKind;
 import io.github.teceli.resiliencia.core.spi.Clock;
@@ -28,6 +29,39 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class RateLimiterPatternTest {
 
     private static final Duration PERIOD = Duration.ofMillis(100);
+
+    @Test
+    void should_returnFailureAndKeepInterrupt_when_interruptedWaitingForNextWindow() {
+        var interruptingClock = new Clock() {
+            @Override
+            public Instant instant() {
+                return Instant.EPOCH;
+            }
+
+            @Override
+            public long nanoTime() {
+                return 0;
+            }
+
+            @Override
+            public void sleep(long millis) throws InterruptedException {
+                throw new InterruptedException("interrupted while waiting");
+            }
+        };
+        var limiter = RateLimiter.<String>of("rate-limiter", 1, PERIOD)
+                .withClock(interruptingClock)
+                .withMaxWait(PERIOD);
+        limiter.call(() -> "first");
+
+        var outcome = limiter.outcome(() -> "second");
+
+        assertThat(Thread.interrupted()).isTrue();
+        assertThat(outcome)
+                .isInstanceOfSatisfying(Outcome.Failure.class, failure ->
+                        assertThat(failure.cause())
+                                .isInstanceOf(ResilientException.class)
+                                .hasCauseInstanceOf(InterruptedException.class));
+    }
 
     @Test
     void should_permitCalls_when_underLimitWithinWindow() {

@@ -7,6 +7,9 @@ import io.github.teceli.resiliencia.core.api.ResilientTimeoutException;
 import io.github.teceli.resiliencia.core.api.Resilient;
 import io.github.teceli.resiliencia.core.spi.Clock;
 import io.github.teceli.resiliencia.core.spi.ResilienceEvent;
+import io.github.teceli.resiliencia.patterns.retry.RetryExhaustedException;
+import io.github.teceli.resiliencia.patterns.retry.RetryInterruptedException;
+import io.github.teceli.resiliencia.patterns.retry.RetryRejectedException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -45,7 +48,6 @@ public final class CircuitBreaker<T> implements Resilient<T> {
     private final Predicate<T> recordOnResult;
     private final List<ResilienceEvent.Listener> listeners;
     private final Clock clock;
-    private final SlidingWindow window;
 
     private final AtomicReference<StateSlot> current;
 
@@ -63,10 +65,10 @@ public final class CircuitBreaker<T> implements Resilient<T> {
                            List<Class<? extends Throwable>> recordOn, List<Class<? extends Throwable>> ignoreOn,
                            Predicate<T> recordOnResult, List<ResilienceEvent.Listener> listeners, Clock clock) {
         Objects.requireNonNull(name, "name must not be null");
-        if (failureRateThreshold <= MIN_RATE_THRESHOLD || failureRateThreshold > MAX_RATE_THRESHOLD) {
+        if (!(failureRateThreshold > MIN_RATE_THRESHOLD && failureRateThreshold <= MAX_RATE_THRESHOLD)) {
             throw new IllegalArgumentException("failureRateThreshold must be between 0.0 (exclusive) and 1.0");
         }
-        if (slowCallRateThreshold <= MIN_RATE_THRESHOLD || slowCallRateThreshold > MAX_RATE_THRESHOLD) {
+        if (!(slowCallRateThreshold > MIN_RATE_THRESHOLD && slowCallRateThreshold <= MAX_RATE_THRESHOLD)) {
             throw new IllegalArgumentException("slowCallRateThreshold must be between 0.0 (exclusive) and 1.0");
         }
         if (slidingWindowSize < 1) {
@@ -99,8 +101,8 @@ public final class CircuitBreaker<T> implements Resilient<T> {
         this.recordOnResult = recordOnResult;
         this.listeners = List.copyOf(listeners);
         this.clock = clock;
-        this.window = new SlidingWindow(slidingWindowSize);
-        this.current = new AtomicReference<>(new StateSlot(new CircuitState.Closed()));
+        this.current = new AtomicReference<>(
+            new StateSlot(new CircuitState.Closed(), new SlidingWindow(slidingWindowSize)));
     }
 
     /**
@@ -350,7 +352,7 @@ public final class CircuitBreaker<T> implements Resilient<T> {
      * the window, emits no {@code CallRecorded} and never evaluates a transition.
      */
     private boolean isIgnored(Throwable thrown) {
-        return ignoreOn.stream().anyMatch(type -> type.isInstance(thrown));
+        return matches(ignoreOn, thrown);
     }
 
     /**
@@ -377,9 +379,33 @@ public final class CircuitBreaker<T> implements Resilient<T> {
      */
     private boolean isFailure(Throwable thrown) {
         if (!recordOn.isEmpty()) {
-            return recordOn.stream().anyMatch(type -> type.isInstance(thrown));
+            return matches(recordOn, thrown);
         }
         return true;
+    }
+
+    /**
+     * Whether {@code thrown}, or the failure a Retry wrapped into it, is one of {@code types}. A
+     * breaker around a Retry only ever sees the wrapper, while the lists name the operation's own
+     * exceptions.
+     */
+    private static boolean matches(List<Class<? extends Throwable>> types, Throwable thrown) {
+        for (var candidate = thrown; candidate != null; candidate = retriedFailure(candidate)) {
+            var current = candidate;
+            if (types.stream().anyMatch(type -> type.isInstance(current))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Throwable retriedFailure(Throwable thrown) {
+        return switch (thrown) {
+            case RetryExhaustedException exhausted -> exhausted.getCause();
+            case RetryRejectedException rejected -> rejected.getCause();
+            case RetryInterruptedException interrupted -> interrupted.getCause();
+            default -> null;
+        };
     }
 
     /**
@@ -401,7 +427,7 @@ public final class CircuitBreaker<T> implements Resilient<T> {
                     yield Admission.rejected(CircuitBreakerOpenException.forOpenState(
                         name, open.openedAt(), Duration.ofNanos(remaining)));
                 }
-                if (current.compareAndSet(slot, new StateSlot(new CircuitState.HalfOpen(0, 0)))) {
+                if (current.compareAndSet(slot, new StateSlot(new CircuitState.HalfOpen(0, 0), slot.window))) {
                     emit(new CircuitBreakerEvent.HalfOpened(clock.instant(), name));
                 }
                 yield tryAcquirePermission();
@@ -438,22 +464,22 @@ public final class CircuitBreaker<T> implements Resilient<T> {
      * Closed checks the rate thresholds, HalfOpen checks this single test call, and Open (another
      * thread just opened the circuit) has nothing left to evaluate.
      *
-     * <p>The staleness check and the window write are not one atomic step; a transition landing
-     * between them can let one stale observation into the new window. State transitions stay
-     * safe because they are compare-and-swap against {@code admittedBy}.
+     * <p>The staleness check and the window write are not one atomic step, but the write goes to
+     * the window of the admitting generation. A circuit that closes in between starts a new window,
+     * so a late observation can't leak into it.
      */
     private void recordOutcome(StateSlot admittedBy, boolean failed, long startNanos) {
         var elapsed = Duration.ofNanos(clock.nanoTime() - startNanos);
         var slow = slowCallDurationThreshold != null && elapsed.compareTo(slowCallDurationThreshold) > 0;
         var stale = current.get() != admittedBy;
         if (!stale) {
-            window.observe(failed, slow);
+            admittedBy.window.observe(failed, slow);
         }
         // The transition is evaluated even if a listener throws an Error here: skipping it would leave
         // a HalfOpen permit consumed but unresolved, and the circuit rejecting every later call.
         try {
             emit(new CircuitBreakerEvent.CallRecorded(
-                clock.instant(), name, !failed, elapsed, window.failureRate()));
+                clock.instant(), name, !failed, elapsed, current.get().window.failureRate()));
         } finally {
             if (!stale) {
                 evaluateTransition(admittedBy, failed);
@@ -475,6 +501,7 @@ public final class CircuitBreaker<T> implements Resilient<T> {
      * reported as the failure-rate reason.
      */
     private void evaluateFailureThresholds(StateSlot slot) {
+        var window = slot.window;
         if (!window.isFull()) {
             return;
         }
@@ -504,18 +531,20 @@ public final class CircuitBreaker<T> implements Resilient<T> {
         // agree on the exact instant the circuit opened, instead of two separate clock reads.
         var openedAt = clock.instant();
         var openedAtNanos = clock.nanoTime();
-        var openSlot = new StateSlot(new CircuitState.Open(openedAt, waitDurationInOpenState), openedAtNanos);
+        var openSlot = new StateSlot(
+            new CircuitState.Open(openedAt, waitDurationInOpenState), from.window, openedAtNanos);
         if (current.compareAndSet(from, openSlot)) {
             emit(new CircuitBreakerEvent.Opened(openedAt, name, reason));
         }
     }
 
     /**
-     * Transitions the circuit to Closed and resets the sliding window.
+     * Transitions the circuit to Closed with an empty sliding window. The window is published by
+     * the same compare-and-swap as the state, so no call can record into it before it is empty.
      */
     private void close(StateSlot from) {
-        if (current.compareAndSet(from, new StateSlot(new CircuitState.Closed()))) {
-            window.reset();
+        var closed = new StateSlot(new CircuitState.Closed(), new SlidingWindow(slidingWindowSize));
+        if (current.compareAndSet(from, closed)) {
             emit(new CircuitBreakerEvent.Closed(clock.instant(), name, from.successes.get()));
         }
     }
@@ -582,16 +611,6 @@ public final class CircuitBreaker<T> implements Resilient<T> {
                 return filledCount == capacity;
             } finally {
                 lock.unlockRead(stamp);
-            }
-        }
-
-        void reset() {
-            long stamp = lock.writeLock();
-            try {
-                writeIndex = 0;
-                filledCount = 0;
-            } finally {
-                lock.unlockWrite(stamp);
             }
         }
 
@@ -666,14 +685,16 @@ public final class CircuitBreaker<T> implements Resilient<T> {
         private final AtomicInteger permitsIssued = new AtomicInteger(0);
         private final AtomicInteger successes = new AtomicInteger(0);
 
+        private final SlidingWindow window;
         private final long openedAtNanos;
 
-        private StateSlot(CircuitState publicState) {
-            this(publicState, 0L);
+        private StateSlot(CircuitState publicState, SlidingWindow window) {
+            this(publicState, window, 0L);
         }
 
-        private StateSlot(CircuitState publicState, long openedAtNanos) {
+        private StateSlot(CircuitState publicState, SlidingWindow window, long openedAtNanos) {
             this.publicState = publicState;
+            this.window = window;
             this.openedAtNanos = openedAtNanos;
         }
     }

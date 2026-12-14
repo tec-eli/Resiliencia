@@ -23,6 +23,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  */
 class RetryPatternTest {
     @Test
+    void should_rejectNaNBackoffSettings() {
+        var retry = Retry.<String>create("retry-under-test");
+
+        assertThatIllegalArgumentException().isThrownBy(() -> retry.withBackoffMultiplier(Double.NaN));
+        assertThatIllegalArgumentException().isThrownBy(() -> retry.withJitter(Double.NaN));
+    }
+
+    @Test
     void should_reportRetryKind_when_patternKindQueried() {
         var retry = Retry.<String>create("retry-under-test");
 

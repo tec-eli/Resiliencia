@@ -9,8 +9,26 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ManualClockTest {
+
+    @Test
+    void should_rejectNegativeSleep() throws InterruptedException {
+        var clock = ManualClock.create();
+
+        assertThatIllegalArgumentException().isThrownBy(() -> clock.sleep(-1));
+    }
+
+    @Test
+    void should_throwAndNotAdvance_when_sleepingWhileInterrupted() throws InterruptedException {
+        var clock = ManualClock.create();
+        Thread.currentThread().interrupt();
+
+        assertThatThrownBy(() -> clock.sleep(10)).isInstanceOf(InterruptedException.class);
+        assertThat(clock.nanoTime()).isZero();
+        assertThat(Thread.currentThread().isInterrupted()).isFalse();
+    }
 
     @Test
     void should_startAtGivenInstant_when_createdWithStartingAt() {
@@ -32,7 +50,7 @@ class ManualClockTest {
     }
 
     @Test
-    void should_advanceInsteadOfBlocking_when_sleepCalled() {
+    void should_advanceInsteadOfBlocking_when_sleepCalled() throws InterruptedException {
         var clock = ManualClock.create();
         var before = clock.instant();
 

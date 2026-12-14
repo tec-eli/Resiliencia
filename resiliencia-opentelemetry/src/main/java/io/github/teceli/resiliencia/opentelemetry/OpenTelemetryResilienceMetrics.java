@@ -31,8 +31,8 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p>Duration metrics ({@code resilience.timeout.duration}, {@code resilience.circuitbreaker.calls})
  * are recorded according to the configured {@link DurationInstrumentationMode} — {@code SAFE}
- * (default, lock-free counter pair) or {@code DETAILED} (opt-in, {@code DoubleHistogram}, see that
- * enum's Javadoc for the pinning risk it accepts).
+ * (default, lock-free counter pair) or {@code DETAILED} (opt-in, {@code DoubleHistogram}, which accepts a
+ * virtual-thread pinning risk).
  *
  * <p>Every metric emitted here is tagged with the pattern instance's {@code name} (the
  * {@code "name"} attribute key). That name must be a static, compile-time-known string — never

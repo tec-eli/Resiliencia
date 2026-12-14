@@ -103,6 +103,10 @@ closed regardless of outcomes.
 `recordOn` defines which exception types count as failures. `ignoreOn` defines which are never recorded. `ignoreOn`
 takes precedence — an exception matched by both is ignored.
 
+A breaker usually wraps a Retry, which throws `RetryExhaustedException`, `RetryRejectedException` or
+`RetryInterruptedException` around the operation's failure. Both lists are matched against the thrown exception and
+against the failure it wraps, so `recordOn` and `ignoreOn` can name the operation's own exceptions.
+
 When `recordOn` is set, an exception that matches neither `recordOn` nor `ignoreOn` does not count as a failure: it
 is recorded as a successful call (it enters the window as a non-failure, emits a successful `CallRecorded`, and in
 HalfOpen counts as a passed test call). The exception still reaches the caller unchanged. To keep such an exception

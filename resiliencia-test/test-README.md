@@ -3,7 +3,7 @@
 Test fakes and utilities for consumers writing tests against code that uses resiliencia — not the test
 suite for resiliencia itself.
 
-Depends on `resiliencia-core`.
+Depends on `resiliencia-core`, `resiliencia-patterns` and `resiliencia-metrics`.
 
 ## Scope
 
@@ -22,4 +22,3 @@ Depends on `resiliencia-core`.
 - Not resiliencia's own internal test suite (unit tests live alongside each module; concurrency tests live
   in `resiliencia-stress`).
 - No pattern or composition logic — this module only provides test doubles for them.
-- Post-v1 module; not part of `v1.0.0-beta` scope.

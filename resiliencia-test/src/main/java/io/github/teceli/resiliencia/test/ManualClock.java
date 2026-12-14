@@ -5,6 +5,7 @@ import io.github.teceli.resiliencia.core.spi.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Deterministic {@link Clock} for tests: time only moves when advanced explicitly via
@@ -17,6 +18,8 @@ public final class ManualClock implements Clock {
 
     private static final Instant DEFAULT_START = Instant.parse("2020-01-01T00:00:00Z");
 
+    // A lock rather than synchronized, which would pin virtual threads.
+    private final ReentrantLock lock = new ReentrantLock();
     private Instant now;
     private long nanos;
 
@@ -40,34 +43,56 @@ public final class ManualClock implements Clock {
     }
 
     @Override
-    public synchronized Instant instant() {
-        return now;
+    public Instant instant() {
+        lock.lock();
+        try {
+            return now;
+        } finally {
+            lock.unlock();
+        }
     }
 
     @Override
-    public synchronized long nanoTime() {
-        return nanos;
+    public long nanoTime() {
+        lock.lock();
+        try {
+            return nanos;
+        } finally {
+            lock.unlock();
+        }
     }
 
     /**
-     * Does not block: advances the clock by the requested duration and returns immediately.
+     * Does not block: advances the clock by the requested duration and returns immediately. Like
+     * {@link Thread#sleep(long)}, rejects a negative duration and throws if the calling thread is
+     * interrupted, clearing its interrupt status.
      */
     @Override
-    public synchronized void sleep(long millis) {
-        now = now.plusMillis(millis);
-        nanos += millis > Long.MAX_VALUE / 1_000_000L ? Long.MAX_VALUE : millis * 1_000_000L;
+    public void sleep(long millis) throws InterruptedException {
+        if (millis < 0) {
+            throw new IllegalArgumentException("millis must not be negative");
+        }
+        if (Thread.interrupted()) {
+            throw new InterruptedException("interrupted before sleeping");
+        }
+        advance(Duration.ofMillis(millis));
     }
 
     /**
      * Move the clock forward by the given duration.
      */
-    public synchronized void advance(Duration duration) {
+    public void advance(Duration duration) {
         Objects.requireNonNull(duration, "duration must not be null");
         if (duration.isNegative()) {
             throw new IllegalArgumentException("duration must not be negative");
         }
-        now = now.plus(duration);
-        nanos += saturatedNanos(duration);
+        lock.lock();
+        try {
+            now = now.plus(duration);
+            nanos += saturatedNanos(duration);
+        } finally {
+            lock.unlock();
+        }
     }
 
     private static long saturatedNanos(Duration duration) {

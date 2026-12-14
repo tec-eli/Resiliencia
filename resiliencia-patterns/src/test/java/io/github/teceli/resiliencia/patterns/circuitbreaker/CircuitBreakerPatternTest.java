@@ -1,5 +1,8 @@
 package io.github.teceli.resiliencia.patterns.circuitbreaker;
 
+import java.io.UncheckedIOException;
+import java.io.IOException;
+import io.github.teceli.resiliencia.patterns.retry.Retry;
 import io.github.teceli.resiliencia.core.api.Outcome;
 import io.github.teceli.resiliencia.core.api.PatternKind;
 import io.github.teceli.resiliencia.core.spi.Clock;
@@ -31,6 +34,69 @@ class CircuitBreakerPatternTest {
 
     private static final Duration WAIT_DURATION = Duration.ofSeconds(30);
     private static final Duration SLOW_THRESHOLD = Duration.ofMillis(100);
+
+    @Test
+    void should_stayClosed_when_retryWrapsAnIgnoredException() {
+        var circuitBreaker = CircuitBreaker.<String>of("test")
+                .withSlidingWindowSize(2)
+                .withIgnoreOn(List.of(IllegalArgumentException.class));
+        var retry = Retry.<String>create("retry");
+
+        for (int i = 0; i < 2; i++) {
+            circuitBreaker.outcome(() -> retry.call(() -> {
+                throw new IllegalArgumentException("client error");
+            }));
+        }
+
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Closed.class);
+    }
+
+    @Test
+    void should_openCircuit_when_retryExhaustsOnARecordedException() {
+        var circuitBreaker = CircuitBreaker.<String>of("test")
+                .withSlidingWindowSize(2)
+                .withRecordOn(List.of(UncheckedIOException.class));
+        var retry = Retry.<String>create("retry").withInitialDelay(0);
+
+        for (int i = 0; i < 2; i++) {
+            circuitBreaker.outcome(() -> retry.call(() -> {
+                throw new UncheckedIOException(new IOException("down"));
+            }));
+        }
+
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Open.class);
+    }
+
+    @Test
+    void should_recordFailureInNewWindow_when_recordedWhileClosing() {
+        var clock = new ManualClock();
+        var reference = new AtomicReference<CircuitBreaker<String>>();
+        var circuitBreaker = CircuitBreaker.<String>of("test")
+                .withSlidingWindowSize(1)
+                .withPermittedCallsInHalfOpenState(1)
+                .withWaitDurationInOpenState(WAIT_DURATION)
+                .withClock(clock)
+                .withListener(event -> {
+                    if (event instanceof CircuitBreakerEvent.Closed) {
+                        reference.get().outcome(CircuitBreakerPatternTest::boom);
+                    }
+                });
+        reference.set(circuitBreaker);
+        circuitBreaker.outcome(CircuitBreakerPatternTest::boom);
+        clock.advance(WAIT_DURATION);
+
+        circuitBreaker.outcome(() -> "ok");
+
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Open.class);
+    }
+
+    @Test
+    void should_rejectNaNThresholds() {
+        var circuitBreaker = CircuitBreaker.<String>of("test");
+
+        assertThatIllegalArgumentException().isThrownBy(() -> circuitBreaker.withFailureRateThreshold(Double.NaN));
+        assertThatIllegalArgumentException().isThrownBy(() -> circuitBreaker.withSlowCallRateThreshold(Double.NaN));
+    }
 
     @Test
     void should_returnValue_when_circuitIsClosed() {
@@ -640,7 +706,7 @@ class CircuitBreakerPatternTest {
     @Test
     void should_countErrorTowardFailureRate_when_thrownWhileClosed() {
         // An Error is never wrapped into Outcome, but it is still recorded into the sliding
-        // window as a failed call (see CircuitBreaker.outcome()'s catch (Error e) block). This
+        // window as a failed call. This
         // applies beyond HalfOpen permit bookkeeping alone — it also feeds the Closed-state
         // window and can open the circuit, exactly like any other recorded failure.
         var circuitBreaker = CircuitBreaker.<String>of("test")
