@@ -86,6 +86,30 @@ class BulkheadPatternTest {
     }
 
     @Test
+    void should_waitFullMaxWait_when_maxWaitIsBelowOneMillisecond() throws Exception {
+        var maxWait = Duration.ofNanos(500_000);
+        var bulkhead = Bulkhead.<String>of("bulkhead", 1).withMaxWait(maxWait);
+        var holderInside = new CountDownLatch(1);
+        var releaseHolder = new CountDownLatch(1);
+
+        var holder = Thread.ofVirtual().start(() -> bulkhead.call(() -> {
+            holderInside.countDown();
+            awaitQuietly(releaseHolder);
+            return "holder";
+        }));
+        assertThat(holderInside.await(5, TimeUnit.SECONDS)).isTrue();
+
+        var start = System.nanoTime();
+        assertThrows(BulkheadFullException.class, () -> bulkhead.call(() -> "rejected"));
+        var elapsed = Duration.ofNanos(System.nanoTime() - start);
+
+        assertThat(elapsed).isGreaterThanOrEqualTo(maxWait);
+
+        releaseHolder.countDown();
+        holder.join(Duration.ofSeconds(5));
+    }
+
+    @Test
     void should_rejectCall_when_maxWaitExpiresWithoutPermitBecomingAvailable() throws Exception {
         var bulkhead = Bulkhead.<String>of("bulkhead",1).withMaxWait(Duration.ofMillis(100));
         var holderInside = new CountDownLatch(1);

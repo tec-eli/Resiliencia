@@ -4,7 +4,38 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Released]
+## [Unreleased]
+
+### Added
+- Spring Boot (early preview): a `@Retry("beanName")` annotation that applies a `Retry` bean to a method
+- Usage examples for each pattern in `resiliencia-examples`
+
+### Changed
+- **Breaking for custom clocks:** the `Clock` SPI has a new `nanoTime()` method, used to measure elapsed time.
+  If you implement `Clock` yourself, you need to add it
+- `CircuitBreaker` now rejects a null or negative `waitDurationInOpenState` or `slowCallDurationThreshold`
+
+### Fixed
+- `Retry`:
+  - By default, it now retries `UncheckedIOException` as well as `IOException`
+  - It no longer waits for a next attempt that could not start before the overall deadline
+  - A very large overall deadline no longer makes `outcome()` throw
+- `CircuitBreaker`:
+  - Exceptions listed in `ignoreOn` are no longer counted as successful calls
+  - A slow call that finishes after the circuit has changed state no longer closes or reopens it
+  - A listener or `recordOnResult` predicate that throws an `Error` no longer records a call twice or leaves the
+    circuit stuck in half-open
+- `Bulkhead`:
+  - A listener that throws no longer leaks a permit
+  - A `maxWait` shorter than one millisecond is now respected
+- `RateLimiter` no longer rejects callers that could still get a permit in the next window
+- Changing the system clock (for example, an NTP adjustment) no longer distorts timeouts, waits or measured durations
+
+### Security
+- Updated `opentelemetry-api` from 1.63.0 to 1.67.0 ([GHSA-ccrj-gw8r-854m](https://osv.dev/GHSA-ccrj-gw8r-854m)).
+  This affects you if you use `resiliencia-opentelemetry`
+- Updated the documentation site's build dependencies to clear the other known advisories reported against them.
+  These are not part of the published libraries
 
 ## [1.0.0-beta.1] - 2026-08-23
 

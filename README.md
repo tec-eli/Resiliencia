@@ -44,11 +44,19 @@ records, and pattern matching throughout.
 ```java
 var retry = Retry.<String>create("api-fetch-retry")
     .withMaxAttempts(3)
-    .withInitialDelay(500)
-    .withShouldRetry(IOException.class::isInstance);
+    .withInitialDelay(500);
 
-String result = retry.call(() -> api.fetch());
+String result = retry.call(() -> {
+    try {
+        return api.fetch();
+    } catch (IOException e) {
+        throw new UncheckedIOException(e);
+    }
+});
 ```
+
+The default `shouldRetry` retries `IOException` and `UncheckedIOException`; operations cannot throw checked
+exceptions, so wrap them as above.
 
 ### Composed policy
 
@@ -57,14 +65,22 @@ var policy = Policy.compose(circuitBreaker)
                    .and(retry)
                    .and(timeout);
 
+Resilient.Operation<String> fetch = () -> {
+    try {
+        return api.fetch();
+    } catch (IOException e) {
+        throw new UncheckedIOException(e);
+    }
+};
+
 // Blocking
-String result = policy.call(() -> api.fetch());
+String result = policy.call(fetch);
 
 // Async
-CompletableFuture<String> future = policy.callAsync(() -> api.fetch());
+CompletableFuture<String> future = policy.callAsync(fetch);
 
 // No exceptions — returns a typed result
-Outcome<String> outcome = policy.outcome(() -> api.fetch());
+Outcome<String> outcome = policy.outcome(fetch);
 
 switch (outcome) {
     case Success<String> s  -> System.out.println(s.value());

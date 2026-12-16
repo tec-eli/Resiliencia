@@ -23,18 +23,23 @@ is thrown instead. If the thread is interrupted while waiting for a backoff dela
 
 ### Exception classification: Transient vs. Permanent failures
 
-**By default**, Retry only retries on `IOException` and its subclasses, which are assumed to be transient:
-network timeouts, connection resets, DNS failures, and similar infrastructure faults. Other exception types
-(e.g., `RuntimeException`, `NullPointerException`) are assumed to be permanent (logic errors, bugs) and are not retried.
+**By default**, Retry only retries on `IOException` and `UncheckedIOException` (and their subclasses), which are
+assumed to be transient: network timeouts, connection resets, DNS failures, and similar infrastructure faults.
+`UncheckedIOException` is part of the default because `Operation.execute()` cannot throw checked exceptions, so an
+I/O failure inside an operation reaches Retry wrapped in it — matching only `IOException` would never fire in plain
+Java. The cause chain is not inspected: an `IOException` buried deeper in another exception's causes is not retried
+by the default. Other exception types (e.g., `RuntimeException`, `NullPointerException`) are assumed to be permanent
+(logic errors, bugs) and are not retried.
 
 This classification reduces wasted retry attempts: retrying a permanent failure (e.g., invalid argument) has no
-chance of success and delays failure reporting. For operations where non-IOExceptions are transient (e.g., a custom
-`TemporaryServiceException`), override the default predicate via `withShouldRetry()`.
+chance of success and delays failure reporting. For operations where other exceptions are transient (e.g., a custom
+`TemporaryServiceException`), override the default predicate via `withShouldRetry()`. A custom predicate replaces the
+default entirely, so it must still match `UncheckedIOException` if I/O failures should be retried.
 
 **This also applies when Retry is composed with other patterns.** Composing Retry outermost of Timeout, Bulkhead, or
 RateLimiter (see `policy.md`'s "Optimum order") does **not** automatically retry those patterns' own exceptions
-(`ResilientTimeoutException`, `BulkheadFullException`, `RateLimiterException`) — none of them are `IOException`
-subclasses. If the composition is meant to retry a per-attempt timeout, a rejected permit, or a rate-limit rejection,
+(`ResilientTimeoutException`, `BulkheadFullException`, `RateLimiterException`) — none of them is an `IOException` or
+`UncheckedIOException`. If the composition is meant to retry a per-attempt timeout, a rejected permit, or a rate-limit rejection,
 `shouldRetry` must be extended explicitly to cover the relevant exception type(s); the default is deliberately
 narrow and does not widen itself based on what it's composed with.
 
@@ -46,11 +51,13 @@ var retry = Retry.<String>create("payment-retry")
     .withMaxAttempts(3)
     .withInitialDelay(100)
     .withBackoffMultiplier(2.0);
-// Uses default: retries only IOException
+// Uses default: retries only IOException and UncheckedIOException
 
 var customRetry = Retry.<String>create("payment-retry")
     .withMaxAttempts(3)
-    .withShouldRetry(e -> e instanceof IOException || e instanceof CustomTemporaryException);
+    .withShouldRetry(e -> e instanceof IOException
+        || e instanceof UncheckedIOException
+        || e instanceof CustomTemporaryException);
 ```
 
 There is no result-based retry (retrying because the returned value matches a predicate) and no separate
@@ -94,7 +101,7 @@ still letting callers distinguish "interrupted" (e.g. graceful shutdown, cancell
 | `maxDelayMs`        | no       | Hard cap on every backoff delay, applied after jitter. Must be >= 0                                   | uncapped                        |
 | `jitterFactor`      | no       | Uniform randomization of each delay within `±factor`. Must be in [0.0, 1.0]                           | 0.0 (off)                       |
 | `overallDeadlineMs` | no       | Total wall-clock budget across all attempts and backoff waits, checked between attempts. Must be >= 0 | uncapped                        |
-| `shouldRetry`       | no       | Predicate — retry only if it returns true for the thrown exception                                    | `e -> e instanceof IOException` |
+| `shouldRetry`       | no       | Predicate — retry only if it returns true for the thrown exception                                    | `e -> e instanceof IOException \|\| e instanceof UncheckedIOException` |
 | `listeners`         | no       | `ResilienceEvent.Listener` instances notified of each `RetryEvent`                                    | none                            |
 | `clock`             | no       | `withClock()` — custom Clock, e.g. a manual/virtual clock in tests to make backoff assertions deterministic and instant | system clock |
 

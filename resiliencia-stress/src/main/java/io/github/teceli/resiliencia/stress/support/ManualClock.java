@@ -17,6 +17,7 @@ public final class ManualClock implements Clock {
     private static final Instant DEFAULT_START = Instant.parse("2020-01-01T00:00:00Z");
 
     private Instant now;
+    private long nanos;
 
     private ManualClock(Instant start) {
         this.now = start;
@@ -34,12 +35,18 @@ public final class ManualClock implements Clock {
         return now;
     }
 
+    @Override
+    public synchronized long nanoTime() {
+        return nanos;
+    }
+
     /**
      * Does not block: advances the clock by the requested duration and returns immediately.
      */
     @Override
     public synchronized void sleep(long millis) {
         now = now.plusMillis(millis);
+        nanos += millis > Long.MAX_VALUE / 1_000_000L ? Long.MAX_VALUE : millis * 1_000_000L;
     }
 
     /**
@@ -51,5 +58,14 @@ public final class ManualClock implements Clock {
             throw new IllegalArgumentException("duration must not be negative");
         }
         now = now.plus(duration);
+        nanos += saturatedNanos(duration);
+    }
+
+    private static long saturatedNanos(Duration duration) {
+        try {
+            return duration.toNanos();
+        } catch (ArithmeticException e) {
+            return Long.MAX_VALUE;
+        }
     }
 }

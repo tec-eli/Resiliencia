@@ -59,8 +59,8 @@ if the attempt budget itself had run out.
 
 `shouldRetry` is evaluated before the attempt count and the deadline are checked. This means a non-retryable
 exception always produces `RetryRejectedException`, even on the last attempt, rather than being reported as
-`RetryExhaustedException`. By default, `shouldRetry` retries only `IOException` and its subclasses — other
-exceptions are treated as permanent failures.
+`RetryExhaustedException`. By default, `shouldRetry` retries only `IOException`, `UncheckedIOException` and their
+subclasses — other exceptions are treated as permanent failures. The cause chain is not inspected.
 
 </div>
 
@@ -83,7 +83,7 @@ exceptions are treated as permanent failures.
     <tr><td>withMaxDelay()</td><td>no</td><td>Cap on every backoff delay, applied after jitter. Default: uncapped</td></tr>
     <tr><td>withJitter()</td><td>no</td><td>Uniform randomization factor for each delay, in [0.0, 1.0]. Default: 0.0 (off)</td></tr>
     <tr><td>withOverallDeadline()</td><td>no</td><td>Total wall-clock budget across all attempts and backoff waits, checked between attempts. Default: uncapped</td></tr>
-    <tr><td>withShouldRetry()</td><td>no</td><td>Predicate deciding whether a thrown exception is retried. Default: retries only IOException and subclasses</td></tr>
+    <tr><td>withShouldRetry()</td><td>no</td><td>Predicate deciding whether a thrown exception is retried. Default: retries only IOException, UncheckedIOException and subclasses</td></tr>
     <tr><td>withListener()</td><td>no</td><td>Subscribe to retry events (e.g. Success, AttemptFailed, Exhausted)</td></tr>
     <tr><td>withClock()</td><td>no</td><td>Use a custom Clock instead of system (mainly for testing)</td></tr>
   </tbody>

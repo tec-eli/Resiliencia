@@ -53,12 +53,14 @@ var retry = Retry.<String>create("fetch-order")
         .withMaxAttempts(3)
         .withInitialDelay(100)
         .withBackoffMultiplier(2.0)
-        .withShouldRetry(e -> e instanceof java.io.IOException);
+        .withShouldRetry(e -> e instanceof java.io.IOException
+                || e instanceof java.io.UncheckedIOException);
 ```
 
-By default, `Retry` only retries `IOException` and its subclasses — the assumption is that those are
-transient (network errors, timeouts, connection resets), while everything else is a permanent failure.
-Pass your own predicate to `withShouldRetry` to change that.
+By default, `Retry` only retries `IOException`, `UncheckedIOException` and their subclasses — the assumption
+is that those are transient (network errors, timeouts, connection resets), while everything else is a permanent
+failure. Operations cannot throw checked exceptions, so wrap an `IOException` in `UncheckedIOException`.
+Pass your own predicate to `withShouldRetry` to replace the default.
 
 </div>
 
