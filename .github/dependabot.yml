@@ -5,6 +5,10 @@ updates:
     target-branch: "develop"
     schedule:
       interval: "weekly"
+    ignore:
+      # Micronaut 5 is compiled for Java 25, and the project targets Java 21.
+      - dependency-name: "io.micronaut:*"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "github-actions"
     directory: "/"

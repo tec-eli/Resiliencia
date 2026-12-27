@@ -39,6 +39,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - A `maxWait` shorter than one millisecond is now respected
 - `RateLimiter` no longer rejects callers that could still get a permit in the next window
 - Changing the system clock (for example, an NTP adjustment) no longer distorts timeouts, waits or measured durations
+- `resiliencia-micronaut` now uses Micronaut 4.10.38, because Micronaut 5 requires Java 25.
+  `resiliencia-micronaut` is not published yet
 
 ### Security
 - Updated `opentelemetry-api` from 1.63.0 to 1.67.0 ([GHSA-ccrj-gw8r-854m](https://osv.dev/GHSA-ccrj-gw8r-854m)).
