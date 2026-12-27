@@ -14,7 +14,7 @@
 
     <name>Resiliencia :: Test</name>
     <description>Test helpers for consumers of the resiliencia library: fake pattern implementations, a manual
-        clock, and JUnit 5 assertions.
+        clock, and AssertJ assertions.
     </description>
 
     <scm>
@@ -40,11 +40,12 @@
             <artifactId>resiliencia-metrics</artifactId>
             <version>${project.version}</version>
         </dependency>
-        <!-- JUnit 5 is compile scope: this module ships test helpers built on JUnit -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
         </dependency>
+        <!-- AssertJ is compile scope: the assertions this module ships extend its types -->
         <dependency>
             <groupId>org.assertj</groupId>
             <artifactId>assertj-core</artifactId>
@@ -54,10 +55,9 @@
 
     <build>
         <plugins>
-            <!-- This module requires JUnit in its module-info (it ships JUnit-based helpers), which
-                 puts junit-platform-commons on the module path while surefire's launcher stays on the
-                 classpath — a split JUnit platform. Running this module's own tests on the classpath
-                 avoids the conflict. -->
+            <!-- AssertJ is on the module path here, and its module descriptor optionally requires JUnit. That
+                 pulls part of the JUnit platform onto the module path while surefire's launcher stays on the
+                 classpath, and the tests can't start. Running them on the classpath avoids the conflict. -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>

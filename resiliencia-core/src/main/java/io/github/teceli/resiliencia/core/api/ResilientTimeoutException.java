@@ -6,8 +6,8 @@ import java.util.Objects;
 
 /**
  * Thrown when an operation does not complete within the configured timeout.
- * The operation's thread has been interrupted by the time this is thrown; whether the
- * operation actually stopped depends on it responding to interruption.
+ * The operation may still be running at that point: its thread is interrupted only if the
+ * timeout is configured to cancel it, and it stops only if it responds to interruption.
  */
 public final class ResilientTimeoutException extends ResilientException {
 

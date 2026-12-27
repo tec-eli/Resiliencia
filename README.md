@@ -163,7 +163,8 @@ covers the same contract for the OpenTelemetry SDK.
 - **Immutable configuration.** Pattern objects are created once and reused safely across threads.
 - **No global registry.** No hidden singletons. You own your instances.
 - **Unchecked exceptions only.** No checked exceptions in the public API.
-- **Zero external dependencies** in `resiliencia-core` and `resiliencia-patterns`.
+- **Minimal dependencies.** None in `resiliencia-core`; only `slf4j-api`, for logging, in `resiliencia-patterns` and
+  `resiliencia-compose`.
 
 ---
 

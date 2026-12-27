@@ -279,7 +279,8 @@ public final class Policy<T> implements Resilient<T> {
      * Execute the operation through the pattern chain on the calling thread, blocking until complete.
      * Returns the result, or throws whichever exception the innermost failing pattern throws.
      * Policy propagates RuntimeExceptions (including all ResilientException subtypes) as-is, without wrapping.
-     * For Throwable types that are not RuntimeException (e.g., Error), wraps in ResilientException as a safety net.
+     * An Error also propagates unchanged. A checked exception, which can only get here through a sneaky throw,
+     * is wrapped in a ResilientException.
      *
      * @throws ResilientException if the operation fails after passing through the pattern chain
      */

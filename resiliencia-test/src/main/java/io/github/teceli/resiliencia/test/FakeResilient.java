@@ -4,6 +4,7 @@ import io.github.teceli.resiliencia.core.api.Outcome;
 import io.github.teceli.resiliencia.core.api.PatternKind;
 import io.github.teceli.resiliencia.core.api.Resilient;
 import io.github.teceli.resiliencia.core.api.ResilientException;
+import io.github.teceli.resiliencia.core.api.ResilientTimeoutException;
 
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -81,6 +82,8 @@ public final class FakeResilient<T> implements Resilient<T> {
     public Outcome<T> outcome(Operation<T> operation) {
         try {
             return new Outcome.Success<>(call(operation));
+        } catch (ResilientTimeoutException e) {
+            return new Outcome.TimedOut<>(e.timeout());
         } catch (RuntimeException e) {
             return new Outcome.Failure<>(e);
         }

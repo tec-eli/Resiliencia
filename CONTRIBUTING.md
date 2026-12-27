@@ -44,8 +44,9 @@ something in `api/`, open an issue first and discuss it before writing code.
 Classes in `internal/` must not be accessible from outside the module. The Java Module System enforces this. If you need 
 to expose something, move it to `api/` or `spi/` deliberately.
 
-### 3. Zero external dependencies in core and patterns
-`resiliencia-core` and `resiliencia-patterns` have no external dependencies. If something requires a third-party library, 
+### 3. No new external dependencies in core, patterns and compose
+`resiliencia-core` has no external dependencies. `resiliencia-patterns` and `resiliencia-compose` only use `slf4j-api`,
+for logging. If something requires a third-party library, 
 it goes in a separate optional module.
 
 ### 4. Virtual threads, not platform thread pools

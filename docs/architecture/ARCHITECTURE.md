@@ -14,7 +14,7 @@ Virtual threads (Java 21+) are not an option — they are the central implementa
 - Bulkhead uses semaphores, not thread pool sizing — blocking a VT is cheap
 - No `ExecutorService` with platform threads is created in core modules
 - Pattern composition (`Policy`) currently uses **plain virtual-thread interruption**, not structured concurrency —
-  structured concurrency was still preview in Java 21 (stable in 23+), and requiring `--enable-preview` is not
+  structured concurrency is a preview API in Java 21, and requiring `--enable-preview` is not
   acceptable to place on every consumer of a Java 21-targeted library.
 
 **Rejected alternatives:** platform thread pools (adds nothing new, limits scale); a fully reactive API à la

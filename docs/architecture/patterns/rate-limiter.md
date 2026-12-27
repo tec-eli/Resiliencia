@@ -17,19 +17,15 @@ caller waits up to `maxWait`. If no permit becomes available within that window,
 
 ### Extreme values
 
-`Instant` arithmetic (`plus`) throws `ArithmeticException` on `long` overflow and `DateTimeException` when the
-result falls outside `Instant`'s representable range — both reachable in practice: a huge `maxWait`, a period left
-idle for centuries, or a custom `Clock` (a documented extension point) returning an `Instant` near `Instant.MAX`.
-RateLimiter never lets either escape:
+Windows and waits are measured in nanoseconds with `Clock.nanoTime()`, a monotonic reading, so changing the system
+clock never moves a window or a deadline. Readings are only ever compared as differences, because a single one has no
+meaning and may be negative. Huge durations never make a call throw:
 
-- Durations that would overflow `Duration.toMillis()` are clamped to `Long.MAX_VALUE` millis first.
-- Any `Instant.plus` that would still overflow is either clamped to `Instant.MAX` (`safePlus`, used for deadlines —
-  an unreachable deadline just means the wait is correctly never satisfied) or treated as "unreachable, reject
-  immediately" (the next window's start, in `tryAcquire` — no `maxWait`, however generous, could wait that out) or
-  falls back to resetting the window straight to the current instant (`advanceWindow`, for idle periods so long that
-  even the clamped elapsed duration can't be multiplied back into a valid `Instant`).
-
-This mirrors `CircuitBreaker.openDeadline()`, which handles the same `Instant`-near-`Instant.MAX` case the same way.
+- A `period` or `maxWait` too long to express in nanoseconds (about 292 years) is clamped to `Long.MAX_VALUE`.
+- Adding up the time until the next window saturates at the `long` limits instead of overflowing. If the next window
+  opens later than `maxWait` allows, the call is rejected immediately, without waiting.
+- After an idle time of any length, the window advances by whole periods, so windows stay aligned with the moment the
+  limiter was created.
 
 ---
 

@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+- `resiliencia-test` no longer brings JUnit to your project. If you relied on that, declare your own JUnit dependency
+
+### Fixed
+- `FakeResilient.outcome()` now returns `TimedOut` when the operation throws `ResilientTimeoutException`, like
+  `Policy` does
+
 ## [Released]
 
 ## [1.0.0-beta.2] - 2026-12-27

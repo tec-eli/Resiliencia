@@ -273,7 +273,7 @@ Implement `ResilienciaMetrics` over Micrometer `MeterRegistry` or OpenTelemetry 
 Framework integrations: auto-configuration, AOP annotations (`@WithRetry`, `@WithCircuitBreaker`), injectable beans.
 
 ### resiliencia-test
-Test helpers for library users: `Fake*` implementations, `ManualClock`, `ResilienciaAssertions` (JUnit 5).
+Test helpers for library users: `Fake*` implementations, `ManualClock`, `ResilienciaAssertions` (AssertJ).
 
 ### resiliencia-stress
 jcstress concurrency tests. Not published. Run before releases.
