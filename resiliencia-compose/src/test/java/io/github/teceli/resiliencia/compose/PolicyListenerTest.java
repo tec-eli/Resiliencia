@@ -15,8 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * Unit tests for {@link Policy#withListener(ResilienceEvent.Listener)} and the
- * {@link PolicyValidationWarning} event it can emit, per
- * {@code docs/architecture/compose/policy.md}'s "Observing WARN-severity warnings" section.
+ * {@link PolicyValidationWarning} event it can emit.
  */
 class PolicyListenerTest {
 

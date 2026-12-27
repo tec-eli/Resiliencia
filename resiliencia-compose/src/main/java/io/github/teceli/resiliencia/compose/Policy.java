@@ -85,8 +85,8 @@ public final class Policy<T> implements Resilient<T> {
                     "Retry wraps RateLimiter: each attempt is independently subject to the rate limit instead "
                             + "of the whole call being gated once, outermost. Legitimate when the limiter exists "
                             + "to bound the rate of outbound calls per attempt. Note: Retry's default "
-                            + "shouldRetry only matches IOException — it will not retry a RateLimiterException "
-                            + "unless shouldRetry is extended to cover it",
+                            + "shouldRetry only matches IOException and UncheckedIOException — it will not retry a "
+                            + "RateLimiterException unless shouldRetry is extended to cover it",
                     "If the limiter is meant to gate the whole call once, prefer composing RateLimiter before "
                             + "Retry, e.g. Policy.compose(rateLimiter).and(retry), or use "
                             + "Policy.useOptimumOrder(...). If this per-attempt ordering is intended, extend "
@@ -95,8 +95,9 @@ public final class Policy<T> implements Resilient<T> {
             new OrderingRule(PatternKind.RETRY, PatternKind.BULKHEAD, OrderingRule.Severity.WARN,
                     "Retry wraps Bulkhead: the permit is re-acquired per attempt instead of held for the whole "
                             + "retry loop. Legitimate when the intent is to avoid monopolizing a permit during "
-                            + "backoff waits. Note: Retry's default shouldRetry only matches IOException — it "
-                            + "will not retry a BulkheadFullException unless shouldRetry is extended to cover it",
+                            + "backoff waits. Note: Retry's default shouldRetry only matches IOException and "
+                            + "UncheckedIOException — it will not retry a BulkheadFullException unless shouldRetry "
+                            + "is extended to cover it",
                     "If one permit should be held for the whole retry loop, prefer composing Bulkhead before "
                             + "Retry, e.g. Policy.compose(bulkhead).and(retry), or use Policy.useOptimumOrder(...). "
                             + "If this per-attempt ordering is intended, extend shouldRetry to also match "

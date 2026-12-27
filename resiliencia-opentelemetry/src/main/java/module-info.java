@@ -1,6 +1,6 @@
 module io.github.teceli.resiliencia.opentelemetry {
     requires io.github.teceli.resiliencia.core;
-    requires io.github.teceli.resiliencia.metrics;
+    requires transitive io.github.teceli.resiliencia.metrics;
     requires io.github.teceli.resiliencia.patterns;
     requires io.opentelemetry.api;
     // Only referenced by the test-scope Meter fake (Context-accepting instrument overloads).
