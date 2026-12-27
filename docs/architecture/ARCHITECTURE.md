@@ -88,7 +88,7 @@ non-deterministic and may not reproduce in CI.
 `jcstress` lives in its own `resiliencia-stress` module:
 
 - Not published to Maven Central
-- Not run on every PR — run manually before each release (and on the release branch in CI)
+- Not run on pull requests: CI runs it on merges to main that touch core or stress code, and before publishing
 - Complementary to JUnit, not a replacement
 
 **Rejected alternatives:** JUnit-only concurrency tests (insufficient — can pass in CI, fail under real load); Thread
