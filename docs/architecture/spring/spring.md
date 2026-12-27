@@ -32,7 +32,7 @@ Not offered as an opt-in alternative either, to keep a single, well-understood A
 A method is advised against a single named `Policy` bean, referenced by name:
 
 ```java
-@Resilient("orderPolicy")
+@WithPolicy("orderPolicy")
 public Order placeOrder(OrderRequest request) { ... }
 ```
 
