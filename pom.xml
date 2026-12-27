@@ -75,6 +75,8 @@
         <jacoco-maven-plugin.version>0.8.12</jacoco-maven-plugin.version>
         <central-publishing-maven-plugin.version>0.10.0</central-publishing-maven-plugin.version>
         <maven-gpg-plugin.version>3.2.8</maven-gpg-plugin.version>
+        <sonar-maven-plugin.version>5.9.0.7382</sonar-maven-plugin.version>
+        <ossindex-maven-plugin.version>3.2.0</ossindex-maven-plugin.version>
 
         <!--
             resiliencia-examples and resiliencia-stress carry no unit tests by design (see their
@@ -247,6 +249,19 @@
                     <configuration>
                         <targetJdk>${java.version}</targetJdk>
                     </configuration>
+                </plugin>
+
+                <!-- Run only in CI, with credentials: pinned so a new release is never picked up unreviewed. -->
+                <plugin>
+                    <groupId>org.sonarsource.scanner.maven</groupId>
+                    <artifactId>sonar-maven-plugin</artifactId>
+                    <version>${sonar-maven-plugin.version}</version>
+                </plugin>
+
+                <plugin>
+                    <groupId>org.sonatype.ossindex.maven</groupId>
+                    <artifactId>ossindex-maven-plugin</artifactId>
+                    <version>${ossindex-maven-plugin.version}</version>
                 </plugin>
 
             </plugins>

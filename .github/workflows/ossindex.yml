@@ -36,8 +36,8 @@ jobs:
         run: mvn -B install -DskipTests
 
       # Fails the build on a known CVE. Authenticated via OSSINDEX_USER/OSSINDEX_TOKEN (repo
-      # secrets), so this gates merges on trustworthy, non-rate-limited results. Invoked by full
-      # plugin coordinates so no module's pom.xml needs to depend on it.
+      # secrets), so this gates merges on trustworthy, non-rate-limited results. The plugin version is
+      # pinned in the root pom.xml, because the plugin runs with those credentials.
       - name: OSS Index audit
         env:
           OSSINDEX_USER: ${{ secrets.OSSINDEX_USER }}

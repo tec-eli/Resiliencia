@@ -1,10 +1,8 @@
 name: Static Analysis
 
 on:
-  push:
-    branches: [ main ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, develop ]
 
 permissions:
   contents: read
@@ -12,10 +10,6 @@ permissions:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
-
-env:
-  SONAR_TOKEN: ${{ secrets.SONARCLOUD_TOKEN }}
-  SONAR_HOST_URL: https://sonarcloud.io
 
 jobs:
   spotbugs-pmd:
@@ -36,20 +30,14 @@ jobs:
       - name: Install
         run: mvn -B install -DskipTests
 
-      # Skips modules that are still source-less skeletons (module-info only) — SpotBugs/PMD have
-      # nothing to analyze there — and resiliencia-stress, whose jcstress harness classes are
-      # annotation-processor-generated, not hand-written, and already exempt from per-PR gating.
+      # Skips the framework integrations, which are not ready yet, and resiliencia-stress, whose
+      # jcstress harness classes are annotation-processor-generated, not hand-written.
       - name: SpotBugs
         run: >
-          mvn -B -pl '!resiliencia-metrics,!resiliencia-micrometer,!resiliencia-opentelemetry,
-          !resiliencia-spring,!resiliencia-quarkus,!resiliencia-micronaut,!resiliencia-stress'
+          mvn -B -pl '!resiliencia-spring,!resiliencia-quarkus,!resiliencia-micronaut,!resiliencia-stress'
           com.github.spotbugs:spotbugs-maven-plugin:check
 
       - name: PMD
         run: >
-          mvn -B -pl '!resiliencia-metrics,!resiliencia-micrometer,!resiliencia-opentelemetry,
-          !resiliencia-spring,!resiliencia-quarkus,!resiliencia-micronaut,!resiliencia-stress'
+          mvn -B -pl '!resiliencia-spring,!resiliencia-quarkus,!resiliencia-micronaut,!resiliencia-stress'
           org.apache.maven.plugins:maven-pmd-plugin:check
-
-      - name: Run Tests and SonarCloud Scan
-        run: mvn -B clean verify org.sonarsource.scanner.maven:sonar-maven-plugin:sonar -Dsonar.projectKey=tec-eli_Resiliencia -Dsonar.organization=tec-eli

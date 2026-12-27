@@ -30,4 +30,14 @@
         <Field type="java.util.List" />
     </Match>
 
+    <!--
+        The MeterRegistry is a shared service owned by the application: the adapter must record into
+        that same instance, so copying it would defeat its purpose.
+    -->
+    <Match>
+        <Bug pattern="EI_EXPOSE_REP2" />
+        <Class name="io.github.teceli.resiliencia.micrometer.MicrometerResilienceMetrics" />
+        <Field name="registry" />
+    </Match>
+
 </FindBugsFilter>
