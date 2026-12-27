@@ -6,7 +6,7 @@
     <parent>
         <groupId>io.github.tec-eli</groupId>
         <artifactId>resiliencia</artifactId>
-        <version>1.0.0-beta.1</version>
+        <version>1.0.0-beta.2</version>
     </parent>
 
     <artifactId>resiliencia-spring</artifactId>
@@ -25,7 +25,7 @@
     </scm>
 
     <properties>
-        <!-- Partial implementation (AOP interceptor only, no autoconfiguration or annotations yet); not ready to publish. -->
+        <!-- Early preview (only the Retry annotation is supported); not ready to publish. -->
         <maven.deploy.skip>true</maven.deploy.skip>
         <maven.javadoc.skip>false</maven.javadoc.skip>
     </properties>

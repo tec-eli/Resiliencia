@@ -35,7 +35,7 @@ records, and pattern matching throughout.
 <dependency>
     <groupId>io.github.tec-eli</groupId>
     <artifactId>resiliencia-compose</artifactId>
-    <version>1.0.0-beta.1</version>
+    <version>1.0.0-beta.2</version>
 </dependency>
 ```
 
@@ -176,4 +176,4 @@ covers the same contract for the OpenTelemetry SDK.
 
 ## License
 
-Apache 2.0 — see [LICENSE](LICENSE).
+Apache 2.0 — see [LICENSE](LICENSE.md).
