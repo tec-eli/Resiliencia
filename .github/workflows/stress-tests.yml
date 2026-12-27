@@ -1,9 +1,22 @@
 name: Stress Tests (jcstress)
 
 on:
-  push:
-    tags: [ 'v*' ]
+  pull_request:
+    paths:
+      - '.github/workflows/stress-tests.yml'
+      - 'pom.xml'
+      - 'resiliencia-core/**'
+      - 'resiliencia-patterns/**'
+      - 'resiliencia-stress/**'
+  # Called by the release workflow, which only publishes if this passes.
+  workflow_call:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'jcstress mode'
+        type: choice
+        default: quick
+        options: [ quick, default, tough ]
 
 permissions:
   contents: read
@@ -22,6 +35,18 @@ jobs:
           distribution: 'temurin'
           cache: maven
 
+      # jcstress silently skips a test with more actors than the runner has CPUs, so a test that is
+      # too big would pass without ever running.
+      - name: Reject tests the runner would skip
+        run: |
+          for file in $(grep -rl '@JCStressTest' resiliencia-stress/src); do
+            actors=$(grep -c '^ *@Actor' "$file")
+            if [ "$actors" -gt 4 ]; then
+              echo "$file has $actors actors; the maximum is 4" >&2
+              exit 1
+            fi
+          done
+
       # Builds only what resiliencia-stress needs: itself and its own dependencies.
       - name: Build the stress module and its shaded jcstress jar
         run: mvn -B -pl resiliencia-stress -am package -DskipTests
@@ -29,7 +54,9 @@ jobs:
       # jcstress exits non-zero when any run produces a FORBIDDEN outcome, which fails this job.
       - name: Run jcstress
         working-directory: resiliencia-stress
-        run: java -jar target/resiliencia-stress-*-shaded.jar
+        env:
+          MODE: ${{ inputs.mode || 'quick' }}
+        run: java -jar target/resiliencia-stress-*-shaded.jar -m "$MODE"
 
       - name: Upload jcstress HTML report
         if: always()

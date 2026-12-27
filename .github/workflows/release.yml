@@ -14,7 +14,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  stress:
+    uses: ./.github/workflows/stress-tests.yml
+
   release:
+    needs: stress
     runs-on: ubuntu-latest
 
     steps:

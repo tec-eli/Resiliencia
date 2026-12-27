@@ -6,8 +6,8 @@ package io.github.teceli.resiliencia.opentelemetry;
  *
  * <p>Unlike Micrometer's percentile histograms, there is no "don't opt in" lever available to
  * resiliencia's own code for the OTel SDK's default histogram aggregation: {@code
- * DoubleExplicitBucketHistogramAggregator} synchronizes on every recorded value, unconditionally
- * (see {@code docs/architecture/metrics/metrics.md}'s "Backend audit" section). This closed,
+ * DoubleExplicitBucketHistogramAggregator} synchronizes on every recorded value, unconditionally.
+ * This closed,
  * two-value enum keeps the safe default enforced by the API shape itself, rather than a
  * consumer-supplied strategy that could reintroduce the same unbounded risk.
  */
