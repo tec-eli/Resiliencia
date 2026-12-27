@@ -67,6 +67,11 @@
         </dependency>
         <dependency>
             <groupId>org.springframework</groupId>
+            <artifactId>spring-core</artifactId>
+            <version>${spring-framework.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework</groupId>
             <artifactId>spring-context</artifactId>
             <version>${spring-framework.version}</version>
         </dependency>
@@ -105,5 +110,18 @@
             <scope>test</scope>
         </dependency>
     </dependencies>
+
+    <build>
+        <plugins>
+            <!-- The proxy tests define classes inside this module, so Spring needs reflective access to it. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <argLine>--add-opens io.github.teceli.resiliencia.spring/io.github.teceli.resiliencia.spring.aop=spring.core</argLine>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
 
 </project>
