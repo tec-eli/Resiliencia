@@ -4,7 +4,9 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [Released]
+
+## [1.0.0-beta.2] - 2026-12-27
 
 ### Added
 - Spring Boot (early preview): a `@Retry("beanName")` annotation that applies a `Retry` bean to a method.
@@ -43,8 +45,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Security
 - Updated `opentelemetry-api` from 1.63.0 to 1.67.0 ([GHSA-ccrj-gw8r-854m](https://osv.dev/GHSA-ccrj-gw8r-854m)).
   This affects you if you use `resiliencia-opentelemetry`
-- Updated the documentation site's build dependencies to clear the other known advisories reported against them.
-  These are not part of the published libraries
 
 ## [1.0.0-beta.1] - 2026-08-23
 

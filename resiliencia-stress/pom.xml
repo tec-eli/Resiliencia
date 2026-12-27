@@ -6,7 +6,7 @@
     <parent>
         <groupId>io.github.tec-eli</groupId>
         <artifactId>resiliencia</artifactId>
-        <version>1.0.0-beta.1</version>
+        <version>1.0.0-beta.2</version>
     </parent>
 
     <artifactId>resiliencia-stress</artifactId>
