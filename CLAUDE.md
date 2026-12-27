@@ -242,7 +242,8 @@ void should_calculateTotal_when_discountApplied() {
 
 - Located in `resiliencia-stress/` (separate module), uses **jcstress**
 - Run before each release — verify CircuitBreaker, Bulkhead, RateLimiter are thread-safe under contention
-- Not published to Maven Central, not run on every PR
+- Not published to Maven Central; CI runs them on PRs touching core, patterns or stress, and before publishing
+- At most 4 actors per test: jcstress silently skips tests with more actors than the runner has CPUs
 
 ---
 

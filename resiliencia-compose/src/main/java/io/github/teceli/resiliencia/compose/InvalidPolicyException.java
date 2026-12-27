@@ -6,7 +6,7 @@ import java.io.Serial;
 
 /**
  * Thrown when a Policy is constructed with an invalid configuration (e.g. no patterns).
- * The message describes the problem; {@link #suggestedFix()} describes how to resolve it.
+ * Carries a description of the problem and a suggestion for how to resolve it.
  */
 public final class InvalidPolicyException extends ResilientException {
 

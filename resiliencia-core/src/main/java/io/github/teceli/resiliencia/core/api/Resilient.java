@@ -31,7 +31,7 @@ public interface Resilient<T> {
      * whatever {@link #call} throws. If {@link #call} lets an {@code Error} propagate, the future
      * is still completed exceptionally with it (so a waiter on the future is not left hanging),
      * but the {@code Error} is also rethrown on the worker thread afterward — it is never treated
-     * as a recoverable business outcome (see "Error handling" in {@code docs/architecture/ARCHITECTURE.md}).
+     * as a recoverable business outcome.
      *
      * Cancelling the returned future interrupts the virtual thread, so cancellation propagates
      * through whichever pattern is currently blocking — a Timeout wait, a Retry backoff, a
@@ -46,10 +46,9 @@ public interface Resilient<T> {
             } catch (Exception e) {
                 future.completeExceptionally(e);
             } catch (Error e) {
-                // Not treated as a business outcome (see "Error handling" in
-                // docs/architecture/ARCHITECTURE.md): the future is still completed so any
-                // waiter is unblocked, but the Error is rethrown afterward instead of being
-                // silently absorbed, so it still propagates uncaught on this worker thread.
+                // Not treated as a business outcome: the future is still completed so any waiter
+                // is unblocked, but the Error is rethrown afterward instead of being silently
+                // absorbed, so it still propagates uncaught on this worker thread.
                 future.completeExceptionally(e);
                 throw e;
             }

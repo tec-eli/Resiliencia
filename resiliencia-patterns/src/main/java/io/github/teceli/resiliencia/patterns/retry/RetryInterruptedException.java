@@ -6,11 +6,8 @@ import java.io.Serial;
 
 /**
  * Thrown by the Retry pattern when the thread is interrupted while waiting for a backoff delay
- * between attempts. Distinct from {@link RetryExhaustedException} (the attempt budget ran out) and
- * {@link RetryRejectedException} ({@code shouldRetry} declined to retry): interruption stops the
- * loop for a reason unrelated to either. The cause is the last failure that was about to be
- * retried, not the interrupt itself — the interrupt is a control signal, not a failure. The
- * thread's interrupt status is restored before this exception is thrown.
+ * between attempts. The cause is the last failure that was about to be retried, not the interrupt
+ * itself. The thread's interrupt status is restored before this exception is thrown.
  */
 public final class RetryInterruptedException extends ResilientException {
 

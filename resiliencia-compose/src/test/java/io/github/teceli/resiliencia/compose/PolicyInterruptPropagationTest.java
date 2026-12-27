@@ -23,17 +23,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
- * Integration tests for issue #72: interrupt propagation when {@code Timeout} is composed
+ * Integration tests for interrupt propagation when {@code Timeout} is composed
  * outermost around Retry, Bulkhead, or RateLimiter — the "Timeout wraps X" ordering flagged as a
- * {@code WARN} (construction still proceeds) by {@code Policy}'s order validation, documented in
- * {@code docs/architecture/compose/policy.md}.
+ * {@code WARN} (construction still proceeds) by {@code Policy}'s order validation.
  *
  * <p>In this ordering, {@code Policy.compose(timeout).and(inner)} builds
  * {@code timeout.call(() -> inner.call(operation))}: the entire inner pattern — including its own
  * blocking waits (Retry's backoff sleep, a Bulkhead permit wait, a RateLimiter window wait) — runs
  * on the single virtual thread {@link Timeout} spawns and monitors (see {@code Timeout#outcome}).
  * When the deadline passes before that thread finishes, {@code Timeout} interrupts it — a real
- * interrupt, not polling (timeout.md, "Cancellation is real").
+ * interrupt, not polling.
  *
  * <p>These tests confirm two things that hold regardless of which pattern is innermost:
  * <ol>
@@ -45,8 +44,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  *   <li>Regardless of what the abandoned inner pattern eventually does with that interrupt, the
  *       caller always gets exactly {@code Timeout}'s own contract: an immediate
  *       {@link ResilientTimeoutException} / {@link Outcome.TimedOut} once the deadline passes
- *       (timeout.md: "the calling thread receives a ResilientTimeoutException immediately") — not
- *       a Retry/Bulkhead/RateLimiter exception masking the timeout. The inner pattern's own
+ *       — not a Retry/Bulkhead/RateLimiter exception masking the timeout. The inner pattern's own
  *       resolution is only observable afterwards, best-effort, via {@link
  *       TimeoutEvent.AbandonedWorkerFailed}.</li>
  * </ol>

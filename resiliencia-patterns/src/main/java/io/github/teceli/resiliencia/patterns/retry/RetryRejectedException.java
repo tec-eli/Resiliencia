@@ -5,9 +5,8 @@ import io.github.teceli.resiliencia.core.api.ResilientException;
 import java.io.Serial;
 
 /**
- * Thrown by the Retry pattern when {@code shouldRetry} declines to retry a failure before the
- * attempt budget is exhausted. Distinct from {@link RetryExhaustedException}, which means the
- * attempt budget itself ran out. The rejected failure is available via {@link #getCause()}.
+ * Thrown by the Retry pattern when a failure is not retryable, before the attempt budget is
+ * exhausted. The rejected failure is its cause.
  */
 public final class RetryRejectedException extends ResilientException {
 

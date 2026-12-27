@@ -14,21 +14,9 @@ import org.openjdk.jcstress.infra.results.II_Result;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/**
- * Verifies that concurrent outcome recording during the HalfOpen→Closed transition
- * doesn't corrupt the sliding window (issue #43).
- *
- * The circuit is pre-positioned in HalfOpen with one successful call already recorded
- * (single-threaded setup), leaving three permits for the actors to race on. Multiple
- * actors concurrently record outcomes while one actor's final successful call closes
- * the circuit. The window reset during close() must not corrupt data being written
- * concurrently by other threads. Exactly one {@code Closed} event must be emitted,
- * and all outcomes must be recorded correctly despite the concurrent transition.
- */
 @JCStressTest
 @State
-@Outcome(id = "1, 3", expect = Expect.ACCEPTABLE, desc = "Circuit closed exactly once, all three outcomes recorded.")
-@Outcome(id = "1, 2", expect = Expect.ACCEPTABLE, desc = "Circuit closed exactly once, two outcomes recorded (timing variation).")
+@Outcome(id = "1, 7", expect = Expect.ACCEPTABLE, desc = "Circuit closed exactly once, every call recorded.")
 @Outcome(expect = Expect.FORBIDDEN, desc = "Circuit closed zero or more than once, or unexpected outcome count.")
 public class ClosedAfterHalfOpenWithConcurrentOutcomeTest {
 
@@ -53,15 +41,12 @@ public class ClosedAfterHalfOpenWithConcurrentOutcomeTest {
             }
         });
 
-    /**
-     * Opens the circuit, fast-forwards past the wait duration, then makes one successful
-     * call single-threaded: this transitions to HalfOpen and consumes one of the four
-     * permitted calls, leaving three for the actors to race on.
-     */
     public ClosedAfterHalfOpenWithConcurrentOutcomeTest() {
-        breaker.outcome(() -> {
-            throw new IllegalStateException("stress-induced failure");
-        });
+        for (int i = 0; i < 3; i++) {
+            breaker.outcome(() -> {
+                throw new IllegalStateException("stress-induced failure");
+            });
+        }
         clock.advance(WAIT_DURATION);
         breaker.outcome(() -> "ok");
     }
@@ -81,12 +66,6 @@ public class ClosedAfterHalfOpenWithConcurrentOutcomeTest {
         breaker.outcome(() -> "ok");
     }
 
-    /**
-     * Captures the final state: {@code r.r1 = closedCount} (expect 1: HalfOpen→Closed
-     * transition must occur exactly once via compare-and-swap) and {@code r.r2 = recordedCount}
-     * (expect 2-3: outcomes concurrently recorded during the close transition without window
-     * corruption, verifying atomicity of the reset operation).
-     */
     @Arbiter
     public void arbiter(II_Result r) {
         r.r1 = closedCount.get();

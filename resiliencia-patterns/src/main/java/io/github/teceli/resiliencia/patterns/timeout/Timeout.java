@@ -117,22 +117,23 @@ public record Timeout<T>(String name, Duration timeout, boolean cancelOnTimeout,
 
     @Override
     public Outcome<T> outcome(Operation<T> operation) {
-        var start = clock.instant();
+        var startNanos = clock.nanoTime();
         var result = new AtomicReference<Outcome<T>>();
         var error = new AtomicReference<Error>();
-        var timedOut = new AtomicBoolean(false);
+        // Claimed once, by the worker when it finishes or by the caller when the deadline passes.
+        var settled = new AtomicBoolean(false);
         var worker = Thread.ofVirtual().name(TimeoutThreadNaming.next()).start(() -> {
             try {
                 result.set(new Outcome.Success<>(operation.execute()));
-                emitAbandonedSuccess(timedOut.get());
+                emitAbandonedSuccess(!settled.compareAndSet(false, true));
             } catch (Exception e) {
                 result.set(new Outcome.Failure<>(e));
-                emitAbandonedFailure(timedOut.get(), e);
+                emitAbandonedFailure(!settled.compareAndSet(false, true), e);
             } catch (Error e) {
                 // Do not wrap into Outcome: rethrown as-is on the caller's thread below,
                 // once join() confirms the worker has finished.
                 error.set(e);
-                emitAbandonedFailure(timedOut.get(), e);
+                emitAbandonedFailure(!settled.compareAndSet(false, true), e);
             }
         });
 
@@ -146,8 +147,7 @@ public record Timeout<T>(String name, Duration timeout, boolean cancelOnTimeout,
                     new ResilientException("Interrupted while waiting for operation to complete", e));
         }
 
-        if (!finished) {
-            timedOut.set(true);
+        if (!finished && settled.compareAndSet(false, true)) {
             if (cancelOnTimeout) {
                 worker.interrupt();
             }
@@ -164,7 +164,7 @@ public record Timeout<T>(String name, Duration timeout, boolean cancelOnTimeout,
         var outcome = result.get();
         switch (outcome) {
             case Outcome.Success<T> success ->
-                    emit(new TimeoutEvent.Succeeded(clock.instant(), name, Duration.between(start, clock.instant())));
+                    emit(new TimeoutEvent.Succeeded(clock.instant(), name, Duration.ofNanos(clock.nanoTime() - startNanos)));
             case Outcome.Failure<T> failure -> emit(new TimeoutEvent.Failed(clock.instant(), name, failure.cause()));
             case Outcome.TimedOut<T> ignored -> { /* never produced by the worker */ }
         }
