@@ -2,12 +2,14 @@ package io.github.teceli.resiliencia.spring.aop;
 
 import io.github.teceli.resiliencia.core.api.Resilient;
 import io.github.teceli.resiliencia.core.api.ResilientException;
+import io.github.teceli.resiliencia.spring.api.WithPolicy;
 
 import org.aopalliance.intercept.MethodInvocation;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.beans.factory.BeanFactory;
 
 import java.io.IOException;
@@ -34,9 +36,10 @@ class ResilientMethodInterceptorTest {
 
     private ResilientMethodInterceptor interceptor;
 
-    private void givenResilientBean() {
+    private void givenResilientBean() throws NoSuchMethodException {
         when(beanFactory.getBean(BEAN_NAME, Resilient.class)).thenReturn(resilient);
-        interceptor = new ResilientMethodInterceptor(beanFactory, BEAN_NAME);
+        interceptor = new ResilientMethodInterceptor(beanFactory);
+        when(invocation.getMethod()).thenReturn(OrderService.class.getMethod("placeOrder"));
     }
 
     @Test
@@ -126,5 +129,40 @@ class ResilientMethodInterceptorTest {
         interceptor.invoke(invocation);
 
         verify(beanFactory).getBean(BEAN_NAME, Resilient.class);
+    }
+
+    @Test
+    void should_fail_when_methodIsNotAnnotated() throws NoSuchMethodException {
+        interceptor = new ResilientMethodInterceptor(beanFactory);
+        when(invocation.getMethod()).thenReturn(OrderService.class.getMethod("notAnnotated"));
+
+        assertThatThrownBy(() -> interceptor.invoke(invocation))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("@WithPolicy");
+    }
+
+    @Test
+    void should_runThroughNamedPolicy_when_annotatedMethodIsProxied() {
+        when(beanFactory.getBean(BEAN_NAME, Resilient.class)).thenReturn(resilient);
+        when(resilient.call(any())).thenReturn("from policy");
+        var factory = new ProxyFactory(new OrderService());
+        factory.addAdvisor(new WithPolicyAdvisor(new ResilientMethodInterceptor(beanFactory)));
+        var proxy = (OrderService) factory.getProxy();
+
+        var result = proxy.placeOrder();
+
+        assertThat(result).isEqualTo("from policy");
+    }
+
+    static class OrderService {
+
+        @WithPolicy(BEAN_NAME)
+        public String placeOrder() {
+            return "placed";
+        }
+
+        public String notAnnotated() {
+            return "notAnnotated";
+        }
     }
 }

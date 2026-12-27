@@ -1,10 +1,12 @@
 package io.github.teceli.resiliencia.spring.aop;
 
 import io.github.teceli.resiliencia.core.api.Resilient;
+import io.github.teceli.resiliencia.spring.api.WithPolicy;
 
 import org.aopalliance.intercept.MethodInterceptor;
 import org.aopalliance.intercept.MethodInvocation;
 import org.jspecify.annotations.Nullable;
+import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.BeanFactory;
 
 import java.io.Serial;
@@ -20,15 +22,14 @@ import java.util.Objects;
 public final class ResilientMethodInterceptor implements MethodInterceptor {
 
     private final BeanFactory beanFactory;
-    private final String resilientBeanName;
 
-    public ResilientMethodInterceptor(BeanFactory beanFactory, String resilientBeanName) {
+    public ResilientMethodInterceptor(BeanFactory beanFactory) {
         this.beanFactory = Objects.requireNonNull(beanFactory, "beanFactory must not be null");
-        this.resilientBeanName = Objects.requireNonNull(resilientBeanName, "resilientBeanName must not be null");
     }
 
     /**
-     * Resolves the {@link Resilient} bean by name and runs the advised invocation through it.
+     * Resolves the {@link Resilient} bean named by the method's {@code @WithPolicy} annotation and runs
+     * the advised invocation through it.
      *
      * <p>{@link BeanFactory#getBean(String, Class)} only accepts the raw {@code Resilient} class
      * token as a lookup key, so binding the result to {@code Resilient<Object>} relies on an
@@ -41,7 +42,7 @@ public final class ResilientMethodInterceptor implements MethodInterceptor {
     @Override
     @SuppressWarnings("unchecked")
     public @Nullable Object invoke(MethodInvocation invocation) throws Throwable {
-        Resilient<@Nullable Object> resilient = beanFactory.getBean(resilientBeanName, Resilient.class);
+        Resilient<@Nullable Object> resilient = beanFactory.getBean(policyName(invocation), Resilient.class);
         try {
             return resilient.call(() -> proceedOrWrapChecked(invocation));
         } catch (CheckedProceedException wrapped) {
@@ -66,6 +67,17 @@ public final class ResilientMethodInterceptor implements MethodInterceptor {
         } catch (Throwable e) {
             throw new CheckedProceedException(e);
         }
+    }
+
+    private static String policyName(MethodInvocation invocation) {
+        var target = invocation.getThis();
+        var targetClass = target == null ? null : AopUtils.getTargetClass(target);
+        var method = AopUtils.getMostSpecificMethod(invocation.getMethod(), targetClass);
+        var annotation = method.getAnnotation(WithPolicy.class);
+        if (annotation == null) {
+            throw new IllegalStateException("Method " + method + " is not annotated with @WithPolicy");
+        }
+        return annotation.value();
     }
 
     private static final class CheckedProceedException extends RuntimeException {
