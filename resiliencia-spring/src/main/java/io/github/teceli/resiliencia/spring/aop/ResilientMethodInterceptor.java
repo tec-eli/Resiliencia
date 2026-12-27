@@ -30,18 +30,12 @@ public final class ResilientMethodInterceptor implements MethodInterceptor {
     /**
      * Resolves the {@link Resilient} bean by name and runs the advised invocation through it.
      *
-     * <p>{@link BeanFactory#getBean(String, Class)} only accepts the raw {@code Resilient} class
-     * token as a lookup key, so binding the result to {@code Resilient<Object>} relies on an
-     * unchecked conversion; the actual type parameter is erased regardless, since this
-     * interceptor only ever deals in {@code Object} return values.
-     *
      * @return the advised method's result, or {@code null} if the advised method itself returns
      *         {@code null} (including {@code void} methods)
      */
     @Override
-    @SuppressWarnings("unchecked")
     public @Nullable Object invoke(MethodInvocation invocation) throws Throwable {
-        Resilient<@Nullable Object> resilient = beanFactory.getBean(resilientBeanName, Resilient.class);
+        Resilient resilient = beanFactory.getBean(resilientBeanName, Resilient.class);
         try {
             return resilient.call(() -> proceedOrWrapChecked(invocation));
         } catch (CheckedProceedException wrapped) {

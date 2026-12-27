@@ -125,7 +125,7 @@ not just adjacent):
 - **Timeout wrapping Retry** → logs `WARN` via SLF4J, construction proceeds — valid for per-attempt timeout, only a
   footgun if the user wanted an overall retry-loop deadline (not modeled yet).
 
-Use `Resilient<T>.patternKind()` for this kind of internal check, never `instanceof` and never the observability
+Use `Resilient.patternKind()` for this kind of internal check, never `instanceof` and never the observability
 `patternName(): String`. See `docs/architecture/compose/policy.md` for full rationale before touching this logic.
 
 ---

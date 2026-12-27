@@ -30,10 +30,10 @@ import java.util.function.Predicate;
  * Immutable and reusable: each {@code withX} method returns a new, independently
  * usable {@code Retry} instance rather than mutating this one.
  */
-public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double backoffMultiplier,
+public record Retry(String name, int maxAttempts, long initialDelayMs, double backoffMultiplier,
                         long maxDelayMs, double jitterFactor, OptionalLong overallDeadline,
                         Predicate<Throwable> shouldRetry, List<ResilienceEvent.Listener> listeners, Clock clock)
-        implements Resilient<T> {
+        implements Resilient {
 
     private static final Logger log = LoggerFactory.getLogger(Retry.class);
     private static final int DEFAULT_MAX_ATTEMPTS = 3;
@@ -75,8 +75,8 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
      * @param name identifier used in every {@link RetryEvent} emitted by this instance. Not
      *             enforced unique across instances — there is no global registry to check against.
      */
-    public static <T> Retry<T> create(String name) {
-        return new Retry<>(name, DEFAULT_MAX_ATTEMPTS, DEFAULT_INITIAL_DELAY_MS, DEFAULT_BACKOFF_MULTIPLIER,
+    public static Retry create(String name) {
+        return new Retry(name, DEFAULT_MAX_ATTEMPTS, DEFAULT_INITIAL_DELAY_MS, DEFAULT_BACKOFF_MULTIPLIER,
                 DEFAULT_MAX_DELAY_MS, DEFAULT_JITTER_FACTOR, OptionalLong.empty(),
                 Retry::isIoFailure, List.of(), Clock.systemClock());
     }
@@ -89,8 +89,8 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
      * Maximum number of attempts, including the first one — {@code withMaxAttempts(1)} disables
      * retrying entirely. Must be at least 1. Default: 3.
      */
-    public Retry<T> withMaxAttempts(int maxAttempts) {
-        return new Retry<>(name, maxAttempts, initialDelayMs, backoffMultiplier, maxDelayMs, jitterFactor,
+    public Retry withMaxAttempts(int maxAttempts) {
+        return new Retry(name, maxAttempts, initialDelayMs, backoffMultiplier, maxDelayMs, jitterFactor,
                 overallDeadline, shouldRetry, listeners, clock);
     }
 
@@ -98,8 +98,8 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
      * Delay before the first retry attempt. Subsequent delays grow from this base according to
      * {@link #withBackoffMultiplier}. Must be at least 0. Default: 100ms.
      */
-    public Retry<T> withInitialDelay(long delayMs) {
-        return new Retry<>(name, maxAttempts, delayMs, backoffMultiplier, maxDelayMs, jitterFactor,
+    public Retry withInitialDelay(long delayMs) {
+        return new Retry(name, maxAttempts, delayMs, backoffMultiplier, maxDelayMs, jitterFactor,
                 overallDeadline, shouldRetry, listeners, clock);
     }
 
@@ -108,8 +108,8 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
      * exponential growth from {@link #withInitialDelay}. Must be at least 1.0 (1.0 means a
      * constant delay, no growth). Default: 2.0.
      */
-    public Retry<T> withBackoffMultiplier(double multiplier) {
-        return new Retry<>(name, maxAttempts, initialDelayMs, multiplier, maxDelayMs, jitterFactor,
+    public Retry withBackoffMultiplier(double multiplier) {
+        return new Retry(name, maxAttempts, initialDelayMs, multiplier, maxDelayMs, jitterFactor,
                 overallDeadline, shouldRetry, listeners, clock);
     }
 
@@ -117,8 +117,8 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
      * Cap every backoff delay (including the initial one, after jitter) at the given value,
      * preventing unbounded exponential growth. Delays above the cap are clamped, not rejected.
      */
-    public Retry<T> withMaxDelay(long maxDelayMs) {
-        return new Retry<>(name, maxAttempts, initialDelayMs, backoffMultiplier, maxDelayMs, jitterFactor,
+    public Retry withMaxDelay(long maxDelayMs) {
+        return new Retry(name, maxAttempts, initialDelayMs, backoffMultiplier, maxDelayMs, jitterFactor,
                 overallDeadline, shouldRetry, listeners, clock);
     }
 
@@ -127,8 +127,8 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
      * to spread out retries from many clients that failed at the same moment (thundering herd).
      * A factor of 0.0 (the default) disables jitter; 1.0 allows anywhere from zero to double the delay.
      */
-    public Retry<T> withJitter(double jitterFactor) {
-        return new Retry<>(name, maxAttempts, initialDelayMs, backoffMultiplier, maxDelayMs, jitterFactor,
+    public Retry withJitter(double jitterFactor) {
+        return new Retry(name, maxAttempts, initialDelayMs, backoffMultiplier, maxDelayMs, jitterFactor,
                 overallDeadline, shouldRetry, listeners, clock);
     }
 
@@ -140,8 +140,8 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
      * {@link RetryEvent.Exhausted} and throws {@link RetryExhaustedException}), even if
      * {@code maxAttempts} has not been reached yet. Disabled (uncapped) by default.
      */
-    public Retry<T> withOverallDeadline(long overallDeadlineMs) {
-        return new Retry<>(name, maxAttempts, initialDelayMs, backoffMultiplier, maxDelayMs, jitterFactor,
+    public Retry withOverallDeadline(long overallDeadlineMs) {
+        return new Retry(name, maxAttempts, initialDelayMs, backoffMultiplier, maxDelayMs, jitterFactor,
                 OptionalLong.of(overallDeadlineMs), shouldRetry, listeners, clock);
     }
 
@@ -154,8 +154,8 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
      * default entirely, so it must match {@code UncheckedIOException} itself if I/O failures
      * should still be retried.
      */
-    public Retry<T> withShouldRetry(Predicate<Throwable> predicate) {
-        return new Retry<>(name, maxAttempts, initialDelayMs, backoffMultiplier, maxDelayMs, jitterFactor,
+    public Retry withShouldRetry(Predicate<Throwable> predicate) {
+        return new Retry(name, maxAttempts, initialDelayMs, backoffMultiplier, maxDelayMs, jitterFactor,
                 overallDeadline, predicate, listeners, clock);
     }
 
@@ -163,11 +163,11 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
      * Add a listener notified of every {@link RetryEvent} emitted by this instance. Listener
      * exceptions are logged and otherwise ignored — a broken listener never affects the outcome.
      */
-    public Retry<T> withListener(ResilienceEvent.Listener listener) {
+    public Retry withListener(ResilienceEvent.Listener listener) {
         Objects.requireNonNull(listener, "listener must not be null");
         var newListeners = new ArrayList<>(listeners);
         newListeners.add(listener);
-        return new Retry<>(name, maxAttempts, initialDelayMs, backoffMultiplier, maxDelayMs, jitterFactor,
+        return new Retry(name, maxAttempts, initialDelayMs, backoffMultiplier, maxDelayMs, jitterFactor,
                 overallDeadline, shouldRetry, newListeners, clock);
     }
 
@@ -175,8 +175,8 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
      * Use a custom {@link Clock} instead of the system clock, e.g. a manual/virtual clock in tests
      * to make backoff assertions deterministic and instant.
      */
-    public Retry<T> withClock(Clock clock) {
-        return new Retry<>(name, maxAttempts, initialDelayMs, backoffMultiplier, maxDelayMs, jitterFactor,
+    public Retry withClock(Clock clock) {
+        return new Retry(name, maxAttempts, initialDelayMs, backoffMultiplier, maxDelayMs, jitterFactor,
                 overallDeadline, shouldRetry, listeners, clock);
     }
 
@@ -200,7 +200,7 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
     }
 
     @Override
-    public T call(Operation<T> operation) throws ResilientException {
+    public <T> T call(Operation<T> operation) throws ResilientException {
         var result = execute(operation);
         return switch (result.outcome()) {
             case Outcome.Success<T>(T value) -> value;
@@ -216,7 +216,7 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
     }
 
     @Override
-    public Outcome<T> outcome(Operation<T> operation) {
+    public <T> Outcome<T> outcome(Operation<T> operation) {
         return execute(operation).outcome();
     }
 
@@ -225,7 +225,7 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
      * The attempt count is needed by {@link #call} to build one of the three Retry exceptions;
      * {@code failureKind} tells {@link #call} which one applies.
      */
-    private ExecutionResult<T> execute(Operation<T> operation) {
+    private <T> ExecutionResult<T> execute(Operation<T> operation) {
         long delayMs = initialDelayMs;
         var startNanos = clock.nanoTime();
 
@@ -235,7 +235,8 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
                 emit(new RetryEvent.Success(clock.instant(), name, attempt));
                 return new ExecutionResult<>(new Outcome.Success<>(result), attempt, FailureKind.EXHAUSTED);
             } catch (Exception e) {
-                var failureResult = handleFailedAttempt(e, attempt, startNanos, delayMs);
+                Optional<ExecutionResult<T>> failureResult =
+                        handleFailedAttempt(e, attempt, startNanos, delayMs);
                 if (failureResult.isPresent()) {
                     return failureResult.get();
                 }
@@ -251,7 +252,7 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
      * whether the retry loop must stop here (Rejected, Exhausted, or Interrupted) or continue.
      * An empty result means the caller should grow the backoff delay and try again.
      */
-    private Optional<ExecutionResult<T>> handleFailedAttempt(Exception e, int attempt, long startNanos,
+    private <T> Optional<ExecutionResult<T>> handleFailedAttempt(Exception e, int attempt, long startNanos,
                                                                long delayMs) {
         emit(new RetryEvent.AttemptFailed(clock.instant(), name, attempt, e));
 
@@ -288,7 +289,7 @@ public record Retry<T>(String name, int maxAttempts, long initialDelayMs, double
         return Optional.empty();
     }
 
-    private ExecutionResult<T> exhausted(int attempt, Exception e) {
+    private <T> ExecutionResult<T> exhausted(int attempt, Exception e) {
         emit(new RetryEvent.Exhausted(clock.instant(), name, attempt, e));
         return new ExecutionResult<>(new Outcome.Failure<>(e), attempt, FailureKind.EXHAUSTED);
     }

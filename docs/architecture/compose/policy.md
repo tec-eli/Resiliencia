@@ -43,7 +43,7 @@ can legitimately sit between the two that actually conflict in the full optimum 
 
 ### Observing WARN-severity warnings
 
-`Policy` accepts listeners the same way every pattern does — `Policy<T> withListener(ResilienceEvent.Listener)`,
+`Policy` accepts listeners the same way every pattern does — `Policy withListener(ResilienceEvent.Listener)`,
 propagated through `.and(...)` alongside `patterns`. Whenever a WARN-severity `OrderingRule` fires (and isn't
 suppressed), a `PolicyValidationWarning` is emitted to the currently-registered listeners, **in addition to**, not
 instead of, the existing SLF4J `WARN` log — the log is unaffected by whether any listener is attached.
@@ -59,7 +59,7 @@ same category of best-effort observability already accepted for `Timeout`'s `Aba
 `AbandonedWorkerFailed` events. See `docs/architecture/metrics/metrics.md`'s "Policy validation warnings" section
 for the full rationale and the consuming side (`ResilienceMetricsListener`).
 
-Pattern identity for this check comes from `Resilient<T>.patternKind()` (see `core.md`) — a closed `PatternKind`
+Pattern identity for this check comes from `Resilient.patternKind()` (see `core.md`) — a closed `PatternKind`
 enum, not `instanceof` (fragile against future decorators/wrappers) and not the observability-facing
 `patternName(): String` (typo-prone, no compiler safety).
 
@@ -106,7 +106,7 @@ protection. This keeps `Policy` free of special cases outside the ordered patter
 
 When an overall deadline is configured on Retry, the Timeout-wrapping-Retry `WARN` (above) does not fire: the user
 has explicitly acknowledged the total-duration concern, so the per-attempt-only reading of Timeout is no longer an
-oversight to flag. Concretely, `Resilient<T>` exposes `hasOwnDeadline()` (default `false`); `Retry` overrides it to
+oversight to flag. Concretely, `Resilient` exposes `hasOwnDeadline()` (default `false`); `Retry` overrides it to
 report whether `withOverallDeadline(...)` has been configured, and `Policy`'s ordering validation checks it before
 logging the Timeout-wraps-Retry warning — no `instanceof` needed, the same polymorphic mechanism `patternKind()`
 already uses for structural checks.

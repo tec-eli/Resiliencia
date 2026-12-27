@@ -121,15 +121,15 @@ class PolicyListenerTest {
      * A pass-through pattern that only reports the given kind — enough for order validation,
      * which never looks at behavior.
      */
-    private static Resilient<String> fakePattern(PatternKind kind) {
-        return new Resilient<>() {
+    private static Resilient fakePattern(PatternKind kind) {
+        return new Resilient() {
             @Override
-            public String call(Operation<String> operation) throws ResilientException {
+            public <T> T call(Operation<T> operation) throws ResilientException {
                 return operation.execute();
             }
 
             @Override
-            public Outcome<String> outcome(Operation<String> operation) {
+            public <T> Outcome<T> outcome(Operation<T> operation) {
                 throw new UnsupportedOperationException();
             }
 

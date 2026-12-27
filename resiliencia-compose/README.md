@@ -1,9 +1,9 @@
 # resiliencia-compose
 
-`Policy` — explicit, user-ordered composition of resilience patterns into a single `Resilient<T>`.
+`Policy` — explicit, user-ordered composition of resilience patterns into a single `Resilient`.
 
-This module depends **only** on `resiliencia-core` (specifically `Resilient<T>`), never on
-`resiliencia-patterns`. Composition is structural: `Policy` wraps whatever `Resilient<T>` instances it's
+This module depends **only** on `resiliencia-core` (specifically `Resilient`), never on
+`resiliencia-patterns`. Composition is structural: `Policy` wraps whatever `Resilient` instances it's
 given, regardless of which module produced them.
 
 ## Scope

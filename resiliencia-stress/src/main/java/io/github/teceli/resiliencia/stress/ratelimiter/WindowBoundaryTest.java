@@ -33,7 +33,7 @@ public class WindowBoundaryTest {
     private final AtomicInteger rejectedCount = new AtomicInteger(0);
     private final ManualClock clock = ManualClock.create();
 
-    private final RateLimiter<String> limiter = RateLimiter.<String>of("stress-window-boundary", LIMIT, PERIOD)
+    private final RateLimiter limiter = RateLimiter.of("stress-window-boundary", LIMIT, PERIOD)
             .withClock(clock)
             .withMaxWait(Duration.ZERO); // No waiting, fail fast to simplify assertions
 

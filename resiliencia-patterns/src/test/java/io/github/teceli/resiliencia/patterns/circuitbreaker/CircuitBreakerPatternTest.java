@@ -37,10 +37,10 @@ class CircuitBreakerPatternTest {
 
     @Test
     void should_stayClosed_when_retryWrapsAnIgnoredException() {
-        var circuitBreaker = CircuitBreaker.<String>of("test")
+        var circuitBreaker = CircuitBreaker.of("test")
                 .withSlidingWindowSize(2)
                 .withIgnoreOn(List.of(IllegalArgumentException.class));
-        var retry = Retry.<String>create("retry");
+        var retry = Retry.create("retry");
 
         for (int i = 0; i < 2; i++) {
             circuitBreaker.outcome(() -> retry.call(() -> {
@@ -53,10 +53,10 @@ class CircuitBreakerPatternTest {
 
     @Test
     void should_openCircuit_when_retryExhaustsOnARecordedException() {
-        var circuitBreaker = CircuitBreaker.<String>of("test")
+        var circuitBreaker = CircuitBreaker.of("test")
                 .withSlidingWindowSize(2)
                 .withRecordOn(List.of(UncheckedIOException.class));
-        var retry = Retry.<String>create("retry").withInitialDelay(0);
+        var retry = Retry.create("retry").withInitialDelay(0);
 
         for (int i = 0; i < 2; i++) {
             circuitBreaker.outcome(() -> retry.call(() -> {
@@ -70,8 +70,8 @@ class CircuitBreakerPatternTest {
     @Test
     void should_recordFailureInNewWindow_when_recordedWhileClosing() {
         var clock = new ManualClock();
-        var reference = new AtomicReference<CircuitBreaker<String>>();
-        var circuitBreaker = CircuitBreaker.<String>of("test")
+        var reference = new AtomicReference<CircuitBreaker>();
+        var circuitBreaker = CircuitBreaker.of("test")
                 .withSlidingWindowSize(1)
                 .withPermittedCallsInHalfOpenState(1)
                 .withWaitDurationInOpenState(WAIT_DURATION)
@@ -92,7 +92,7 @@ class CircuitBreakerPatternTest {
 
     @Test
     void should_rejectNaNThresholds() {
-        var circuitBreaker = CircuitBreaker.<String>of("test");
+        var circuitBreaker = CircuitBreaker.of("test");
 
         assertThatIllegalArgumentException().isThrownBy(() -> circuitBreaker.withFailureRateThreshold(Double.NaN));
         assertThatIllegalArgumentException().isThrownBy(() -> circuitBreaker.withSlowCallRateThreshold(Double.NaN));
@@ -100,7 +100,7 @@ class CircuitBreakerPatternTest {
 
     @Test
     void should_returnValue_when_circuitIsClosed() {
-        var circuitBreaker = CircuitBreaker.<String>of("test");
+        var circuitBreaker = CircuitBreaker.of("test");
 
         var result = circuitBreaker.call(() -> "done");
 
@@ -109,7 +109,7 @@ class CircuitBreakerPatternTest {
 
     @Test
     void should_notOpenCircuit_when_slidingWindowNotYetFull() {
-        var circuitBreaker = CircuitBreaker.<String>of("test")
+        var circuitBreaker = CircuitBreaker.of("test")
                 .withSlidingWindowSize(4)
                 .withFailureRateThreshold(0.5);
 
@@ -124,7 +124,7 @@ class CircuitBreakerPatternTest {
 
     @Test
     void should_openCircuit_when_failureRateThresholdExceeded() {
-        var circuitBreaker = CircuitBreaker.<String>of("test")
+        var circuitBreaker = CircuitBreaker.of("test")
                 .withSlidingWindowSize(4)
                 .withFailureRateThreshold(0.5);
 
@@ -144,7 +144,7 @@ class CircuitBreakerPatternTest {
     @Test
     void should_openCircuit_when_slowCallRateThresholdExceeded() {
         var clock = new ManualClock();
-        var circuitBreaker = CircuitBreaker.<String>of("test")
+        var circuitBreaker = CircuitBreaker.of("test")
                 .withSlidingWindowSize(2)
                 .withFailureRateThreshold(1.0)
                 .withSlowCallRateThreshold(0.5)
@@ -164,7 +164,7 @@ class CircuitBreakerPatternTest {
     @Test
     void should_notTreatCallsAsSlow_when_slowCallDurationThresholdNotConfigured() {
         var clock = new ManualClock();
-        var circuitBreaker = CircuitBreaker.<String>of("test")
+        var circuitBreaker = CircuitBreaker.of("test")
                 .withSlidingWindowSize(2)
                 .withFailureRateThreshold(1.0)
                 .withSlowCallRateThreshold(0.5)
@@ -256,7 +256,7 @@ class CircuitBreakerPatternTest {
     @Test
     void should_limitTestCalls_when_moreArriveThanPermittedInHalfOpen() throws Exception {
         var clock = new ManualClock();
-        var circuitBreaker = CircuitBreaker.<String>of("test")
+        var circuitBreaker = CircuitBreaker.of("test")
                 .withSlidingWindowSize(2)
                 .withFailureRateThreshold(0.5)
                 .withWaitDurationInOpenState(WAIT_DURATION)
@@ -296,7 +296,7 @@ class CircuitBreakerPatternTest {
 
     @Test
     void should_rethrowOriginalException_when_operationFails() {
-        var circuitBreaker = CircuitBreaker.<String>of("test");
+        var circuitBreaker = CircuitBreaker.of("test");
         var boom = new IllegalStateException("boom");
 
         var exception = assertThrows(IllegalStateException.class, () ->
@@ -319,7 +319,7 @@ class CircuitBreakerPatternTest {
 
     @Test
     void should_notRecordAsFailure_when_exceptionTypeIsIgnored() {
-        var circuitBreaker = CircuitBreaker.<String>of("test")
+        var circuitBreaker = CircuitBreaker.of("test")
                 .withSlidingWindowSize(2)
                 .withFailureRateThreshold(0.5)
                 .withIgnoreOn(List.of(IllegalStateException.class));
@@ -335,7 +335,7 @@ class CircuitBreakerPatternTest {
 
     @Test
     void should_onlyCountConfiguredTypes_when_recordOnConfigured() {
-        var circuitBreaker = CircuitBreaker.<String>of("test")
+        var circuitBreaker = CircuitBreaker.of("test")
                 .withSlidingWindowSize(2)
                 .withFailureRateThreshold(0.5)
                 .withRecordOn(List.of(IllegalStateException.class));
@@ -360,7 +360,7 @@ class CircuitBreakerPatternTest {
 
     @Test
     void should_ignoreOnTakePrecedence_when_typeMatchesBothRecordOnAndIgnoreOn() {
-        var circuitBreaker = CircuitBreaker.<String>of("test")
+        var circuitBreaker = CircuitBreaker.of("test")
                 .withSlidingWindowSize(2)
                 .withFailureRateThreshold(0.5)
                 .withRecordOn(List.of(IllegalStateException.class))
@@ -376,10 +376,10 @@ class CircuitBreakerPatternTest {
 
     @Test
     void should_recordAsFailure_when_recordOnResultMatches() {
-        var circuitBreaker = CircuitBreaker.<String>of("test")
+        var circuitBreaker = CircuitBreaker.of("test")
                 .withSlidingWindowSize(2)
                 .withFailureRateThreshold(0.5)
-                .withRecordOnResult("bad"::equals);
+                .withRecordOnResult(String.class, "bad"::equals);
 
         assertThat(circuitBreaker.call(() -> "bad")).isEqualTo("bad");
         assertThat(circuitBreaker.call(() -> "bad")).isEqualTo("bad");
@@ -389,9 +389,45 @@ class CircuitBreakerPatternTest {
     }
 
     @Test
+    void should_countFailuresTogether_when_sharedAcrossResultTypes() {
+        var circuitBreaker = CircuitBreaker.of("test")
+                .withSlidingWindowSize(2)
+                .withFailureRateThreshold(1.0);
+
+        Outcome<String> text = circuitBreaker.outcome(() -> {
+            throw new IllegalStateException("text failed");
+        });
+        Outcome<Integer> number = circuitBreaker.outcome(() -> {
+            throw new IllegalStateException("number failed");
+        });
+
+        assertThat(text).isInstanceOf(Outcome.Failure.class);
+        assertThat(number).isInstanceOf(Outcome.Failure.class);
+        assertThrows(CircuitBreakerOpenException.class, () -> circuitBreaker.call(() -> "rejected"));
+        assertThrows(CircuitBreakerOpenException.class, () -> circuitBreaker.call(() -> 1));
+    }
+
+    @Test
+    void should_recordAsSuccess_when_resultIsNotOfRecordOnResultType() {
+        var circuitBreaker = CircuitBreaker.of("test")
+                .withSlidingWindowSize(1)
+                .withFailureRateThreshold(1.0)
+                .withRecordOnResult(String.class, result -> true);
+
+        Integer number = circuitBreaker.call(() -> 1);
+        String missing = circuitBreaker.call(() -> null);
+        String text = circuitBreaker.call(() -> "bad");
+
+        assertThat(number).isEqualTo(1);
+        assertThat(missing).isNull();
+        assertThat(text).isEqualTo("bad");
+        assertThrows(CircuitBreakerOpenException.class, () -> circuitBreaker.call(() -> 1));
+    }
+
+    @Test
     void should_returnSuccess_when_recordOnResultThrows() {
-        var circuitBreaker = CircuitBreaker.<String>of("test")
-                .withRecordOnResult(result -> {
+        var circuitBreaker = CircuitBreaker.of("test")
+                .withRecordOnResult(String.class, result -> {
                     throw new RuntimeException("boom");
                 });
 
@@ -402,10 +438,10 @@ class CircuitBreakerPatternTest {
 
     @Test
     void should_notOpenCircuit_when_recordOnResultThrowsOnEverySuccess() {
-        var circuitBreaker = CircuitBreaker.<String>of("test")
+        var circuitBreaker = CircuitBreaker.of("test")
                 .withSlidingWindowSize(2)
                 .withFailureRateThreshold(0.5)
-                .withRecordOnResult(result -> {
+                .withRecordOnResult(String.class, result -> {
                     throw new RuntimeException("boom");
                 });
 
@@ -419,7 +455,7 @@ class CircuitBreakerPatternTest {
     @Test
     void should_emitCallRecordedEvent_when_callSucceeds() {
         var events = new ArrayList<CircuitBreakerEvent>();
-        var circuitBreaker = CircuitBreaker.<String>of("test")
+        var circuitBreaker = CircuitBreaker.of("test")
                 .withListener(event -> events.add((CircuitBreakerEvent) event));
 
         circuitBreaker.call(() -> "done");
@@ -436,7 +472,7 @@ class CircuitBreakerPatternTest {
     @Test
     void should_emitOpenedEvent_when_failureRateThresholdExceeded() {
         var events = new ArrayList<CircuitBreakerEvent>();
-        var circuitBreaker = CircuitBreaker.<String>of("test")
+        var circuitBreaker = CircuitBreaker.of("test")
                 .withSlidingWindowSize(2)
                 .withFailureRateThreshold(0.5)
                 .withListener(event -> events.add((CircuitBreakerEvent) event));
@@ -457,7 +493,7 @@ class CircuitBreakerPatternTest {
     void should_emitOpenedEvent_when_slowCallRateThresholdExceeded() {
         var clock = new ManualClock();
         var events = new ArrayList<CircuitBreakerEvent>();
-        var circuitBreaker = CircuitBreaker.<String>of("test")
+        var circuitBreaker = CircuitBreaker.of("test")
                 .withSlidingWindowSize(2)
                 .withFailureRateThreshold(1.0)
                 .withSlowCallRateThreshold(0.5)
@@ -532,7 +568,7 @@ class CircuitBreakerPatternTest {
     void should_emitRejectedEventWithHalfOpenPhase_when_noPermitsLeftInHalfOpen() throws Exception {
         var clock = new ManualClock();
         var events = new ArrayList<CircuitBreakerEvent>();
-        var circuitBreaker = CircuitBreaker.<String>of("test")
+        var circuitBreaker = CircuitBreaker.of("test")
                 .withSlidingWindowSize(2)
                 .withFailureRateThreshold(0.5)
                 .withWaitDurationInOpenState(WAIT_DURATION)
@@ -579,7 +615,7 @@ class CircuitBreakerPatternTest {
 
     @Test
     void should_returnOperationResult_when_listenerThrowsException() {
-        var circuitBreaker = CircuitBreaker.<String>of("test")
+        var circuitBreaker = CircuitBreaker.of("test")
                 .withListener(event -> {
                     throw new IllegalStateException("listener boom");
                 });
@@ -622,7 +658,7 @@ class CircuitBreakerPatternTest {
     @Test
     void should_recordSuccessfulCallOnce_when_listenerThrowsErrorOnCallRecorded() {
         var throwOnce = new AtomicInteger(1);
-        var circuitBreaker = CircuitBreaker.<String>of("test")
+        var circuitBreaker = CircuitBreaker.of("test")
                 .withSlidingWindowSize(2)
                 .withFailureRateThreshold(0.5)
                 .withListener(event -> {
@@ -673,8 +709,8 @@ class CircuitBreakerPatternTest {
     @Test
     void should_recordCallAsSuccessful_when_recordOnResultThrowsError() {
         var events = new ArrayList<CircuitBreakerEvent>();
-        var circuitBreaker = CircuitBreaker.<String>of("test")
-                .withRecordOnResult(result -> {
+        var circuitBreaker = CircuitBreaker.of("test")
+                .withRecordOnResult(String.class, result -> {
                     throw new TestError();
                 })
                 .withListener(event -> events.add((CircuitBreakerEvent) event));
@@ -693,7 +729,7 @@ class CircuitBreakerPatternTest {
         var clock = new ManualClock();
         var circuitBreaker = openCircuit(baseCircuitBreaker(clock)
                 .withPermittedCallsInHalfOpenState(1)
-                .withRecordOnResult(result -> {
+                .withRecordOnResult(String.class, result -> {
                     throw new TestError();
                 }));
         clock.advance(WAIT_DURATION);
@@ -709,7 +745,7 @@ class CircuitBreakerPatternTest {
         // window as a failed call. This
         // applies beyond HalfOpen permit bookkeeping alone — it also feeds the Closed-state
         // window and can open the circuit, exactly like any other recorded failure.
-        var circuitBreaker = CircuitBreaker.<String>of("test")
+        var circuitBreaker = CircuitBreaker.of("test")
                 .withSlidingWindowSize(2)
                 .withFailureRateThreshold(0.5);
 
@@ -755,13 +791,13 @@ class CircuitBreakerPatternTest {
     void should_throwNullPointerException_when_listenerIsNull() {
         assertThatNullPointerException()
             .isThrownBy(() ->
-                CircuitBreaker.<String>of("test").withListener(null));
+                CircuitBreaker.of("test").withListener(null));
     }
 
     @Test
     void should_reportCircuitBreakerKind_when_patternKindQueried() {
-        assertThat(CircuitBreaker.<String>of("test").patternKind()).isEqualTo(PatternKind.CIRCUIT_BREAKER);
-        assertThat(CircuitBreaker.<String>of("test").patternName()).isEqualTo("circuit-breaker");
+        assertThat(CircuitBreaker.of("test").patternKind()).isEqualTo(PatternKind.CIRCUIT_BREAKER);
+        assertThat(CircuitBreaker.of("test").patternName()).isEqualTo("circuit-breaker");
     }
 
     @Test
@@ -781,7 +817,7 @@ class CircuitBreakerPatternTest {
         assertThrows(NullPointerException.class, () ->
             CircuitBreaker.of(null));
 
-        var cb1 = CircuitBreaker.<String>of("test");
+        var cb1 = CircuitBreaker.of("test");
         assertThrows(IllegalArgumentException.class, () ->
             cb1.withFailureRateThreshold(0.0));
         assertThrows(IllegalArgumentException.class, () ->
@@ -795,7 +831,7 @@ class CircuitBreakerPatternTest {
         assertThrows(IllegalArgumentException.class, () ->
             cb1.withPermittedCallsInHalfOpenState(0));
 
-        var cb2 = CircuitBreaker.<String>of("test");
+        var cb2 = CircuitBreaker.of("test");
         assertThrows(NullPointerException.class, () ->
             cb2.withWaitDurationInOpenState(null));
         assertThrows(NullPointerException.class, () ->
@@ -803,14 +839,16 @@ class CircuitBreakerPatternTest {
         assertThrows(NullPointerException.class, () ->
             cb2.withIgnoreOn(null));
         assertThrows(NullPointerException.class, () ->
-            cb2.withRecordOnResult(null));
+            cb2.withRecordOnResult(null, result -> true));
+        assertThrows(NullPointerException.class, () ->
+            cb2.withRecordOnResult(String.class, null));
         assertThrows(NullPointerException.class, () ->
             cb2.withClock(null));
     }
 
     @Test
     void should_throwIllegalArgumentException_when_waitDurationInOpenStateIsNegative() {
-        var circuitBreaker = CircuitBreaker.<String>of("test");
+        var circuitBreaker = CircuitBreaker.of("test");
 
         assertThatIllegalArgumentException()
             .isThrownBy(() -> circuitBreaker.withWaitDurationInOpenState(Duration.ofMillis(-1)));
@@ -818,7 +856,7 @@ class CircuitBreakerPatternTest {
 
     @Test
     void should_throwIllegalArgumentException_when_slowCallDurationThresholdIsNegative() {
-        var circuitBreaker = CircuitBreaker.<String>of("test");
+        var circuitBreaker = CircuitBreaker.of("test");
 
         assertThatIllegalArgumentException()
             .isThrownBy(() -> circuitBreaker.withSlowCallDurationThreshold(Duration.ofMillis(-1)));
@@ -826,7 +864,7 @@ class CircuitBreakerPatternTest {
 
     @Test
     void should_throwNullPointerException_when_slowCallDurationThresholdIsNull() {
-        var circuitBreaker = CircuitBreaker.<String>of("test");
+        var circuitBreaker = CircuitBreaker.of("test");
 
         assertThatNullPointerException()
             .isThrownBy(() -> circuitBreaker.withSlowCallDurationThreshold(null));
@@ -834,7 +872,7 @@ class CircuitBreakerPatternTest {
 
     @Test
     void should_acceptZeroDurations_when_configured() {
-        var circuitBreaker = CircuitBreaker.<String>of("test")
+        var circuitBreaker = CircuitBreaker.of("test")
             .withWaitDurationInOpenState(Duration.ZERO)
             .withSlowCallDurationThreshold(Duration.ZERO);
 
@@ -849,7 +887,7 @@ class CircuitBreakerPatternTest {
 
     @Test
     void should_reportClosedState_when_noCallsHaveBeenRecorded() {
-        var circuitBreaker = CircuitBreaker.<String>of("test");
+        var circuitBreaker = CircuitBreaker.of("test");
 
         assertThat(circuitBreaker.state()).isEqualTo(new CircuitState.Closed());
     }
@@ -917,7 +955,7 @@ class CircuitBreakerPatternTest {
     void should_carryNameButNoOpenSinceOrRemainingWait_when_rejectedWhileHalfOpenPermitsExhausted()
             throws Exception {
         var clock = new ManualClock();
-        var circuitBreaker = CircuitBreaker.<String>of("halfopen-test")
+        var circuitBreaker = CircuitBreaker.of("halfopen-test")
                 .withSlidingWindowSize(2)
                 .withFailureRateThreshold(0.5)
                 .withWaitDurationInOpenState(WAIT_DURATION)
@@ -954,7 +992,7 @@ class CircuitBreakerPatternTest {
     void should_admitAtLeastPermittedCalls_when_permitsExhaustedUnderContention() throws Exception {
         var clock = new ManualClock();
         final var permittedCalls = 3;
-        var circuitBreaker = CircuitBreaker.<String>of("contention-test")
+        var circuitBreaker = CircuitBreaker.of("contention-test")
                 .withSlidingWindowSize(2)
                 .withFailureRateThreshold(0.5)
                 .withWaitDurationInOpenState(WAIT_DURATION)
@@ -1025,12 +1063,12 @@ class CircuitBreakerPatternTest {
             var clock = new ManualClock();
             var openedCount = new AtomicInteger(0);
             var reopenedAtNanos = new AtomicLong(-1);
-            var circuitBreaker = CircuitBreaker.<String>of("stale-slot-test")
+            var circuitBreaker = CircuitBreaker.of("stale-slot-test")
                     .withSlidingWindowSize(1)
                     .withFailureRateThreshold(0.5)
                     .withWaitDurationInOpenState(WAIT_DURATION)
                     .withPermittedCallsInHalfOpenState(permittedCalls)
-                    .withRecordOnResult(result -> true)
+                    .withRecordOnResult(String.class, result -> true)
                     .withClock(clock)
                     .withListener(event -> {
                         if (event instanceof CircuitBreakerEvent.Opened && openedCount.incrementAndGet() == 2) {
@@ -1246,7 +1284,7 @@ class CircuitBreakerPatternTest {
      * BlockedCall#release()} and then either returns or throws, and returns once it is admitted
      * and running.
      */
-    private static BlockedCall startBlockedCall(CircuitBreaker<String> circuitBreaker, boolean failing)
+    private static BlockedCall startBlockedCall(CircuitBreaker circuitBreaker, boolean failing)
             throws InterruptedException {
         var inside = new CountDownLatch(1);
         var release = new CountDownLatch(1);
@@ -1275,12 +1313,12 @@ class CircuitBreakerPatternTest {
      * before opening it via {@link #openCircuit}, since each {@code withX} call returns an
      * independent instance starting back in the Closed state.
      */
-    private static CircuitBreaker<String> baseCircuitBreaker(ManualClock clock) {
+    private static CircuitBreaker baseCircuitBreaker(ManualClock clock) {
         return baseCircuitBreaker(clock, "test");
     }
 
-    private static CircuitBreaker<String> baseCircuitBreaker(ManualClock clock, String name) {
-        return CircuitBreaker.<String>of(name)
+    private static CircuitBreaker baseCircuitBreaker(ManualClock clock, String name) {
+        return CircuitBreaker.of(name)
                 .withSlidingWindowSize(2)
                 .withFailureRateThreshold(0.5)
                 .withWaitDurationInOpenState(WAIT_DURATION)
@@ -1291,17 +1329,17 @@ class CircuitBreakerPatternTest {
      * Trips the given CircuitBreaker Open via 2 failures, matching the window size and
      * failure-rate threshold set by {@link #baseCircuitBreaker}. Returns the same instance.
      */
-    private static CircuitBreaker<String> openCircuit(CircuitBreaker<String> circuitBreaker) {
+    private static CircuitBreaker openCircuit(CircuitBreaker circuitBreaker) {
         circuitBreaker.outcome(CircuitBreakerPatternTest::boom);
         circuitBreaker.outcome(CircuitBreakerPatternTest::boom);
         return circuitBreaker;
     }
 
-    private static CircuitBreaker<String> openedCircuitBreaker(ManualClock clock) {
+    private static CircuitBreaker openedCircuitBreaker(ManualClock clock) {
         return openCircuit(baseCircuitBreaker(clock));
     }
 
-    private static CircuitBreaker<String> openedCircuitBreaker(ManualClock clock, String name) {
+    private static CircuitBreaker openedCircuitBreaker(ManualClock clock, String name) {
         return openCircuit(baseCircuitBreaker(clock, name));
     }
 

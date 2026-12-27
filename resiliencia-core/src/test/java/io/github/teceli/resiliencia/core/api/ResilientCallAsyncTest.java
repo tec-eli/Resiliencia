@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -18,6 +19,17 @@ import static org.assertj.core.api.Assertions.assertThatNullPointerException;
  * execution and interruption-based cancellation.
  */
 class ResilientCallAsyncTest {
+
+    @Test
+    void should_returnEachResultType_when_sameInstanceIsShared() {
+        var resilient = passthrough();
+
+        CompletableFuture<String> text = resilient.callAsync(() -> "a");
+        CompletableFuture<Integer> number = resilient.callAsync(() -> 1);
+
+        assertThat(text.join()).isEqualTo("a");
+        assertThat(number.join()).isEqualTo(1);
+    }
 
     @Test
     void should_completeWithValue_when_operationSucceeds() throws Exception {
@@ -119,15 +131,15 @@ class ResilientCallAsyncTest {
     /**
      * Minimal Resilient implementation so the interface's default callAsync is what's under test.
      */
-    private static Resilient<String> passthrough() {
-        return new Resilient<>() {
+    private static Resilient passthrough() {
+        return new Resilient() {
             @Override
-            public String call(Operation<String> operation) throws ResilientException {
+            public <T> T call(Operation<T> operation) throws ResilientException {
                 return operation.execute();
             }
 
             @Override
-            public Outcome<String> outcome(Operation<String> operation) {
+            public <T> Outcome<T> outcome(Operation<T> operation) {
                 throw new UnsupportedOperationException();
             }
         };

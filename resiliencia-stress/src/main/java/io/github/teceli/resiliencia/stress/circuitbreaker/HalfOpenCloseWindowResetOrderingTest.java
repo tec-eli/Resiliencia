@@ -30,7 +30,7 @@ public class HalfOpenCloseWindowResetOrderingTest {
     private final AtomicInteger failingCallRuns = new AtomicInteger(0);
     private final ManualClock clock = ManualClock.create();
 
-    private final CircuitBreaker<String> breaker = CircuitBreaker.<String>of("stress-close-window-reset-ordering")
+    private final CircuitBreaker breaker = CircuitBreaker.of("stress-close-window-reset-ordering")
         .withSlidingWindowSize(1)
         .withFailureRateThreshold(0.5)
         .withWaitDurationInOpenState(WAIT_DURATION)

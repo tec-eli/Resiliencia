@@ -32,7 +32,7 @@ import java.util.function.Predicate;
  * observe the same outcomes. Each {@code withX} method returns a new, independent CircuitBreaker,
  * starting back in the Closed state with an empty window.
  */
-public final class CircuitBreaker<T> implements Resilient<T> {
+public final class CircuitBreaker implements Resilient {
 
     private static final Logger log = LoggerFactory.getLogger(CircuitBreaker.class);
 
@@ -45,7 +45,7 @@ public final class CircuitBreaker<T> implements Resilient<T> {
     private final int permittedCallsInHalfOpenState;
     private final List<Class<? extends Throwable>> recordOn;
     private final List<Class<? extends Throwable>> ignoreOn;
-    private final Predicate<T> recordOnResult;
+    private final Predicate<Object> recordOnResult;
     private final List<ResilienceEvent.Listener> listeners;
     private final Clock clock;
 
@@ -63,7 +63,7 @@ public final class CircuitBreaker<T> implements Resilient<T> {
                            Duration slowCallDurationThreshold, int slidingWindowSize,
                            Duration waitDurationInOpenState, int permittedCallsInHalfOpenState,
                            List<Class<? extends Throwable>> recordOn, List<Class<? extends Throwable>> ignoreOn,
-                           Predicate<T> recordOnResult, List<ResilienceEvent.Listener> listeners, Clock clock) {
+                           Predicate<Object> recordOnResult, List<ResilienceEvent.Listener> listeners, Clock clock) {
         Objects.requireNonNull(name, "name must not be null");
         if (!(failureRateThreshold > MIN_RATE_THRESHOLD && failureRateThreshold <= MAX_RATE_THRESHOLD)) {
             throw new IllegalArgumentException("failureRateThreshold must be between 0.0 (exclusive) and 1.0");
@@ -110,8 +110,8 @@ public final class CircuitBreaker<T> implements Resilient<T> {
      * thresholds and window size. Refine via {@code withX} methods, e.g.
      * {@link #withFailureRateThreshold} to change when the circuit opens.
      */
-    public static <T> CircuitBreaker<T> of(String name) {
-        return new CircuitBreaker<>(name, DEFAULT_FAILURE_RATE_THRESHOLD, DEFAULT_SLOW_CALL_RATE_THRESHOLD,
+    public static CircuitBreaker of(String name) {
+        return new CircuitBreaker(name, DEFAULT_FAILURE_RATE_THRESHOLD, DEFAULT_SLOW_CALL_RATE_THRESHOLD,
             null, DEFAULT_SLIDING_WINDOW_SIZE, DEFAULT_WAIT_DURATION_IN_OPEN_STATE,
             DEFAULT_PERMITTED_CALLS_IN_HALF_OPEN_STATE, List.of(), List.of(), result -> false,
             List.of(), Clock.systemClock());
@@ -121,8 +121,8 @@ public final class CircuitBreaker<T> implements Resilient<T> {
      * Fraction of recorded calls that must fail, once the sliding window is full, to open the
      * circuit. Must be between 0.0 (exclusive) and 1.0. Default: 0.5.
      */
-    public CircuitBreaker<T> withFailureRateThreshold(double failureRateThreshold) {
-        return new CircuitBreaker<>(name, failureRateThreshold, slowCallRateThreshold, slowCallDurationThreshold,
+    public CircuitBreaker withFailureRateThreshold(double failureRateThreshold) {
+        return new CircuitBreaker(name, failureRateThreshold, slowCallRateThreshold, slowCallDurationThreshold,
             slidingWindowSize, waitDurationInOpenState, permittedCallsInHalfOpenState, recordOn, ignoreOn,
             recordOnResult, listeners, clock);
     }
@@ -132,8 +132,8 @@ public final class CircuitBreaker<T> implements Resilient<T> {
      * the sliding window is full, to open the circuit. Must be between 0.0 (exclusive) and 1.0.
      * Default: 1.0 (slow calls alone never open the circuit unless every call is slow).
      */
-    public CircuitBreaker<T> withSlowCallRateThreshold(double slowCallRateThreshold) {
-        return new CircuitBreaker<>(name, failureRateThreshold, slowCallRateThreshold, slowCallDurationThreshold,
+    public CircuitBreaker withSlowCallRateThreshold(double slowCallRateThreshold) {
+        return new CircuitBreaker(name, failureRateThreshold, slowCallRateThreshold, slowCallDurationThreshold,
             slidingWindowSize, waitDurationInOpenState, permittedCallsInHalfOpenState, recordOn, ignoreOn,
             recordOnResult, listeners, clock);
     }
@@ -142,9 +142,9 @@ public final class CircuitBreaker<T> implements Resilient<T> {
      * What counts as a slow call: a call taking longer than this. Must be at least zero.
      * Default: no limit — no call is ever counted as slow.
      */
-    public CircuitBreaker<T> withSlowCallDurationThreshold(Duration slowCallDurationThreshold) {
+    public CircuitBreaker withSlowCallDurationThreshold(Duration slowCallDurationThreshold) {
         Objects.requireNonNull(slowCallDurationThreshold, "slowCallDurationThreshold must not be null");
-        return new CircuitBreaker<>(name, failureRateThreshold, slowCallRateThreshold,
+        return new CircuitBreaker(name, failureRateThreshold, slowCallRateThreshold,
             slowCallDurationThreshold, slidingWindowSize, waitDurationInOpenState,
             permittedCallsInHalfOpenState, recordOn, ignoreOn, recordOnResult, listeners, clock);
     }
@@ -153,8 +153,8 @@ public final class CircuitBreaker<T> implements Resilient<T> {
      * Number of most recent calls used to compute the failure and slow-call rates. Thresholds
      * are only evaluated once this many calls have been recorded. Default: 10.
      */
-    public CircuitBreaker<T> withSlidingWindowSize(int slidingWindowSize) {
-        return new CircuitBreaker<>(name, failureRateThreshold, slowCallRateThreshold, slowCallDurationThreshold,
+    public CircuitBreaker withSlidingWindowSize(int slidingWindowSize) {
+        return new CircuitBreaker(name, failureRateThreshold, slowCallRateThreshold, slowCallDurationThreshold,
             slidingWindowSize, waitDurationInOpenState, permittedCallsInHalfOpenState, recordOn, ignoreOn,
             recordOnResult, listeners, clock);
     }
@@ -163,8 +163,8 @@ public final class CircuitBreaker<T> implements Resilient<T> {
      * How long the circuit stays Open before moving to HalfOpen to try test calls again.
      * Must be at least zero. Default: 60 seconds.
      */
-    public CircuitBreaker<T> withWaitDurationInOpenState(Duration waitDurationInOpenState) {
-        return new CircuitBreaker<>(name, failureRateThreshold, slowCallRateThreshold, slowCallDurationThreshold,
+    public CircuitBreaker withWaitDurationInOpenState(Duration waitDurationInOpenState) {
+        return new CircuitBreaker(name, failureRateThreshold, slowCallRateThreshold, slowCallDurationThreshold,
             slidingWindowSize, waitDurationInOpenState, permittedCallsInHalfOpenState, recordOn, ignoreOn,
             recordOnResult, listeners, clock);
     }
@@ -173,8 +173,8 @@ public final class CircuitBreaker<T> implements Resilient<T> {
      * Number of test calls allowed through while HalfOpen. All must succeed for the circuit to
      * close; any failure reopens it. Default: 3.
      */
-    public CircuitBreaker<T> withPermittedCallsInHalfOpenState(int permittedCallsInHalfOpenState) {
-        return new CircuitBreaker<>(name, failureRateThreshold, slowCallRateThreshold, slowCallDurationThreshold,
+    public CircuitBreaker withPermittedCallsInHalfOpenState(int permittedCallsInHalfOpenState) {
+        return new CircuitBreaker(name, failureRateThreshold, slowCallRateThreshold, slowCallDurationThreshold,
             slidingWindowSize, waitDurationInOpenState, permittedCallsInHalfOpenState, recordOn, ignoreOn,
             recordOnResult, listeners, clock);
     }
@@ -183,8 +183,8 @@ public final class CircuitBreaker<T> implements Resilient<T> {
      * Exception types that count as failures. Default: any {@code Exception}. A type also
      * listed in {@link #withIgnoreOn} is not recorded — ignoreOn takes precedence.
      */
-    public CircuitBreaker<T> withRecordOn(List<Class<? extends Throwable>> recordOn) {
-        return new CircuitBreaker<>(name, failureRateThreshold, slowCallRateThreshold, slowCallDurationThreshold,
+    public CircuitBreaker withRecordOn(List<Class<? extends Throwable>> recordOn) {
+        return new CircuitBreaker(name, failureRateThreshold, slowCallRateThreshold, slowCallDurationThreshold,
             slidingWindowSize, waitDurationInOpenState, permittedCallsInHalfOpenState, recordOn, ignoreOn,
             recordOnResult, listeners, clock);
     }
@@ -193,23 +193,29 @@ public final class CircuitBreaker<T> implements Resilient<T> {
      * Exception types that are never recorded as failures, even if also matched by
      * {@link #withRecordOn}.
      */
-    public CircuitBreaker<T> withIgnoreOn(List<Class<? extends Throwable>> ignoreOn) {
-        return new CircuitBreaker<>(name, failureRateThreshold, slowCallRateThreshold, slowCallDurationThreshold,
+    public CircuitBreaker withIgnoreOn(List<Class<? extends Throwable>> ignoreOn) {
+        return new CircuitBreaker(name, failureRateThreshold, slowCallRateThreshold, slowCallDurationThreshold,
             slidingWindowSize, waitDurationInOpenState, permittedCallsInHalfOpenState, recordOn, ignoreOn,
             recordOnResult, listeners, clock);
     }
 
     /**
-     * Predicate evaluated against a successful return value to record it as a failure anyway,
-     * even though no exception was thrown — e.g. an HTTP client returning a 200 with an error
-     * body. If the predicate itself throws, that is logged as a warning and treated as
+     * Predicate evaluated against a successful return value of type {@code resultType} to record it
+     * as a failure anyway, even though no exception was thrown — e.g. an HTTP client returning a 200
+     * with an error body. A result of any other type, or {@code null}, is never tested and counts as
+     * successful. If the predicate itself throws, that is logged as a warning and treated as
      * {@code false} — a broken predicate never turns a successful call into a reported failure.
+     * Each call replaces the previously configured predicate.
      * Default: no result is ever recorded as a failure.
      */
-    public CircuitBreaker<T> withRecordOnResult(Predicate<T> recordOnResult) {
-        return new CircuitBreaker<>(name, failureRateThreshold, slowCallRateThreshold, slowCallDurationThreshold,
+    public <R> CircuitBreaker withRecordOnResult(Class<R> resultType, Predicate<? super R> recordOnResult) {
+        Objects.requireNonNull(resultType, "resultType must not be null");
+        Objects.requireNonNull(recordOnResult, "recordOnResult must not be null");
+        Predicate<Object> typedPredicate = result ->
+            resultType.isInstance(result) && recordOnResult.test(resultType.cast(result));
+        return new CircuitBreaker(name, failureRateThreshold, slowCallRateThreshold, slowCallDurationThreshold,
             slidingWindowSize, waitDurationInOpenState, permittedCallsInHalfOpenState, recordOn, ignoreOn,
-            recordOnResult, listeners, clock);
+            typedPredicate, listeners, clock);
     }
 
     /**
@@ -217,11 +223,11 @@ public final class CircuitBreaker<T> implements Resilient<T> {
      * Listener exceptions are logged and otherwise ignored — a broken listener never affects the
      * outcome.
      */
-    public CircuitBreaker<T> withListener(ResilienceEvent.Listener listener) {
+    public CircuitBreaker withListener(ResilienceEvent.Listener listener) {
         Objects.requireNonNull(listener, "listener must not be null");
         var newListeners = new ArrayList<>(listeners);
         newListeners.add(listener);
-        return new CircuitBreaker<>(name, failureRateThreshold, slowCallRateThreshold, slowCallDurationThreshold,
+        return new CircuitBreaker(name, failureRateThreshold, slowCallRateThreshold, slowCallDurationThreshold,
             slidingWindowSize, waitDurationInOpenState, permittedCallsInHalfOpenState, recordOn, ignoreOn,
             recordOnResult, newListeners, clock);
     }
@@ -230,8 +236,8 @@ public final class CircuitBreaker<T> implements Resilient<T> {
      * Use a custom {@link Clock} instead of the system clock, e.g. a manual/virtual clock in
      * tests to make wait-duration and half-open transition assertions deterministic and instant.
      */
-    public CircuitBreaker<T> withClock(Clock clock) {
-        return new CircuitBreaker<>(name, failureRateThreshold, slowCallRateThreshold, slowCallDurationThreshold,
+    public CircuitBreaker withClock(Clock clock) {
+        return new CircuitBreaker(name, failureRateThreshold, slowCallRateThreshold, slowCallDurationThreshold,
             slidingWindowSize, waitDurationInOpenState, permittedCallsInHalfOpenState, recordOn, ignoreOn,
             recordOnResult, listeners, clock);
     }
@@ -285,7 +291,7 @@ public final class CircuitBreaker<T> implements Resilient<T> {
     }
 
     @Override
-    public T call(Operation<T> operation) throws ResilientException {
+    public <T> T call(Operation<T> operation) throws ResilientException {
         return switch (outcome(operation)) {
             case Outcome.Success<T>(T value) -> value;
             // outcome() never produces TimedOut; the case exists only for exhaustiveness
@@ -298,7 +304,7 @@ public final class CircuitBreaker<T> implements Resilient<T> {
     }
 
     @Override
-    public Outcome<T> outcome(Operation<T> operation) {
+    public <T> Outcome<T> outcome(Operation<T> operation) {
         var admission = tryAcquirePermission();
         if (admission.rejection() != null) {
             return new Outcome.Failure<>(admission.rejection());
@@ -335,7 +341,7 @@ public final class CircuitBreaker<T> implements Resilient<T> {
      * throwing an {@code Exception}: the call is still recorded as successful, resolving any
      * HalfOpen permit it holds, before the {@code Error} propagates.
      */
-    private void recordSuccessfulCall(StateSlot admittedBy, T result, long startNanos) {
+    private void recordSuccessfulCall(StateSlot admittedBy, Object result, long startNanos) {
         boolean failed;
         try {
             failed = testRecordOnResult(result);
@@ -553,7 +559,7 @@ public final class CircuitBreaker<T> implements Resilient<T> {
      * A throwing {@code recordOnResult} is logged, not thrown: a bad user predicate must not turn
      * a successful call into a reported failure.
      */
-    private boolean testRecordOnResult(T result) {
+    private boolean testRecordOnResult(Object result) {
         try {
             return recordOnResult.test(result);
         } catch (Exception ex) {

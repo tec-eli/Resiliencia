@@ -58,7 +58,7 @@ class PolicyOrderValidationTest {
 
     @Test
     void should_throwInvalidPolicyException_when_realRetryWrapsCircuitBreaker() {
-        var retry = Retry.<String>create("retry-under-test").withMaxAttempts(2).withInitialDelay(10);
+        var retry = Retry.create("retry-under-test").withMaxAttempts(2).withInitialDelay(10);
         var circuitBreaker = fakePattern(PatternKind.CIRCUIT_BREAKER);
 
 
@@ -88,7 +88,7 @@ class PolicyOrderValidationTest {
     @Test
     void should_suppressTimeoutWrapsRetryWarn_when_retryHasOverallDeadline() {
         var timeout = fakePattern(PatternKind.TIMEOUT);
-        var retryWithDeadline = Retry.<String>create("retry-under-test").withMaxAttempts(2).withInitialDelay(10)
+        var retryWithDeadline = Retry.create("retry-under-test").withMaxAttempts(2).withInitialDelay(10)
                 .withOverallDeadline(5_000);
 
         var stderr = captureStdErr(() ->
@@ -282,7 +282,7 @@ class PolicyOrderValidationTest {
         // The Retry with its own deadline sits inside a nested Policy rather than being added
         // directly — hasOwnDeadline() must flatten through the nesting for suppression to still work.
         var timeout = fakePattern(PatternKind.TIMEOUT);
-        var retryWithDeadline = Retry.<String>create("retry-under-test").withMaxAttempts(2).withInitialDelay(10)
+        var retryWithDeadline = Retry.create("retry-under-test").withMaxAttempts(2).withInitialDelay(10)
                 .withOverallDeadline(5_000);
         var nestedRetryPolicy = Policy.compose(retryWithDeadline);
 
@@ -308,7 +308,7 @@ class PolicyOrderValidationTest {
      * A pass-through pattern that only reports the given kind — enough for order validation,
      * which never looks at behavior.
      */
-    private static Resilient<String> fakePattern(PatternKind kind) {
+    private static Resilient fakePattern(PatternKind kind) {
         return recordingPattern(kind, new ArrayList<>());
     }
 
@@ -316,16 +316,16 @@ class PolicyOrderValidationTest {
      * A pass-through pattern reporting the given kind that records its kind name into
      * {@code callOrder} when invoked, so tests can assert the resolved execution order.
      */
-    private static Resilient<String> recordingPattern(PatternKind kind, List<String> callOrder) {
-        return new Resilient<>() {
+    private static Resilient recordingPattern(PatternKind kind, List<String> callOrder) {
+        return new Resilient() {
             @Override
-            public String call(Operation<String> operation) throws ResilientException {
+            public <T> T call(Operation<T> operation) throws ResilientException {
                 callOrder.add(kind.name());
                 return operation.execute();
             }
 
             @Override
-            public Outcome<String> outcome(Operation<String> operation) {
+            public <T> Outcome<T> outcome(Operation<T> operation) {
                 throw new UnsupportedOperationException();
             }
 

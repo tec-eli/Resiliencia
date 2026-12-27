@@ -27,7 +27,7 @@ public class ClosedAfterHalfOpenWithConcurrentOutcomeTest {
     private final AtomicInteger recordedCount = new AtomicInteger(0);
     private final ManualClock clock = ManualClock.create();
 
-    private final CircuitBreaker<String> breaker = CircuitBreaker.<String>of("stress-concurrent-outcome-during-close")
+    private final CircuitBreaker breaker = CircuitBreaker.of("stress-concurrent-outcome-during-close")
         .withSlidingWindowSize(3)
         .withFailureRateThreshold(0.5)
         .withWaitDurationInOpenState(WAIT_DURATION)

@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * Configured via {@code withX} copy methods like the real patterns; each returns a new
  * instance with a fresh call count.
  */
-public final class FakeResilient<T> implements Resilient<T> {
+public final class FakeResilient implements Resilient {
 
     private final String patternName;
     private final PatternKind patternKind;
@@ -33,24 +33,24 @@ public final class FakeResilient<T> implements Resilient<T> {
     /**
      * A fake that simply executes the operation, reporting itself as a CUSTOM pattern.
      */
-    public static <T> FakeResilient<T> passthrough() {
-        return new FakeResilient<>("fake", PatternKind.CUSTOM, () -> { });
+    public static FakeResilient passthrough() {
+        return new FakeResilient("fake", PatternKind.CUSTOM, () -> { });
     }
 
-    public FakeResilient<T> withPatternName(String patternName) {
-        return new FakeResilient<>(patternName, patternKind, onCall);
+    public FakeResilient withPatternName(String patternName) {
+        return new FakeResilient(patternName, patternKind, onCall);
     }
 
-    public FakeResilient<T> withPatternKind(PatternKind patternKind) {
-        return new FakeResilient<>(patternName, patternKind, onCall);
+    public FakeResilient withPatternKind(PatternKind patternKind) {
+        return new FakeResilient(patternName, patternKind, onCall);
     }
 
     /**
      * Run the given hook each time this fake executes, before the operation — useful for
      * recording execution order across a chain of fakes.
      */
-    public FakeResilient<T> withOnCall(Runnable onCall) {
-        return new FakeResilient<>(patternName, patternKind, onCall);
+    public FakeResilient withOnCall(Runnable onCall) {
+        return new FakeResilient(patternName, patternKind, onCall);
     }
 
     /**
@@ -71,7 +71,7 @@ public final class FakeResilient<T> implements Resilient<T> {
     }
 
     @Override
-    public T call(Operation<T> operation) throws ResilientException {
+    public <T> T call(Operation<T> operation) throws ResilientException {
         Objects.requireNonNull(operation, "operation must not be null");
         callCount.incrementAndGet();
         onCall.run();
@@ -79,7 +79,7 @@ public final class FakeResilient<T> implements Resilient<T> {
     }
 
     @Override
-    public Outcome<T> outcome(Operation<T> operation) {
+    public <T> Outcome<T> outcome(Operation<T> operation) {
         try {
             return new Outcome.Success<>(call(operation));
         } catch (ResilientTimeoutException e) {

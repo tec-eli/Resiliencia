@@ -48,7 +48,7 @@ delay, doubling backoff. Refine it with `withX` methods; each one returns a new,
 ```java
 import io.github.teceli.resiliencia.patterns.retry.Retry;
 
-var retry = Retry.<String>create("fetch-order")
+var retry = Retry.create("fetch-order")
         .withMaxAttempts(3)
         .withInitialDelay(100)
         .withBackoffMultiplier(2.0)
@@ -67,7 +67,7 @@ Pass your own predicate to `withShouldRetry` to replace the default.
 
 ## Wrap a call
 
-`Retry` implements `Resilient<T>`, the same interface every pattern implements. Call `call(...)` to get a
+`Retry` implements `Resilient`, the same interface every pattern implements. Call `call(...)` to get a
 result or an exception, or `outcome(...)` if you'd rather not deal with exceptions at all:
 
 ```java

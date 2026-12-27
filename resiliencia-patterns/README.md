@@ -2,7 +2,7 @@
 
 The five resilience patterns: Retry, Timeout, CircuitBreaker, Bulkhead, RateLimiter.
 
-Each pattern is a standalone `Resilient<T>` implementation, built on virtual threads, usable on its own or
+Each pattern is a standalone `Resilient` implementation, built on virtual threads, usable on its own or
 composed via `resiliencia-compose`. This module depends on `resiliencia-core` and, for logging, `slf4j-api`.
 
 ## Scope
