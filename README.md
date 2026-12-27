@@ -4,14 +4,14 @@
 
 > Engineered to endure.
 
-[![License](https://img.shields.io/badge/license-Apache_2.0-blue?style=flat-square)](https://opensource.org/licenses/Apache-2.0)
-[![Java](https://img.shields.io/badge/java-21%2B-orange.svg)](https://openjdk.org/projects/jdk/21/)
-[![Maven Central](https://img.shields.io/maven-central/v/io.github.tec-eli/resiliencia-core.svg)](https://central.sonatype.com/artifact/io.github.tec-eli/resiliencia-core)
+[![License](https://badgen.net/badge/license/Apache%202.0/blue)](https://opensource.org/licenses/Apache-2.0)
+[![Java](https://badgen.net/badge/java/21%2B/orange)](https://openjdk.org/projects/jdk/21/)
+[![Maven Central](https://badgen.net/maven/v/maven-central/io.github.tec-eli/resiliencia-core?label=maven%20central)](https://central.sonatype.com/artifact/io.github.tec-eli/resiliencia-core)
 [![Build & Test](https://github.com/tec-eli/resiliencia/actions/workflows/build.yml/badge.svg)](https://github.com/tec-eli/resiliencia/actions/workflows/build.yml)
 [![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=tec-eli_Resiliencia&metric=alert_status&token=18f4fe092678f4960cd01cfd2b44f5abc314b620)](https://sonarcloud.io/summary/new_code?id=tec-eli_Resiliencia)
 [![Trivy Vulnerability Scan](https://github.com/tec-eli/resiliencia/actions/workflows/security-scan.yml/badge.svg)](https://github.com/tec-eli/resiliencia/actions/workflows/security-scan.yml)
 [![OSS Index Dependency Scan](https://github.com/tec-eli/resiliencia/actions/workflows/ossindex.yml/badge.svg)](https://github.com/tec-eli/resiliencia/actions/workflows/ossindex.yml)
-[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/tec-eli/Resiliencia/badge)](https://securityscorecards.dev/viewer/?uri=github.com/tec-eli/Resiliencia)
+[![OpenSSF Scorecard](https://badgen.net/badge/openssf%20scorecard/view%20report/blue)](https://scorecard.dev/viewer/?uri=github.com/tec-eli/Resiliencia)
 [![CodeQL](https://github.com/tec-eli/resiliencia/actions/workflows/codeql.yml/badge.svg)](https://github.com/tec-eli/resiliencia/actions/workflows/codeql.yml)
 [![Static Analysis](https://github.com/tec-eli/resiliencia/actions/workflows/quality.yml/badge.svg)](https://github.com/tec-eli/resiliencia/actions/workflows/quality.yml)
 
@@ -98,13 +98,13 @@ Published artifacts under `io.github.tec-eli`. `resiliencia-spring`, `resilienci
 
 | Module                      | Maven Central                                                                                                                                                                                                        | Description                                       |
 |------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------|
-| `resiliencia-core`           | [![Maven Central](https://img.shields.io/maven-central/v/io.github.tec-eli/resiliencia-core.svg)](https://central.sonatype.com/artifact/io.github.tec-eli/resiliencia-core)                   | Base types, SPI, exception hierarchy              |
-| `resiliencia-patterns`       | [![Maven Central](https://img.shields.io/maven-central/v/io.github.tec-eli/resiliencia-patterns.svg)](https://central.sonatype.com/artifact/io.github.tec-eli/resiliencia-patterns)           | Retry, Timeout, CircuitBreaker, Bulkhead, RateLimiter |
-| `resiliencia-compose`        | [![Maven Central](https://img.shields.io/maven-central/v/io.github.tec-eli/resiliencia-compose.svg)](https://central.sonatype.com/artifact/io.github.tec-eli/resiliencia-compose)             | Fluent `Policy` composition                       |
-| `resiliencia-metrics`        | [![Maven Central](https://img.shields.io/maven-central/v/io.github.tec-eli/resiliencia-metrics.svg)](https://central.sonatype.com/artifact/io.github.tec-eli/resiliencia-metrics)             | Backend-neutral metrics abstraction               |
-| `resiliencia-micrometer`     | [![Maven Central](https://img.shields.io/maven-central/v/io.github.tec-eli/resiliencia-micrometer.svg)](https://central.sonatype.com/artifact/io.github.tec-eli/resiliencia-micrometer)       | Micrometer integration                            |
-| `resiliencia-opentelemetry`  | [![Maven Central](https://img.shields.io/maven-central/v/io.github.tec-eli/resiliencia-opentelemetry.svg)](https://central.sonatype.com/artifact/io.github.tec-eli/resiliencia-opentelemetry) | OpenTelemetry integration                         |
-| `resiliencia-test`           | [![Maven Central](https://img.shields.io/maven-central/v/io.github.tec-eli/resiliencia-test.svg)](https://central.sonatype.com/artifact/io.github.tec-eli/resiliencia-test)                   | Test helpers: `Fake*`, `ManualClock`, assertions  |
+| `resiliencia-core`           | [![Maven Central](https://badgen.net/maven/v/maven-central/io.github.tec-eli/resiliencia-core?label=maven%20central)](https://central.sonatype.com/artifact/io.github.tec-eli/resiliencia-core)                   | Base types, SPI, exception hierarchy              |
+| `resiliencia-patterns`       | [![Maven Central](https://badgen.net/maven/v/maven-central/io.github.tec-eli/resiliencia-patterns?label=maven%20central)](https://central.sonatype.com/artifact/io.github.tec-eli/resiliencia-patterns)           | Retry, Timeout, CircuitBreaker, Bulkhead, RateLimiter |
+| `resiliencia-compose`        | [![Maven Central](https://badgen.net/maven/v/maven-central/io.github.tec-eli/resiliencia-compose?label=maven%20central)](https://central.sonatype.com/artifact/io.github.tec-eli/resiliencia-compose)             | Fluent `Policy` composition                       |
+| `resiliencia-metrics`        | [![Maven Central](https://badgen.net/maven/v/maven-central/io.github.tec-eli/resiliencia-metrics?label=maven%20central)](https://central.sonatype.com/artifact/io.github.tec-eli/resiliencia-metrics)             | Backend-neutral metrics abstraction               |
+| `resiliencia-micrometer`     | [![Maven Central](https://badgen.net/maven/v/maven-central/io.github.tec-eli/resiliencia-micrometer?label=maven%20central)](https://central.sonatype.com/artifact/io.github.tec-eli/resiliencia-micrometer)       | Micrometer integration                            |
+| `resiliencia-opentelemetry`  | [![Maven Central](https://badgen.net/maven/v/maven-central/io.github.tec-eli/resiliencia-opentelemetry?label=maven%20central)](https://central.sonatype.com/artifact/io.github.tec-eli/resiliencia-opentelemetry) | OpenTelemetry integration                         |
+| `resiliencia-test`           | [![Maven Central](https://badgen.net/maven/v/maven-central/io.github.tec-eli/resiliencia-test?label=maven%20central)](https://central.sonatype.com/artifact/io.github.tec-eli/resiliencia-test)                   | Test helpers: `Fake*`, `ManualClock`, assertions  |
 
 ---
 
