@@ -2,7 +2,7 @@ name: Trivy Vulnerability Scan
 
 on:
   pull_request:
-    branches: [ main ]
+    branches: [ main, develop ]
   schedule:
     - cron: '0 6 * * 1'
   workflow_dispatch:

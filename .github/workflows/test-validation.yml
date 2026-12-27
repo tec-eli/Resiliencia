@@ -2,7 +2,7 @@ name: Test Validation
 
 on:
   pull_request:
-    branches: [ main ]
+    branches: [ main, develop ]
 
 permissions:
   contents: read
