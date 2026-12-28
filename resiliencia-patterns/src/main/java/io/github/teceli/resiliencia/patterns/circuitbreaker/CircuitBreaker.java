@@ -7,6 +7,8 @@ import io.github.teceli.resiliencia.core.api.ResilientTimeoutException;
 import io.github.teceli.resiliencia.core.api.Resilient;
 import io.github.teceli.resiliencia.core.spi.Clock;
 import io.github.teceli.resiliencia.core.spi.ResilienceEvent;
+import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadFullException;
+import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiterException;
 import io.github.teceli.resiliencia.patterns.retry.RetryExhaustedException;
 import io.github.teceli.resiliencia.patterns.retry.RetryInterruptedException;
 import io.github.teceli.resiliencia.patterns.retry.RetryRejectedException;
@@ -58,6 +60,8 @@ public final class CircuitBreaker implements Resilient {
     private static final int DEFAULT_SLIDING_WINDOW_SIZE = 10;
     private static final Duration DEFAULT_WAIT_DURATION_IN_OPEN_STATE = Duration.ofSeconds(60);
     private static final int DEFAULT_PERMITTED_CALLS_IN_HALF_OPEN_STATE = 3;
+    private static final List<Class<? extends Throwable>> CAPACITY_REJECTIONS =
+        List.of(BulkheadFullException.class, RateLimiterException.class);
 
     private CircuitBreaker(String name, double failureRateThreshold, double slowCallRateThreshold,
                            Duration slowCallDurationThreshold, int slidingWindowSize,
@@ -353,12 +357,14 @@ public final class CircuitBreaker implements Resilient {
     }
 
     /**
-     * Whether a thrown exception is never recorded: {@code ignoreOn} takes precedence over
-     * {@code recordOn}. An ignored call is neither a success nor a failure, so it stays out of
-     * the window, emits no {@code CallRecorded} and never evaluates a transition.
+     * Whether a thrown exception is never recorded. A full bulkhead or an exhausted rate limit
+     * means the call never reached the downstream, so it says nothing about its health. Both
+     * that rule and {@code ignoreOn} take precedence over {@code recordOn}. An ignored call is
+     * neither a success nor a failure, so it stays out of the window, emits no
+     * {@code CallRecorded} and never evaluates a transition.
      */
     private boolean isIgnored(Throwable thrown) {
-        return matches(ignoreOn, thrown);
+        return matches(ignoreOn, thrown) || matches(CAPACITY_REJECTIONS, thrown);
     }
 
     /**

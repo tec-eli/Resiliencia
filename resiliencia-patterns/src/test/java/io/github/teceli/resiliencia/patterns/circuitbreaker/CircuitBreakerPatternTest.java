@@ -2,6 +2,8 @@ package io.github.teceli.resiliencia.patterns.circuitbreaker;
 
 import java.io.UncheckedIOException;
 import java.io.IOException;
+import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadFullException;
+import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiterException;
 import io.github.teceli.resiliencia.patterns.retry.Retry;
 import io.github.teceli.resiliencia.core.api.Outcome;
 import io.github.teceli.resiliencia.core.api.PatternKind;
@@ -1255,6 +1257,60 @@ class CircuitBreakerPatternTest {
     }
 
     @Test
+    void should_stayClosed_when_bulkheadRejectsCalls() {
+        var circuitBreaker = baseCircuitBreaker(new ManualClock());
+
+        circuitBreaker.outcome(CircuitBreakerPatternTest::bulkheadFull);
+        circuitBreaker.outcome(CircuitBreakerPatternTest::bulkheadFull);
+
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Closed.class);
+    }
+
+    @Test
+    void should_stayClosed_when_rateLimiterRejectsCalls() {
+        var circuitBreaker = baseCircuitBreaker(new ManualClock());
+
+        circuitBreaker.outcome(CircuitBreakerPatternTest::rateLimited);
+        circuitBreaker.outcome(CircuitBreakerPatternTest::rateLimited);
+
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Closed.class);
+    }
+
+    @Test
+    void should_stayClosed_when_retryWrapsACapacityRejection() {
+        var circuitBreaker = baseCircuitBreaker(new ManualClock());
+        var retry = Retry.create("retry");
+
+        circuitBreaker.outcome(() -> retry.call(CircuitBreakerPatternTest::bulkheadFull));
+        circuitBreaker.outcome(() -> retry.call(CircuitBreakerPatternTest::bulkheadFull));
+
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Closed.class);
+    }
+
+    @Test
+    void should_stayClosed_when_recordOnCoversACapacityRejection() {
+        var circuitBreaker = baseCircuitBreaker(new ManualClock())
+                .withRecordOn(List.of(RuntimeException.class));
+
+        circuitBreaker.outcome(CircuitBreakerPatternTest::bulkheadFull);
+        circuitBreaker.outcome(CircuitBreakerPatternTest::rateLimited);
+
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Closed.class);
+    }
+
+    @Test
+    void should_releaseHalfOpenPermit_when_testCallIsRejectedByBulkhead() {
+        var clock = new ManualClock();
+        var circuitBreaker = openCircuit(baseCircuitBreaker(clock)
+                .withPermittedCallsInHalfOpenState(1));
+        clock.advance(WAIT_DURATION);
+
+        circuitBreaker.outcome(CircuitBreakerPatternTest::bulkheadFull);
+
+        assertThat(circuitBreaker.state()).isEqualTo(new CircuitState.HalfOpen(0, 0));
+    }
+
+    @Test
     void should_notReleaseNewGenerationPermit_when_staleCallThrowsIgnoredException() throws Exception {
         // Arrange
         var clock = new ManualClock();
@@ -1345,6 +1401,14 @@ class CircuitBreakerPatternTest {
 
     private static String boom() {
         throw new IllegalStateException("boom");
+    }
+
+    private static String bulkheadFull() {
+        throw new BulkheadFullException("bulkhead", 1, Duration.ZERO);
+    }
+
+    private static String rateLimited() {
+        throw new RateLimiterException("limiter", 1, Duration.ofSeconds(1), Duration.ZERO);
     }
 
     private static final class TestError extends Error {}

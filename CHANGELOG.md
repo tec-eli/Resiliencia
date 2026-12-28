@@ -26,6 +26,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 - `FakeResilient.outcome()` now returns `TimedOut` when the operation throws `ResilientTimeoutException`, like
   `Policy` does
+- `CircuitBreaker` no longer counts `BulkheadFullException` or `RateLimiterException` as failures, even when
+  `withRecordOn` covers them, so a local traffic spike cannot open the circuit
 
 ## [Released]
 
