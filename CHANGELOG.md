@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Changed
+- **Breaking:** `Retry` and `Timeout` are now final classes instead of records, so options can be added without
+  breaking your code. To migrate:
+  - Create them with `Retry.create` or `Timeout.of` and configure them with the `withX` methods, as the public
+    constructors are gone
+  - Only `name()` and `maxAttempts()` remain on `Retry`, and `name()`, `timeout()` and `cancelOnTimeout()` on `Timeout`
+  - Record patterns no longer match them, and instances are compared by identity
 - **Breaking:** the result type now belongs to each call instead of the pattern, so one `CircuitBreaker`, `Bulkhead` or
   `RateLimiter` can protect calls that return different types. To migrate:
   - Remove the type argument from `Resilient`, `Policy`, `FakeResilient` and the five patterns:
