@@ -45,6 +45,7 @@ public final class CircuitBreaker implements Resilient {
     private final int slidingWindowSize;
     private final Duration waitDurationInOpenState;
     private final int permittedCallsInHalfOpenState;
+    private final Duration maxWaitDurationInHalfOpenState;
     private final List<Class<? extends Throwable>> recordOn;
     private final List<Class<? extends Throwable>> ignoreOn;
     private final Predicate<Object> recordOnResult;
@@ -59,6 +60,7 @@ public final class CircuitBreaker implements Resilient {
     private static final double DEFAULT_SLOW_CALL_RATE_THRESHOLD = 1.0;
     private static final int DEFAULT_SLIDING_WINDOW_SIZE = 10;
     private static final Duration DEFAULT_WAIT_DURATION_IN_OPEN_STATE = Duration.ofSeconds(60);
+    private static final Duration DEFAULT_MAX_WAIT_DURATION_IN_HALF_OPEN_STATE = Duration.ofSeconds(60);
     private static final int DEFAULT_PERMITTED_CALLS_IN_HALF_OPEN_STATE = 3;
     private static final List<Class<? extends Throwable>> CAPACITY_REJECTIONS =
         List.of(BulkheadFullException.class, RateLimiterException.class);
@@ -66,7 +68,8 @@ public final class CircuitBreaker implements Resilient {
     private CircuitBreaker(String name, double failureRateThreshold, double slowCallRateThreshold,
                            Duration slowCallDurationThreshold, int slidingWindowSize,
                            Duration waitDurationInOpenState, int permittedCallsInHalfOpenState,
-                           List<Class<? extends Throwable>> recordOn, List<Class<? extends Throwable>> ignoreOn,
+                           Duration maxWaitDurationInHalfOpenState, List<Class<? extends Throwable>> recordOn,
+                           List<Class<? extends Throwable>> ignoreOn,
                            Predicate<Object> recordOnResult, List<ResilienceEvent.Listener> listeners, Clock clock) {
         Objects.requireNonNull(name, "name must not be null");
         if (!(failureRateThreshold > MIN_RATE_THRESHOLD && failureRateThreshold <= MAX_RATE_THRESHOLD)) {
@@ -88,6 +91,10 @@ public final class CircuitBreaker implements Resilient {
         if (permittedCallsInHalfOpenState < 1) {
             throw new IllegalArgumentException("permittedCallsInHalfOpenState must be >= 1");
         }
+        Objects.requireNonNull(maxWaitDurationInHalfOpenState, "maxWaitDurationInHalfOpenState must not be null");
+        if (maxWaitDurationInHalfOpenState.isNegative() || maxWaitDurationInHalfOpenState.isZero()) {
+            throw new IllegalArgumentException("maxWaitDurationInHalfOpenState must be > 0");
+        }
         Objects.requireNonNull(recordOn, "recordOn must not be null");
         Objects.requireNonNull(ignoreOn, "ignoreOn must not be null");
         Objects.requireNonNull(recordOnResult, "recordOnResult must not be null");
@@ -100,6 +107,7 @@ public final class CircuitBreaker implements Resilient {
         this.slidingWindowSize = slidingWindowSize;
         this.waitDurationInOpenState = waitDurationInOpenState;
         this.permittedCallsInHalfOpenState = permittedCallsInHalfOpenState;
+        this.maxWaitDurationInHalfOpenState = maxWaitDurationInHalfOpenState;
         this.recordOn = List.copyOf(recordOn);
         this.ignoreOn = List.copyOf(ignoreOn);
         this.recordOnResult = recordOnResult;
@@ -117,8 +125,8 @@ public final class CircuitBreaker implements Resilient {
     public static CircuitBreaker of(String name) {
         return new CircuitBreaker(name, DEFAULT_FAILURE_RATE_THRESHOLD, DEFAULT_SLOW_CALL_RATE_THRESHOLD,
             null, DEFAULT_SLIDING_WINDOW_SIZE, DEFAULT_WAIT_DURATION_IN_OPEN_STATE,
-            DEFAULT_PERMITTED_CALLS_IN_HALF_OPEN_STATE, List.of(), List.of(), result -> false,
-            List.of(), Clock.systemClock());
+            DEFAULT_PERMITTED_CALLS_IN_HALF_OPEN_STATE, DEFAULT_MAX_WAIT_DURATION_IN_HALF_OPEN_STATE, List.of(),
+            List.of(), result -> false, List.of(), Clock.systemClock());
     }
 
     /**
@@ -127,7 +135,8 @@ public final class CircuitBreaker implements Resilient {
      */
     public CircuitBreaker withFailureRateThreshold(double failureRateThreshold) {
         return new CircuitBreaker(name, failureRateThreshold, slowCallRateThreshold, slowCallDurationThreshold,
-            slidingWindowSize, waitDurationInOpenState, permittedCallsInHalfOpenState, recordOn, ignoreOn,
+            slidingWindowSize, waitDurationInOpenState, permittedCallsInHalfOpenState,
+            maxWaitDurationInHalfOpenState, recordOn, ignoreOn,
             recordOnResult, listeners, clock);
     }
 
@@ -138,7 +147,8 @@ public final class CircuitBreaker implements Resilient {
      */
     public CircuitBreaker withSlowCallRateThreshold(double slowCallRateThreshold) {
         return new CircuitBreaker(name, failureRateThreshold, slowCallRateThreshold, slowCallDurationThreshold,
-            slidingWindowSize, waitDurationInOpenState, permittedCallsInHalfOpenState, recordOn, ignoreOn,
+            slidingWindowSize, waitDurationInOpenState, permittedCallsInHalfOpenState,
+            maxWaitDurationInHalfOpenState, recordOn, ignoreOn,
             recordOnResult, listeners, clock);
     }
 
@@ -150,7 +160,8 @@ public final class CircuitBreaker implements Resilient {
         Objects.requireNonNull(slowCallDurationThreshold, "slowCallDurationThreshold must not be null");
         return new CircuitBreaker(name, failureRateThreshold, slowCallRateThreshold,
             slowCallDurationThreshold, slidingWindowSize, waitDurationInOpenState,
-            permittedCallsInHalfOpenState, recordOn, ignoreOn, recordOnResult, listeners, clock);
+            permittedCallsInHalfOpenState,
+            maxWaitDurationInHalfOpenState, recordOn, ignoreOn, recordOnResult, listeners, clock);
     }
 
     /**
@@ -159,7 +170,8 @@ public final class CircuitBreaker implements Resilient {
      */
     public CircuitBreaker withSlidingWindowSize(int slidingWindowSize) {
         return new CircuitBreaker(name, failureRateThreshold, slowCallRateThreshold, slowCallDurationThreshold,
-            slidingWindowSize, waitDurationInOpenState, permittedCallsInHalfOpenState, recordOn, ignoreOn,
+            slidingWindowSize, waitDurationInOpenState, permittedCallsInHalfOpenState,
+            maxWaitDurationInHalfOpenState, recordOn, ignoreOn,
             recordOnResult, listeners, clock);
     }
 
@@ -169,7 +181,8 @@ public final class CircuitBreaker implements Resilient {
      */
     public CircuitBreaker withWaitDurationInOpenState(Duration waitDurationInOpenState) {
         return new CircuitBreaker(name, failureRateThreshold, slowCallRateThreshold, slowCallDurationThreshold,
-            slidingWindowSize, waitDurationInOpenState, permittedCallsInHalfOpenState, recordOn, ignoreOn,
+            slidingWindowSize, waitDurationInOpenState, permittedCallsInHalfOpenState,
+            maxWaitDurationInHalfOpenState, recordOn, ignoreOn,
             recordOnResult, listeners, clock);
     }
 
@@ -179,8 +192,20 @@ public final class CircuitBreaker implements Resilient {
      */
     public CircuitBreaker withPermittedCallsInHalfOpenState(int permittedCallsInHalfOpenState) {
         return new CircuitBreaker(name, failureRateThreshold, slowCallRateThreshold, slowCallDurationThreshold,
-            slidingWindowSize, waitDurationInOpenState, permittedCallsInHalfOpenState, recordOn, ignoreOn,
+            slidingWindowSize, waitDurationInOpenState, permittedCallsInHalfOpenState,
+            maxWaitDurationInHalfOpenState, recordOn, ignoreOn,
             recordOnResult, listeners, clock);
+    }
+
+    /**
+     * How long to wait for the test calls once every HalfOpen permit has been issued, counted from
+     * the last one. After that, the next call reopens the circuit. Must be greater than zero.
+     * Default: 60 seconds.
+     */
+    public CircuitBreaker withMaxWaitDurationInHalfOpenState(Duration maxWaitDurationInHalfOpenState) {
+        return new CircuitBreaker(name, failureRateThreshold, slowCallRateThreshold, slowCallDurationThreshold,
+            slidingWindowSize, waitDurationInOpenState, permittedCallsInHalfOpenState,
+            maxWaitDurationInHalfOpenState, recordOn, ignoreOn, recordOnResult, listeners, clock);
     }
 
     /**
@@ -189,7 +214,8 @@ public final class CircuitBreaker implements Resilient {
      */
     public CircuitBreaker withRecordOn(List<Class<? extends Throwable>> recordOn) {
         return new CircuitBreaker(name, failureRateThreshold, slowCallRateThreshold, slowCallDurationThreshold,
-            slidingWindowSize, waitDurationInOpenState, permittedCallsInHalfOpenState, recordOn, ignoreOn,
+            slidingWindowSize, waitDurationInOpenState, permittedCallsInHalfOpenState,
+            maxWaitDurationInHalfOpenState, recordOn, ignoreOn,
             recordOnResult, listeners, clock);
     }
 
@@ -199,7 +225,8 @@ public final class CircuitBreaker implements Resilient {
      */
     public CircuitBreaker withIgnoreOn(List<Class<? extends Throwable>> ignoreOn) {
         return new CircuitBreaker(name, failureRateThreshold, slowCallRateThreshold, slowCallDurationThreshold,
-            slidingWindowSize, waitDurationInOpenState, permittedCallsInHalfOpenState, recordOn, ignoreOn,
+            slidingWindowSize, waitDurationInOpenState, permittedCallsInHalfOpenState,
+            maxWaitDurationInHalfOpenState, recordOn, ignoreOn,
             recordOnResult, listeners, clock);
     }
 
@@ -218,7 +245,8 @@ public final class CircuitBreaker implements Resilient {
         Predicate<Object> typedPredicate = result ->
             resultType.isInstance(result) && recordOnResult.test(resultType.cast(result));
         return new CircuitBreaker(name, failureRateThreshold, slowCallRateThreshold, slowCallDurationThreshold,
-            slidingWindowSize, waitDurationInOpenState, permittedCallsInHalfOpenState, recordOn, ignoreOn,
+            slidingWindowSize, waitDurationInOpenState, permittedCallsInHalfOpenState,
+            maxWaitDurationInHalfOpenState, recordOn, ignoreOn,
             typedPredicate, listeners, clock);
     }
 
@@ -232,7 +260,8 @@ public final class CircuitBreaker implements Resilient {
         var newListeners = new ArrayList<>(listeners);
         newListeners.add(listener);
         return new CircuitBreaker(name, failureRateThreshold, slowCallRateThreshold, slowCallDurationThreshold,
-            slidingWindowSize, waitDurationInOpenState, permittedCallsInHalfOpenState, recordOn, ignoreOn,
+            slidingWindowSize, waitDurationInOpenState, permittedCallsInHalfOpenState,
+            maxWaitDurationInHalfOpenState, recordOn, ignoreOn,
             recordOnResult, newListeners, clock);
     }
 
@@ -242,7 +271,8 @@ public final class CircuitBreaker implements Resilient {
      */
     public CircuitBreaker withClock(Clock clock) {
         return new CircuitBreaker(name, failureRateThreshold, slowCallRateThreshold, slowCallDurationThreshold,
-            slidingWindowSize, waitDurationInOpenState, permittedCallsInHalfOpenState, recordOn, ignoreOn,
+            slidingWindowSize, waitDurationInOpenState, permittedCallsInHalfOpenState,
+            maxWaitDurationInHalfOpenState, recordOn, ignoreOn,
             recordOnResult, listeners, clock);
     }
 
@@ -454,10 +484,16 @@ public final class CircuitBreaker implements Resilient {
                     }
                     var issued = currentSlot.permitsIssued.get();
                     if (issued >= permittedCallsInHalfOpenState) {
+                        var waited = Duration.ofNanos(clock.nanoTime() - currentSlot.lastPermitAtNanos);
+                        if (waited.compareTo(maxWaitDurationInHalfOpenState) >= 0) {
+                            open(currentSlot, CircuitBreakerEvent.Reason.FAILURE_RATE_EXCEEDED);
+                            yield tryAcquirePermission();
+                        }
                         emit(new CircuitBreakerEvent.Rejected(
                             clock.instant(), name, CircuitBreakerEvent.RejectingPhase.HALF_OPEN));
                         yield Admission.rejected(CircuitBreakerOpenException.forHalfOpenState(name));
                     }
+                    currentSlot.lastPermitAtNanos = clock.nanoTime();
                     if (currentSlot.permitsIssued.compareAndSet(issued, issued + 1)
                             && current.get() == currentSlot) {
                         yield Admission.permitted(currentSlot);
@@ -699,6 +735,7 @@ public final class CircuitBreaker implements Resilient {
 
         private final SlidingWindow window;
         private final long openedAtNanos;
+        private volatile long lastPermitAtNanos;
 
         private StateSlot(CircuitState publicState, SlidingWindow window) {
             this(publicState, window, 0L);

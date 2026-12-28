@@ -30,7 +30,8 @@ Transitions:
   window is full
 - `Open → HalfOpen` after `waitDurationInOpenState` elapses
 - `HalfOpen → Closed` when all permitted test calls succeed
-- `HalfOpen → Open` when any permitted test call fails
+- `HalfOpen → Open` when any permitted test call fails, or when every permit has been issued and
+  `maxWaitDurationInHalfOpenState` elapses since the last one
 
 The sliding window is reset on `HalfOpen → Closed`, so a newly closed circuit starts evaluating from an empty window.
 It is not reset when the circuit opens or moves to HalfOpen: HalfOpen never reads the window, it only counts its own
@@ -38,6 +39,18 @@ test calls.
 
 The current state is inspectable at any time. The `Open` state carries the timestamp it was entered and the remaining
 wait duration.
+
+### HalfOpen time limit
+
+A test call that never returns would keep its permit forever, leaving the circuit with no way out of HalfOpen. Once
+every permit has been issued, the circuit waits `maxWaitDurationInHalfOpenState`, counted from the last permit, and
+then reopens. Each test call gets at least that long, however far apart the calls arrive. While permits remain, the
+wait does not apply.
+
+The limit is checked when the next call arrives, without a background thread, so `state()` keeps reporting HalfOpen
+until then. That call is rejected as Open. The breaker does not cancel the hung test call: its outcome is stale if it
+ever returns. A healthy operation that normally takes longer than the limit keeps reopening the circuit, so the value
+must be above its expected duration.
 
 ### HalfOpen admission under concurrent bursts
 
@@ -156,6 +169,7 @@ transition that call triggers is still evaluated: a HalfOpen test call is never 
 | `slidingWindowSize`             | no       | Number of calls evaluated for rate calculation. Must be >= 1. Default: 10                |
 | `waitDurationInOpenState`       | no       | Time in Open before transitioning to HalfOpen. Must be >= 0, not null. Default: 60s      |
 | `permittedCallsInHalfOpenState` | no       | Test calls allowed in HalfOpen. Must be >= 1. Default: 3                                 |
+| `maxWaitDurationInHalfOpenState` | no      | Wait for test calls once all permits are issued. Must be > 0, not null. Default: 60s     |
 | `recordOn`                      | no       | Exception types that count as failures. Default: any Exception                           |
 | `ignoreOn`                      | no       | Exception types that are not recorded                                                    |
 | `recordOnResult`                | no       | Result type and predicate — record a failure based on return value                       |
@@ -182,7 +196,7 @@ Invalid values are rejected when the instance is built: `IllegalArgumentExceptio
 - **Opened** — circuit transitioned to Open. Carries: name, reason. From Closed, the reason is
   `FAILURE_RATE_EXCEEDED` or `SLOW_CALL_RATE_EXCEEDED` (failure rate is checked first, so when both are met it is
   reported as `FAILURE_RATE_EXCEEDED`). From HalfOpen, a failed test call reopens the circuit without evaluating any
-  rate, and the reason is always `FAILURE_RATE_EXCEEDED`.
+  rate, and the reason is always `FAILURE_RATE_EXCEEDED`. An expired HalfOpen wait reports the same reason.
 - **Closed** — circuit transitioned to Closed. Carries: name, number of successful test calls.
 - **HalfOpened** — circuit transitioned to HalfOpen. Carries: name.
 - **CallRecorded** — a call outcome was recorded. Carries: name, success/failure, elapsed time, current failure rate.

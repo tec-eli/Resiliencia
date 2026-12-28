@@ -1311,6 +1311,95 @@ class CircuitBreakerPatternTest {
     }
 
     @Test
+    void should_reopenCircuit_when_halfOpenTestCallNeverReturns() throws Exception {
+        var clock = new ManualClock();
+        var circuitBreaker = openCircuit(baseCircuitBreaker(clock).withPermittedCallsInHalfOpenState(1));
+        clock.advance(WAIT_DURATION);
+        var hung = startBlockedCall(circuitBreaker, false);
+        clock.advance(Duration.ofSeconds(60));
+
+        var rejected = circuitBreaker.outcome(() -> "rejected");
+
+        assertThat(rejected).isInstanceOf(Outcome.Failure.class);
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Open.class);
+        hung.release();
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Open.class);
+    }
+
+    @Test
+    void should_stayHalfOpen_when_lastTestCallWasJustAdmitted() throws Exception {
+        var clock = new ManualClock();
+        var circuitBreaker = openCircuit(baseCircuitBreaker(clock).withPermittedCallsInHalfOpenState(1));
+        clock.advance(Duration.ofMinutes(5));
+        var probe = startBlockedCall(circuitBreaker, false);
+
+        circuitBreaker.outcome(() -> "rejected");
+
+        assertThat(circuitBreaker.state()).isEqualTo(new CircuitState.HalfOpen(1, 0));
+        probe.release();
+    }
+
+    @Test
+    void should_notExtendHalfOpenWait_when_callsAreRejected() throws Exception {
+        var clock = new ManualClock();
+        var circuitBreaker = openCircuit(baseCircuitBreaker(clock).withPermittedCallsInHalfOpenState(1));
+        clock.advance(WAIT_DURATION);
+        var hung = startBlockedCall(circuitBreaker, false);
+
+        clock.advance(Duration.ofSeconds(30));
+        circuitBreaker.outcome(() -> "rejected");
+        assertThat(circuitBreaker.state()).isEqualTo(new CircuitState.HalfOpen(1, 0));
+        clock.advance(Duration.ofSeconds(30));
+        circuitBreaker.outcome(() -> "rejected");
+
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Open.class);
+        hung.release();
+    }
+
+    @Test
+    void should_admitTestCall_when_halfOpenWaitElapsedButPermitsRemain() throws Exception {
+        var clock = new ManualClock();
+        var circuitBreaker = openCircuit(baseCircuitBreaker(clock).withPermittedCallsInHalfOpenState(2));
+        clock.advance(WAIT_DURATION);
+        var hung = startBlockedCall(circuitBreaker, false);
+        clock.advance(Duration.ofMinutes(10));
+
+        var result = circuitBreaker.call(() -> "admitted");
+
+        assertThat(result).isEqualTo("admitted");
+        assertThat(circuitBreaker.state()).isEqualTo(new CircuitState.HalfOpen(2, 1));
+        hung.release();
+    }
+
+    @Test
+    void should_useConfiguredHalfOpenWait_when_set() throws Exception {
+        var clock = new ManualClock();
+        var circuitBreaker = openCircuit(baseCircuitBreaker(clock)
+                .withMaxWaitDurationInHalfOpenState(Duration.ofSeconds(5))
+                .withPermittedCallsInHalfOpenState(1));
+        clock.advance(WAIT_DURATION);
+        var hung = startBlockedCall(circuitBreaker, false);
+        clock.advance(Duration.ofSeconds(5));
+
+        circuitBreaker.outcome(() -> "rejected");
+
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Open.class);
+        hung.release();
+    }
+
+    @Test
+    void should_rejectInvalidHalfOpenWait_when_configured() {
+        var circuitBreaker = CircuitBreaker.of("test");
+
+        assertThatIllegalArgumentException()
+            .isThrownBy(() -> circuitBreaker.withMaxWaitDurationInHalfOpenState(Duration.ZERO));
+        assertThatIllegalArgumentException()
+            .isThrownBy(() -> circuitBreaker.withMaxWaitDurationInHalfOpenState(Duration.ofMillis(-1)));
+        assertThatNullPointerException()
+            .isThrownBy(() -> circuitBreaker.withMaxWaitDurationInHalfOpenState(null));
+    }
+
+    @Test
     void should_notReleaseNewGenerationPermit_when_staleCallThrowsIgnoredException() throws Exception {
         // Arrange
         var clock = new ManualClock();
