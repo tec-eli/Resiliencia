@@ -5,6 +5,7 @@ import io.github.teceli.resiliencia.core.api.PatternKind;
 import io.github.teceli.resiliencia.core.api.Resilient;
 import io.github.teceli.resiliencia.core.api.ResilientException;
 import io.github.teceli.resiliencia.core.api.ResilientTimeoutException;
+import io.github.teceli.resiliencia.core.api.RetryException;
 import io.github.teceli.resiliencia.core.spi.ResilienceEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -285,30 +286,39 @@ public final class Policy implements Resilient {
      */
     @Override
     public <T> T call(Operation<T> operation) throws ResilientException {
-        return switch (outcome(operation)) {
-            case Outcome.Success<T>(T value) -> value;
-            case Outcome.TimedOut<T>(var timeout) -> throw new ResilientTimeoutException(timeout);
-            case Outcome.Failure<T>(RuntimeException cause) -> throw cause;
-            case Outcome.Failure<T>(Throwable cause) ->
-                    throw new ResilientException("Policy execution failed", cause);
-        };
+        try {
+            return buildChain(operation, 0).execute();
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new ResilientException("Policy execution failed", e);
+        }
     }
 
     /**
-     * Execute and capture outcome (never throws).
+     * Execute and capture an outcome (never throws).
      * Chains all patterns so each wraps the operation before execution.
+     * Returns TimedOut when a timeout ended the call, also when a retry loop wrapped it. Any other
+     * failure keeps the exception that {@link #call} would throw.
      */
     @Override
     public <T> Outcome<T> outcome(Operation<T> operation) {
-        var chainedOp = buildChain(operation, 0);
         try {
-            var result = chainedOp.execute();
-            return new Outcome.Success<>(result);
-        } catch (ResilientTimeoutException e) {
-            return new Outcome.TimedOut<>(e.timeout());
+            return new Outcome.Success<>(buildChain(operation, 0).execute());
         } catch (Exception e) {
-            return new Outcome.Failure<>(e);
+            return unwrapRetry(e) instanceof ResilientTimeoutException timeout
+                    ? new Outcome.TimedOut<>(timeout.timeout())
+                    : new Outcome.Failure<>(e);
         }
+    }
+
+    /** The failure that ended the retry loop or {@code thrown} itself if no retry loop wrapped it. */
+    private static Throwable unwrapRetry(Throwable thrown) {
+        var current = thrown;
+        while (current instanceof RetryException retry) {
+            current = retry.getCause();
+        }
+        return current;
     }
 
     /**

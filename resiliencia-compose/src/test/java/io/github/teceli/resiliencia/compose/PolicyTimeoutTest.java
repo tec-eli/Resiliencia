@@ -3,10 +3,15 @@ package io.github.teceli.resiliencia.compose;
 import io.github.teceli.resiliencia.core.api.Outcome;
 import io.github.teceli.resiliencia.core.api.ResilientException;
 import io.github.teceli.resiliencia.core.api.ResilientTimeoutException;
+import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreaker;
 import io.github.teceli.resiliencia.patterns.retry.Retry;
+import io.github.teceli.resiliencia.patterns.retry.RetryExhaustedException;
+import io.github.teceli.resiliencia.patterns.retry.RetryRejectedException;
 import io.github.teceli.resiliencia.patterns.timeout.Timeout;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -67,13 +72,83 @@ class PolicyTimeoutTest {
         var timeout = Timeout.of("timeout-under-test", Duration.ofMillis(50));
         var policy = Policy.compose(retry).and(timeout);
 
-        var exception = assertThrows(ResilientException.class, () -> policy.call(() -> {
+        var exception = assertThrows(RetryExhaustedException.class, () -> policy.call(() -> {
             attempts.incrementAndGet();
             return blockUntilInterrupted();
         }));
         assertThat(exception).hasCauseInstanceOf(ResilientTimeoutException.class);
+        assertThat(exception.attemptCount()).isEqualTo(2);
 
         assertThat(attempts.get()).isEqualTo(2);
+    }
+
+    @Test
+    void should_returnTimedOut_when_retryRejectsTheTimeout() {
+        var policy = Policy.compose(Retry.create("retry-under-test")).and(shortTimeout());
+
+        var outcome = policy.outcome(PolicyTimeoutTest::blockUntilInterrupted);
+
+        assertThat(outcome).isEqualTo(new Outcome.TimedOut<String>(Duration.ofMillis(50)));
+    }
+
+    @Test
+    void should_returnTimedOut_when_everyAttemptTimesOut() {
+        var policy = Policy.compose(retryOnAnything()).and(shortTimeout());
+
+        var outcome = policy.outcome(PolicyTimeoutTest::blockUntilInterrupted);
+
+        assertThat(outcome).isEqualTo(new Outcome.TimedOut<String>(Duration.ofMillis(50)));
+    }
+
+    @Test
+    void should_returnTimedOut_when_retryAndTimeoutAreInNestedPolicy() {
+        var nested = Policy.compose(Retry.create("retry-under-test")).and(shortTimeout());
+        var policy = Policy.compose(CircuitBreaker.of("breaker-under-test")).and(nested);
+
+        var outcome = policy.outcome(PolicyTimeoutTest::blockUntilInterrupted);
+
+        assertThat(outcome).isEqualTo(new Outcome.TimedOut<String>(Duration.ofMillis(50)));
+    }
+
+    @Test
+    void should_returnFailure_when_lastAttemptFailsAfterAnEarlierTimeout() {
+        var attempts = new AtomicInteger(0);
+        var policy = Policy.compose(retryOnAnything()).and(shortTimeout());
+
+        var outcome = policy.outcome(() -> {
+            if (attempts.incrementAndGet() == 1) {
+                return blockUntilInterrupted();
+            }
+            throw new UncheckedIOException(new IOException("down"));
+        });
+
+        assertThat(outcome).isInstanceOfSatisfying(Outcome.Failure.class, f ->
+                assertThat(f.cause())
+                        .isInstanceOf(RetryExhaustedException.class)
+                        .hasCauseInstanceOf(UncheckedIOException.class));
+    }
+
+    @Test
+    void should_returnFailure_when_operationWrapsATimeoutInItsOwnException() {
+        var wrapper = new ResilientException("order failed", new ResilientTimeoutException(Duration.ofSeconds(1)));
+        var policy = Policy.compose(shortTimeout());
+
+        var outcome = policy.outcome(() -> {
+            throw wrapper;
+        });
+
+        assertThat(outcome).isEqualTo(new Outcome.Failure<>(wrapper));
+    }
+
+    @Test
+    void should_keepRetryException_when_callTimesOutInsideRetry() {
+        var policy = Policy.compose(Retry.create("retry-under-test")).and(shortTimeout());
+
+        var exception = assertThrows(RetryRejectedException.class, () ->
+                policy.call(PolicyTimeoutTest::blockUntilInterrupted));
+
+        assertThat(exception).hasCauseInstanceOf(ResilientTimeoutException.class);
+        assertThat(exception.attemptCount()).isEqualTo(1);
     }
 
     @Test
@@ -103,6 +178,14 @@ class PolicyTimeoutTest {
                 .as("cancellation should interrupt the operation through Retry and Timeout")
                 .isTrue();
         assertThat(future.isCancelled()).isTrue();
+    }
+
+    private static Timeout shortTimeout() {
+        return Timeout.of("timeout-under-test", Duration.ofMillis(50));
+    }
+
+    private static Retry retryOnAnything() {
+        return Retry.create("retry-under-test").withMaxAttempts(2).withInitialDelay(0).withShouldRetry(e -> true);
     }
 
     /**

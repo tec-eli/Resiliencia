@@ -1257,6 +1257,35 @@ class CircuitBreakerPatternTest {
     }
 
     @Test
+    void should_notRecordCall_when_callerCancelsIt() {
+        var events = new ArrayList<Object>();
+        var circuitBreaker = baseCircuitBreaker(new ManualClock())
+                .withRecordOn(List.of(IllegalStateException.class))
+                .withListener(events::add);
+
+        var first = cancelledCall(circuitBreaker);
+        var second = cancelledCall(circuitBreaker);
+
+        assertThat(first).isInstanceOf(Outcome.Failure.class);
+        assertThat(second).isInstanceOf(Outcome.Failure.class);
+        assertThat(events).isEmpty();
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Closed.class);
+    }
+
+    @Test
+    void should_releaseHalfOpenPermit_when_testCallIsCancelled() {
+        var clock = new ManualClock();
+        var circuitBreaker = openCircuit(baseCircuitBreaker(clock).withPermittedCallsInHalfOpenState(1));
+        clock.advance(WAIT_DURATION);
+
+        cancelledCall(circuitBreaker);
+
+        assertThat(circuitBreaker.state()).isEqualTo(new CircuitState.HalfOpen(0, 0));
+        circuitBreaker.outcome(() -> "real test call");
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Closed.class);
+    }
+
+    @Test
     void should_stayClosed_when_bulkheadRejectsCalls() {
         var circuitBreaker = baseCircuitBreaker(new ManualClock());
 
@@ -1515,6 +1544,17 @@ class CircuitBreakerPatternTest {
      * Deterministic clock for tests: time only moves when advanced explicitly, so wait-duration
      * and slow-call assertions are exact and instant.
      */
+    private static Outcome<Object> cancelledCall(CircuitBreaker circuitBreaker) {
+        try {
+            return circuitBreaker.outcome(() -> {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("cancelled");
+            });
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
     private static final class ManualClock implements Clock {
         private Instant now = Instant.parse("2026-01-01T00:00:00Z");
         private long nanos;

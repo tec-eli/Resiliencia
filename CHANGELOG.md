@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- `RetryException`, the common base of `RetryExhaustedException`, `RetryRejectedException` and
+  `RetryInterruptedException`, so one `catch` covers them all
+
 ### Changed
 - **Breaking:** `Retry` and `Timeout` are now final classes instead of records, so options can be added without
   breaking your code. To migrate:
@@ -30,6 +34,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `withRecordOn` covers them, so a local traffic spike cannot open the circuit
 - `CircuitBreaker` no longer stays HalfOpen forever when a test call never returns. It now reopens 60 seconds after
   the last permit was issued, configurable with `withMaxWaitDurationInHalfOpenState`
+- `Policy.outcome()` now returns `TimedOut` when the last attempt of a `Retry` times out, instead of `Failure`.
+  `Policy.call()` still throws the `Retry` exception
+- `CircuitBreaker` no longer counts calls cancelled by the caller as failures. Calls interrupted by an outer `Timeout`
+  still count
 
 ## [Released]
 

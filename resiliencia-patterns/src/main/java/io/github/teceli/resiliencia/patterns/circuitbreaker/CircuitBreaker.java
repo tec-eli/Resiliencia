@@ -5,13 +5,12 @@ import io.github.teceli.resiliencia.core.api.PatternKind;
 import io.github.teceli.resiliencia.core.api.ResilientException;
 import io.github.teceli.resiliencia.core.api.ResilientTimeoutException;
 import io.github.teceli.resiliencia.core.api.Resilient;
+import io.github.teceli.resiliencia.core.api.RetryException;
 import io.github.teceli.resiliencia.core.spi.Clock;
 import io.github.teceli.resiliencia.core.spi.ResilienceEvent;
 import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadFullException;
+import io.github.teceli.resiliencia.patterns.internal.DeadlineScope;
 import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiterException;
-import io.github.teceli.resiliencia.patterns.retry.RetryExhaustedException;
-import io.github.teceli.resiliencia.patterns.retry.RetryInterruptedException;
-import io.github.teceli.resiliencia.patterns.retry.RetryRejectedException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -352,7 +351,7 @@ public final class CircuitBreaker implements Resilient {
         try {
             result = operation.execute();
         } catch (Exception e) {
-            if (isIgnored(e)) {
+            if (isIgnored(e) || wasCancelled()) {
                 releaseHalfOpenPermit(admittedBy);
             } else {
                 recordOutcome(admittedBy, isFailure(e), startNanos);
@@ -395,6 +394,15 @@ public final class CircuitBreaker implements Resilient {
      */
     private boolean isIgnored(Throwable thrown) {
         return matches(ignoreOn, thrown) || matches(CAPACITY_REJECTIONS, thrown);
+    }
+
+    /**
+     * Whether the failed call was cancelled by its caller, which says nothing about the downstream.
+     * An interrupt sent by an enclosing deadline is not a cancellation: the downstream was too slow,
+     * and ignoring that would keep the circuit closed in front of a hung service.
+     */
+    private static boolean wasCancelled() {
+        return Thread.currentThread().isInterrupted() && !DeadlineScope.isExpired();
     }
 
     /**
@@ -442,12 +450,7 @@ public final class CircuitBreaker implements Resilient {
     }
 
     private static Throwable retriedFailure(Throwable thrown) {
-        return switch (thrown) {
-            case RetryExhaustedException exhausted -> exhausted.getCause();
-            case RetryRejectedException rejected -> rejected.getCause();
-            case RetryInterruptedException interrupted -> interrupted.getCause();
-            default -> null;
-        };
+        return thrown instanceof RetryException retry ? retry.getCause() : null;
     }
 
     /**

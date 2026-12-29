@@ -17,6 +17,12 @@ A `cancelOnTimeout` flag controls whether the virtual thread is interrupted on t
 still receives the exception immediately, but the operation thread is allowed to finish naturally. This is useful when
 the operation holds resources that must be released cleanly.
 
+### Expired deadline or cancelled caller
+
+An expired deadline and a cancelled caller both reach the operation's thread as an interrupt. Timeout marks the deadline
+as expired before interrupting, so a CircuitBreaker inside it can record the first as a failure and ignore the second.
+The mark is internal and also visible through nested Timeouts.
+
 ### Caller interrupted while waiting
 
 `outcome()` waits for the worker via `worker.join(timeout)`. If the *calling* thread itself is interrupted while

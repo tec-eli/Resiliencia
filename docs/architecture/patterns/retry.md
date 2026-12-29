@@ -149,7 +149,8 @@ Throws `RetryExhaustedException` when all attempts (or the overall deadline) are
 `RetryInterruptedException` when the thread is interrupted while waiting for a backoff delay, before either of the
 other two conditions is reached. Three distinct types so callers can tell "genuinely ran out of budget" apart from
 "this failure was never eligible for retry" apart from "something interrupted the wait, unrelated to the failure
-itself." All three carry the attempt count and the relevant cause via `getCause()`.
+itself." All three extend `RetryException`, which carries the attempt count, and expose the relevant cause via
+`getCause()`.
 
 ---
 

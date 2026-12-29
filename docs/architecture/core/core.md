@@ -47,7 +47,8 @@ A sealed type representing the result of a protected operation. Three variants:
 
 The compiler enforces exhaustive handling. All three cases must be addressed.
 
-`TimedOut` is only produced by Timeout and by any Policy containing one.
+`TimedOut` is only produced by Timeout and by any Policy containing one, including when a Retry sits between the two. Its
+duration is the limit of the attempt that timed out, not the total time spent.
 
 ---
 
@@ -66,6 +67,9 @@ context as typed fields — not just a message string.
 | `BulkheadFullException`       | Bulkhead                 | name, max concurrent calls, max wait |
 | `RateLimiterException`        | RateLimiter              | name, limit, period, max wait        |
 | `InvalidPolicyException`      | Policy (at construction) | problem description, suggested fix   |
+
+The three Retry exceptions share the base type `RetryException`, which carries the attempt count. It lives in core so a
+Policy can recognize the failure a Retry wrapped without depending on the patterns module.
 
 The original operation's exception is always reachable, either as a typed field or via the standard cause chain.
 

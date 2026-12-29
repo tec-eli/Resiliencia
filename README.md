@@ -89,6 +89,9 @@ switch (outcome) {
 }
 ```
 
+`TimedOut` means the last attempt exceeded the timeout. By default `Retry` does not retry timeouts; to retry them, include
+`ResilientTimeoutException` in `withShouldRetry`.
+
 ---
 
 ## Modules

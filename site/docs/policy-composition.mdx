@@ -120,4 +120,8 @@ switch (outcome) {
 retry loop, and so on — unwrapped, so catching the specific exception type still works through a
 composed `Policy` exactly as it would against the pattern directly.
 
+With `outcome`, `TimedOut` means the last attempt exceeded the timeout. By default `Retry` does not
+retry timeouts; to retry them, include
+`ResilientTimeoutException` in `withShouldRetry`.
+
 </div>

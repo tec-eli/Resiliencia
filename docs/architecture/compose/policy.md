@@ -149,6 +149,15 @@ Fields: problem description, suggested fix.
 At call time, Policy propagates whichever exception the innermost failing pattern throws. No new exception type is
 introduced by Policy itself for call-time failures.
 
+`call()` and `outcome()` report a timeout inside a Retry differently:
+
+- `call()` throws the Retry exception unchanged, with its attempt count and the timeout as its cause.
+- `outcome()` returns `TimedOut` if the last attempt timed out, whatever made the retry loop stop. If an earlier attempt
+  timed out but the last one failed for another reason, it returns `Failure`.
+
+Only `RetryException` is unwrapped. A timeout that the operation wraps in its own exception is a `Failure`, and every
+`Failure` carries the exception `call()` would throw.
+
 ---
 
 ## Design rationale

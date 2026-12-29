@@ -7,6 +7,7 @@ import io.github.teceli.resiliencia.core.api.ResilientException;
 import io.github.teceli.resiliencia.core.api.ResilientTimeoutException;
 import io.github.teceli.resiliencia.core.spi.Clock;
 import io.github.teceli.resiliencia.core.spi.ResilienceEvent;
+import io.github.teceli.resiliencia.patterns.internal.DeadlineScope;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -153,7 +154,9 @@ public final class Timeout implements Resilient {
         var error = new AtomicReference<Error>();
         // Claimed once, by the worker when it finishes or by the caller when the deadline passes.
         var settled = new AtomicBoolean(false);
+        var deadline = DeadlineScope.create();
         var worker = Thread.ofVirtual().name(TimeoutThreadNaming.next()).start(() -> {
+            deadline.enter();
             try {
                 result.set(new Outcome.Success<>(operation.execute()));
                 emitAbandonedSuccess(!settled.compareAndSet(false, true));
@@ -180,6 +183,7 @@ public final class Timeout implements Resilient {
 
         if (!finished && settled.compareAndSet(false, true)) {
             if (cancelOnTimeout) {
+                deadline.expire();
                 worker.interrupt();
             }
             emit(new TimeoutEvent.TimedOut(clock.instant(), name, timeout));

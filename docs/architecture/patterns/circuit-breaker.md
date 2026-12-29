@@ -133,6 +133,23 @@ circuit stays HalfOpen for as long as every call is ignored, since there is no s
 (the Closed equivalent: the window never fills, so the circuit never opens). A stale call (see above) holds no permit
 of the current generation, so it gives nothing back.
 
+### Cancelled calls
+
+A call that fails after its caller cancelled it is ignored, in the same way as an exception in `ignoreOn` and also when
+`recordOn` covers the exception: an impatient client says nothing about the health of the downstream. A call counts as
+cancelled when the calling thread's interrupt flag is set once the operation has failed. Every pattern restores that
+flag when it is interrupted.
+
+- A Timeout outside the breaker also interrupts the call when its deadline passes. That is recorded as a failure, because
+  the downstream was too slow. Ignoring it would keep the circuit closed in front of a hung service.
+- An operation that catches `InterruptedException` without restoring the flag hides the cancellation, so the call is
+  recorded as a failure. A Timeout inside the breaker avoids this, since it restores the flag itself.
+- A caller that enforces its own deadline by cancelling is indistinguishable from any other cancellation. Use a Timeout
+  for slow calls to count.
+- A cancelled call that still returns a value is recorded normally, and an `Error` is always recorded as a failure.
+
+### Result predicate
+
 A result predicate (`recordOnResult`) can also record a failure based on the return value, even if no exception was
 thrown. A predicate that throws is treated as returning `false`: the call is recorded as successful, so a broken
 predicate never turns a successful call into a reported failure. If the predicate throws an `Exception`, it is
@@ -200,7 +217,7 @@ Invalid values are rejected when the instance is built: `IllegalArgumentExceptio
 - **Closed** — circuit transitioned to Closed. Carries: name, number of successful test calls.
 - **HalfOpened** — circuit transitioned to HalfOpen. Carries: name.
 - **CallRecorded** — a call outcome was recorded. Carries: name, success/failure, elapsed time, current failure rate.
-  Not emitted for a call whose exception is ignored via `ignoreOn`.
+  Not emitted for a call whose exception is ignored via `ignoreOn`, nor for a cancelled call.
 - **Rejected** — a call was rejected without executing, because the circuit was Open or HalfOpen with no test-call
   permits left. Carries: name, phase (`OPEN` or `HALF_OPEN`). Not emitted for a call that proceeds to a HalfOpen test
   call after the wait duration elapses.
