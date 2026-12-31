@@ -24,7 +24,7 @@ class CircuitBreakerConfigTest {
         assertThat(config.maxWaitDurationInHalfOpenState()).isEqualTo(Duration.ofSeconds(60));
         assertThat(config.recordOn()).isEmpty();
         assertThat(config.ignoreOn()).isEmpty();
-        assertThat(config.recordOnResult()).rejects("anything", null);
+        assertThat(config.recordOnResult()).isEmpty();
     }
 
     @Test
@@ -51,9 +51,10 @@ class CircuitBreakerConfigTest {
         assertThat(changed.maxWaitDurationInHalfOpenState()).isEqualTo(Duration.ofSeconds(8));
         assertThat(changed.recordOn()).containsExactly(IOException.class);
         assertThat(changed.ignoreOn()).containsExactly(IllegalStateException.class);
-        assertThat(changed.recordOnResult()).accepts("").rejects("ok", 1, null);
+        assertThat(changed.recordOnResult())
+                .hasValueSatisfying(predicate -> assertThat(predicate).accepts("").rejects("ok", 1, null));
         assertThat(original.slidingWindowSize()).isEqualTo(7);
-        assertThat(original.recordOnResult()).rejects("");
+        assertThat(original.recordOnResult()).isEmpty();
     }
 
     @Test

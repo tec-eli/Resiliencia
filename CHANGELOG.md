@@ -74,7 +74,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `RateLimiter` can protect calls that return different types
 - **Breaking:** `CircuitBreakerConfig.withRecordOnResult` also takes the result type:
   `withRecordOnResult(Response.class, r -> r.status() >= 500)`. Results of other types and `null` are not tested, and
-  count as successful
+  count as successful. `recordOnResult()` returns an `Optional`, empty if no predicate is set
 - `resiliencia-test` no longer brings JUnit to your project. If you relied on that, declare your own JUnit dependency
 
 ### Fixed

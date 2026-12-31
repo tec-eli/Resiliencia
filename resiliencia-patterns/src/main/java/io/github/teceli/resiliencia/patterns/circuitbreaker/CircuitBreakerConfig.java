@@ -229,11 +229,11 @@ public final class CircuitBreakerConfig {
     }
 
     /**
-     * Whether a returned value is recorded as a failure. Accepts values of any type, and
-     * {@code null}.
+     * Whether a returned value is recorded as a failure, or empty if returned values are not tested.
+     * The predicate accepts values of any type, and {@code null}.
      */
-    public Predicate<Object> recordOnResult() {
-        return values.recordOnResult;
+    public Optional<Predicate<Object>> recordOnResult() {
+        return Optional.ofNullable(values.recordOnResult);
     }
 
     /**
@@ -256,7 +256,7 @@ public final class CircuitBreakerConfig {
         private Duration maxWaitDurationInHalfOpenState = Duration.ofSeconds(60);
         private List<Class<? extends Throwable>> recordOn = List.of();
         private List<Class<? extends Throwable>> ignoreOn = List.of();
-        private Predicate<Object> recordOnResult = result -> false;
+        private Predicate<Object> recordOnResult; // null means that returned values are not tested
         private Clock clock = Clock.systemClock();
 
         private Values() {

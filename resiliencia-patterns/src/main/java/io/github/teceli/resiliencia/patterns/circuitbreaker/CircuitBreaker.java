@@ -406,7 +406,7 @@ public final class CircuitBreaker extends Resilient {
      */
     private boolean testRecordOnResult(Object result) {
         try {
-            return config.recordOnResult().test(result);
+            return config.recordOnResult().map(predicate -> predicate.test(result)).orElse(false);
         } catch (Exception ex) {
             log.warn("recordOnResult threw while testing a successful result", ex);
             return false;
