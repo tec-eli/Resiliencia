@@ -5,6 +5,8 @@ import io.github.teceli.resiliencia.core.api.Resilient;
 import io.github.teceli.resiliencia.patterns.retry.Retry;
 import io.github.teceli.resiliencia.patterns.retry.RetryConfig;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
@@ -14,64 +16,37 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-/**
- * Unit tests for Policy pattern order validation and Policy.useOptimumOrder order resolution.
- * Uses fake patterns per kind — the real Timeout/CircuitBreaker/Bulkhead/RateLimiter
- * patterns don't exist yet; the guardrail only depends on {@link Resilient#patternKind()}.
- */
 class PolicyOrderValidationTest {
 
-    @Test
-    void should_throwInvalidPolicyException_when_retryWrapsCircuitBreaker() {
-        var retry = fakePattern(PatternKind.RETRY);
-        var circuitBreaker = fakePattern(PatternKind.CIRCUIT_BREAKER);
+    @ParameterizedTest
+    @EnumSource(value = PatternKind.class, names = {"CIRCUIT_BREAKER", "RATE_LIMITER", "BULKHEAD", "TIMEOUT", "CUSTOM"})
+    void should_constructWithoutWarning_when_retryIsOutside(PatternKind inner) {
+        var policy = Policy.compose(fakePattern(PatternKind.RETRY)).and(fakePattern(inner));
 
-        var composedPolicy = Policy.compose(retry);
-
-        var exception = assertThrows(InvalidPolicyException.class,
-            () -> composedPolicy.and(circuitBreaker));
-
-        assertThat(exception.getMessage())
-            .contains("Retry")
-            .contains("CircuitBreaker");
-        assertThat(exception.suggestedFix())
-            .contains("CircuitBreaker before Retry");
+        assertThat(policy.warnings()).isEmpty();
     }
 
     @Test
-    void should_throwInvalidPolicyException_when_retryWrapsCircuitBreakerTransitively() {
-        // Retry -> Bulkhead -> CircuitBreaker: the conflicting pair is not adjacent,
-        // but the Retry sitting further out must still reject the CircuitBreaker added last.
-        var retry = fakePattern(PatternKind.RETRY);
-        var bulkhead = fakePattern(PatternKind.BULKHEAD);
-        var circuitBreaker = fakePattern(PatternKind.CIRCUIT_BREAKER);
+    void should_throwInvalidPolicyException_when_bulkheadWrapsTimeout() {
+        var bulkhead = Policy.compose(fakePattern(PatternKind.BULKHEAD));
 
-        var retryThenBulkhead = Policy.compose(retry).and(bulkhead);
+        var exception = assertThrows(InvalidPolicyException.class,
+                () -> bulkhead.and(fakePattern(PatternKind.TIMEOUT)));
 
-        assertThrows(InvalidPolicyException.class, () ->
-            retryThenBulkhead.and(circuitBreaker));
+        assertThat(exception).hasMessageContaining("Bulkhead wraps Timeout");
+        assertThat(exception.suggestedFix()).contains("Timeout before Bulkhead");
     }
 
     @Test
-    void should_throwInvalidPolicyException_when_realRetryWrapsCircuitBreaker() {
-        var retry = Retry.of("retry-under-test", RetryConfig.defaults()
-                .withMaxAttempts(2)
-                .withInitialDelay(Duration.ofMillis(10)));
-        var circuitBreaker = fakePattern(PatternKind.CIRCUIT_BREAKER);
+    void should_throwInvalidPolicyException_when_bulkheadWrapsTimeoutTransitively() {
+        var policy = Policy.compose(fakePattern(PatternKind.BULKHEAD)).and(fakePattern(PatternKind.RETRY));
 
-
-        var exception = assertThrows(InvalidPolicyException.class,
-            () -> Policy.compose(retry).and(circuitBreaker));
-
-        assertThat(exception.getMessage())
-            .contains("Retry")
-            .contains("CircuitBreaker");
-        assertThat(exception.suggestedFix())
-            .contains("CircuitBreaker before Retry");
+        assertThrows(InvalidPolicyException.class, () -> policy.and(fakePattern(PatternKind.TIMEOUT)));
     }
 
     @Test
@@ -101,64 +76,23 @@ class PolicyOrderValidationTest {
         assertThat(stderr).doesNotContain("WARN");
     }
 
-    @Test
-    void should_throwInvalidPolicyException_when_bulkheadWrapsCircuitBreaker() {
-        var bulkhead = fakePattern(PatternKind.BULKHEAD);
-        var circuitBreaker = fakePattern(PatternKind.CIRCUIT_BREAKER);
+    @ParameterizedTest
+    @EnumSource(value = PatternKind.class, names = {"CIRCUIT_BREAKER", "RATE_LIMITER"})
+    void should_warn_when_bulkheadWrapsAPatternThatRejects(PatternKind inner) {
+        var policy = Policy.compose(fakePattern(PatternKind.BULKHEAD)).and(fakePattern(inner));
 
-        var composedPolicy = Policy.compose(bulkhead);
-
-        var exception = assertThrows(InvalidPolicyException.class,
-            () -> composedPolicy.and(circuitBreaker));
-
-        assertThat(exception.getMessage())
-            .contains("Bulkhead")
-            .contains("CircuitBreaker");
-        assertThat(exception.suggestedFix())
-            .contains("CircuitBreaker before Bulkhead");
+        assertThat(policy.warnings()).singleElement().satisfies(warning -> {
+            assertThat(warning.outer()).isEqualTo(PatternKind.BULKHEAD);
+            assertThat(warning.inner()).isEqualTo(inner);
+        });
     }
 
     @Test
-    void should_throwInvalidPolicyException_when_bulkheadWrapsRateLimiter() {
-        var bulkhead = fakePattern(PatternKind.BULKHEAD);
-        var rateLimiter = fakePattern(PatternKind.RATE_LIMITER);
+    void should_warn_when_retryWrapsRetry() {
+        var policy = Policy.compose(fakePattern(PatternKind.RETRY)).and(fakePattern(PatternKind.RETRY));
 
-        var composedPolicy = Policy.compose(bulkhead);
-
-        var exception = assertThrows(InvalidPolicyException.class,
-            () -> composedPolicy.and(rateLimiter));
-
-        assertThat(exception.getMessage())
-            .contains("Bulkhead")
-            .contains("RateLimiter");
-        assertThat(exception.suggestedFix())
-            .contains("RateLimiter before Bulkhead");
-    }
-
-    @Test
-    void should_logWarnAndSucceed_when_retryWrapsRateLimiter() {
-        var retry = fakePattern(PatternKind.RETRY);
-        var rateLimiter = fakePattern(PatternKind.RATE_LIMITER);
-
-        var stderr = captureStdErr(() ->
-                assertThatNoException().isThrownBy(() -> Policy.compose(retry).and(rateLimiter)));
-
-        assertThat(stderr)
-                .contains("WARN")
-                .contains("Retry wraps RateLimiter");
-    }
-
-    @Test
-    void should_logWarnAndSucceed_when_retryWrapsBulkhead() {
-        var retry = fakePattern(PatternKind.RETRY);
-        var bulkhead = fakePattern(PatternKind.BULKHEAD);
-
-        var stderr = captureStdErr(() ->
-                assertThatNoException().isThrownBy(() -> Policy.compose(retry).and(bulkhead)));
-
-        assertThat(stderr)
-                .contains("WARN")
-                .contains("Retry wraps Bulkhead");
+        assertThat(policy.warnings()).singleElement()
+                .extracting(PolicyValidationWarning::problem).asString().contains("Retry wraps Retry");
     }
 
     @Test
@@ -187,7 +121,7 @@ class PolicyOrderValidationTest {
 
         assertThat(result).isEqualTo("done");
         assertThat(callOrder).containsExactly(
-                "RATE_LIMITER", "CIRCUIT_BREAKER", "BULKHEAD", "RETRY", "TIMEOUT", "operation");
+                "RETRY", "CIRCUIT_BREAKER", "RATE_LIMITER", "TIMEOUT", "BULKHEAD", "operation");
     }
 
     @Test
@@ -204,17 +138,17 @@ class PolicyOrderValidationTest {
             return "done";
         });
 
-        assertThat(callOrder).containsExactly("RATE_LIMITER", "RETRY", "CUSTOM", "operation");
+        assertThat(callOrder).containsExactly("RETRY", "RATE_LIMITER", "CUSTOM", "operation");
     }
 
     @Test
     void should_constructWithoutWarnOrException_when_fullOptimumOrderComposedExplicitly() {
         var stderr = captureStdErr(() ->
-                assertThatNoException().isThrownBy(() -> Policy.compose(fakePattern(PatternKind.RATE_LIMITER))
+                assertThatNoException().isThrownBy(() -> Policy.compose(fakePattern(PatternKind.RETRY))
                         .and(fakePattern(PatternKind.CIRCUIT_BREAKER))
-                        .and(fakePattern(PatternKind.BULKHEAD))
-                        .and(fakePattern(PatternKind.RETRY))
-                        .and(fakePattern(PatternKind.TIMEOUT))));
+                        .and(fakePattern(PatternKind.RATE_LIMITER))
+                        .and(fakePattern(PatternKind.TIMEOUT))
+                        .and(fakePattern(PatternKind.BULKHEAD))));
 
         assertThat(stderr).doesNotContain("WARN");
     }
@@ -240,32 +174,19 @@ class PolicyOrderValidationTest {
     }
 
     @Test
-    void should_throwInvalidPolicyException_when_retryWrapsPolicyContainingCircuitBreaker() {
-        // Nesting a Policy must not bypass the guardrail a flat chain would have hit:
-        // Retry -> (CircuitBreaker) is still Retry wrapping CircuitBreaker at runtime.
-        var retry = fakePattern(PatternKind.RETRY);
-        var nestedCircuitBreakerPolicy = Policy.compose(fakePattern(PatternKind.CIRCUIT_BREAKER));
+    void should_throwInvalidPolicyException_when_bulkheadWrapsPolicyContainingTimeout() {
+        var nested = Policy.compose(fakePattern(PatternKind.RETRY)).and(fakePattern(PatternKind.TIMEOUT));
+        var policy = Policy.compose(fakePattern(PatternKind.BULKHEAD));
 
-        var composedPolicy = Policy.compose(retry);
-
-        var exception = assertThrows(InvalidPolicyException.class,
-            () -> composedPolicy.and(nestedCircuitBreakerPolicy));
-
-        assertThat(exception.getMessage())
-            .contains("Retry")
-            .contains("CircuitBreaker");
+        assertThrows(InvalidPolicyException.class, () -> policy.and(nested));
     }
 
     @Test
-    void should_throwInvalidPolicyException_when_policyContainingRetryWrapsCircuitBreaker() {
-        // Same guardrail, but the offending pattern (Retry) sits inside the outer nested Policy
-        // instead of the new pattern being added.
-        var nestedRetryPolicy = Policy.compose(fakePattern(PatternKind.RETRY));
-        var circuitBreaker = fakePattern(PatternKind.CIRCUIT_BREAKER);
+    void should_throwInvalidPolicyException_when_policyContainingBulkheadWrapsTimeout() {
+        var nested = Policy.compose(fakePattern(PatternKind.RETRY)).and(fakePattern(PatternKind.BULKHEAD));
+        var policy = Policy.compose(nested);
 
-        var composedPolicy = Policy.compose(nestedRetryPolicy);
-
-        assertThrows(InvalidPolicyException.class, () -> composedPolicy.and(circuitBreaker));
+        assertThrows(InvalidPolicyException.class, () -> policy.and(fakePattern(PatternKind.TIMEOUT)));
     }
 
     @Test
@@ -283,8 +204,6 @@ class PolicyOrderValidationTest {
 
     @Test
     void should_suppressTimeoutWrapsRetryWarn_when_nestedPolicyRetryHasOverallDeadline() {
-        // The Retry with its own deadline sits inside a nested Policy rather than being added
-        // directly — hasOwnDeadline() must flatten through the nesting for suppression to still work.
         var timeout = fakePattern(PatternKind.TIMEOUT);
         var retryWithDeadline = Retry.of("retry-under-test", RetryConfig.defaults()
                 .withMaxAttempts(2)
@@ -302,6 +221,71 @@ class PolicyOrderValidationTest {
     void should_throwInvalidPolicyException_when_useOptimumOrderReceivesNoPatterns() {
         var exception = assertThrows(InvalidPolicyException.class, Policy::<String>useOptimumOrder);
         assertThat(exception).hasMessageContaining("at least one pattern");
+    }
+
+    @Test
+    void should_throwInvalidPolicyException_when_useOptimumOrderReceivesAPolicy() {
+        var nested = Policy.compose(fakePattern(PatternKind.TIMEOUT));
+
+        var exception = assertThrows(InvalidPolicyException.class,
+                () -> Policy.useOptimumOrder(fakePattern(PatternKind.RETRY), nested));
+
+        assertThat(exception).hasMessageContaining("cannot sort a Policy");
+    }
+
+    @Test
+    void should_warnForTheRetryWithoutDeadline_when_anotherRetryHasOne() {
+        var nested = Policy.compose(retryWithDeadline()).and(fakePattern(PatternKind.RETRY));
+
+        var policy = Policy.compose(fakePattern(PatternKind.TIMEOUT)).and(nested);
+
+        assertThat(policy.warnings()).filteredOn(warning -> warning.outer() == PatternKind.TIMEOUT).hasSize(1);
+    }
+
+    @Test
+    void should_reportTheSameWarnings_when_chainIsNestedOrFlat() {
+        var flat = Policy.compose(fakePattern(PatternKind.TIMEOUT))
+                .and(fakePattern(PatternKind.RETRY))
+                .and(fakePattern(PatternKind.RETRY));
+        var nested = Policy.compose(fakePattern(PatternKind.TIMEOUT))
+                .and(Policy.compose(fakePattern(PatternKind.RETRY)).and(fakePattern(PatternKind.RETRY)));
+
+        assertThat(nested.warnings()).extracting(PolicyValidationWarning::toString)
+                .containsExactlyInAnyOrderElementsOf(
+                        flat.warnings().stream().map(PolicyValidationWarning::toString).toList());
+        assertThat(flat.warnings()).hasSize(3);
+    }
+
+    @Test
+    void should_describeTheProblemAndTheFix_when_warningIsRead() {
+        var policy = Policy.compose(fakePattern(PatternKind.TIMEOUT)).and(fakePattern(PatternKind.RETRY));
+
+        var warning = policy.warnings().getFirst();
+
+        assertThat(warning.outer()).isEqualTo(PatternKind.TIMEOUT);
+        assertThat(warning.inner()).isEqualTo(PatternKind.RETRY);
+        assertThat(warning.suggestedFix()).contains("overall deadline");
+        assertThat(warning).hasToString(warning.problem() + ". " + warning.suggestedFix() + ".");
+    }
+
+    @Test
+    void should_notChangeTheOriginal_when_patternIsAdded() {
+        var original = Policy.compose(fakePattern(PatternKind.TIMEOUT));
+
+        original.and(fakePattern(PatternKind.RETRY));
+
+        assertThat(original.warnings()).isEmpty();
+    }
+
+    @Test
+    void should_returnImmutableWarnings_when_read() {
+        var warnings = Policy.compose(fakePattern(PatternKind.TIMEOUT)).and(fakePattern(PatternKind.RETRY)).warnings();
+
+        assertThatExceptionOfType(UnsupportedOperationException.class).isThrownBy(warnings::clear);
+    }
+
+    private static Retry retryWithDeadline() {
+        return Retry.of("retry-under-test", RetryConfig.defaults().withOverallDeadline(Duration.ofSeconds(5)));
     }
 
     @Test

@@ -165,16 +165,16 @@ function Composition() {
               <span className={styles.dot} />
               <span className={styles.codeFilename}>Checkout.java</span>
             </div>
-            <pre className={styles.codeBlock}><code>{`var policy = Policy.compose(circuitBreaker)
-                    .and(retry)
+            <pre className={styles.codeBlock}><code>{`var policy = Policy.compose(retry)
+                    .and(circuitBreaker)
                     .and(timeout);
 
 policy.call(() -> api.fetchOrder(id));`}</code></pre>
             <div className={styles.annotation}>
               <span className={styles.annotationMark} aria-hidden="true" />
               <p>
-                Retry wrapping a CircuitBreaker throws <code>InvalidPolicyException</code> at construction —
-                there&apos;s no legitimate use case for retrying past an open circuit.
+                Bulkhead wrapping a Timeout throws <code>InvalidPolicyException</code> at construction —
+                it would release the permit while the operation may still be running.
               </p>
             </div>
           </div>

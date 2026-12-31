@@ -1,13 +1,10 @@
 package io.github.teceli.resiliencia.metrics;
 
-import io.github.teceli.resiliencia.compose.PolicyValidationWarning;
-import io.github.teceli.resiliencia.core.api.PatternKind;
 import io.github.teceli.resiliencia.core.spi.ResilienceEvent;
 import io.github.teceli.resiliencia.metrics.bulkhead.BulkheadCounters;
 import io.github.teceli.resiliencia.metrics.bulkhead.BulkheadSnapshot;
 import io.github.teceli.resiliencia.metrics.circuitbreaker.CircuitBreakerCounters;
 import io.github.teceli.resiliencia.metrics.circuitbreaker.CircuitBreakerSnapshot;
-import io.github.teceli.resiliencia.metrics.policy.PolicyCounters;
 import io.github.teceli.resiliencia.metrics.ratelimiter.RateLimiterCounters;
 import io.github.teceli.resiliencia.metrics.ratelimiter.RateLimiterSnapshot;
 import io.github.teceli.resiliencia.metrics.retry.RetryCounters;
@@ -276,19 +273,6 @@ class ResilienceMetricsListenerTest {
             listener.onEvent(event);
 
             verify(metrics, times(1)).observe(any(RateLimiterCounters.Call.class));
-        }
-    }
-
-    @Nested
-    class PolicyEventHandling {
-        @Test
-        void should_recordValidationWarning_when_policyValidationWarningEmitted() {
-            var event = new PolicyValidationWarning(Instant.now(), PatternKind.RETRY,
-                PatternKind.CIRCUIT_BREAKER, "problem", "fix");
-
-            listener.onEvent(event);
-
-            verify(metrics, times(1)).observe(any(PolicyCounters.ValidationWarning.class));
         }
     }
 

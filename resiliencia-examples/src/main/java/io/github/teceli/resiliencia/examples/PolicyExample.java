@@ -2,6 +2,8 @@ package io.github.teceli.resiliencia.examples;
 
 import io.github.teceli.resiliencia.compose.InvalidPolicyException;
 import io.github.teceli.resiliencia.compose.Policy;
+import io.github.teceli.resiliencia.patterns.bulkhead.Bulkhead;
+import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadConfig;
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreaker;
 import io.github.teceli.resiliencia.patterns.retry.Retry;
 import io.github.teceli.resiliencia.patterns.retry.RetryConfig;
@@ -19,7 +21,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <ol>
  *   <li>Retry around a per-attempt Timeout</li>
  *   <li>{@code useOptimumOrder} sorts patterns into the recommended order</li>
- *   <li>An invalid order (Retry wrapping CircuitBreaker) is rejected at construction</li>
+ *   <li>An invalid order (Bulkhead wrapping Timeout) is rejected at construction</li>
  * </ol>
  */
 public final class PolicyExample {
@@ -70,7 +72,7 @@ public final class PolicyExample {
         var timeout = Timeout.of("timeout", TimeoutConfig.of(Duration.ofSeconds(1)));
         var breaker = CircuitBreaker.of("breaker");
 
-        // Passed in arbitrary order; the policy runs them as CircuitBreaker -> Retry -> Timeout
+        // Passed in arbitrary order; the policy runs them as Retry -> CircuitBreaker -> Timeout
         var policy = Policy.useOptimumOrder(timeout, retry, breaker);
 
         log.info("Result: {}", policy.call(() -> "composed in optimum order"));
@@ -79,13 +81,14 @@ public final class PolicyExample {
     static void exampleInvalidOrder() {
         log.info("Example 3: Invalid order is rejected");
 
-        var retry = Retry.of("retry");
-        var breaker = CircuitBreaker.of("breaker");
+        var bulkhead = Bulkhead.of("bulkhead", BulkheadConfig.of(10));
+        var timeout = Timeout.of("timeout", TimeoutConfig.of(Duration.ofSeconds(1)));
 
         try {
-            Policy.compose(retry).and(breaker);
+            Policy.compose(bulkhead).and(timeout);
         } catch (InvalidPolicyException e) {
             log.warn("Rejected at construction: {}", e.getMessage());
+            log.warn("Suggested fix: {}", e.suggestedFix());
         }
     }
 

@@ -58,8 +58,8 @@ The default `shouldRetry` retries `IOException` and `UncheckedIOException`.
 ### Composed policy
 
 ```java
-var policy = Policy.compose(circuitBreaker)
-                   .and(retry)
+var policy = Policy.compose(retry)
+                   .and(circuitBreaker)
                    .and(timeout);
 
 // Blocking
@@ -122,7 +122,7 @@ explicitly — outermost to innermost, wrapping the call at the center. It isn't
 five combine.
 
 That order is meaningful, so `Policy` validates it as the chain is built. Some orderings have no legitimate use case
-— a `Retry` wrapping a `CircuitBreaker` would keep burning retry budget against a circuit that's already open — and
+— a `Bulkhead` wrapping a `Timeout` would release its permit while the operation may still be running — and
 are rejected at construction with `InvalidPolicyException`. Others are valid but non-default, and only logged as a
 `WARN`.
 

@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 - `RejectedException`, the base of `CircuitBreakerOpenException`, `BulkheadFullException` and
   `RateLimitExceededException`, so one `catch` covers every call that was rejected
+- `Policy.warnings()`, with the orders that are valid but often a mistake
 - `CancelledException`, thrown when the thread is interrupted during a call
 - `CircuitBreaker.failureRate()`, `Bulkhead.activeCalls()` and `RateLimiter.remainingPermits()`
 
@@ -27,6 +28,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `case Outcome.Failure<String>(ResilientTimeoutException e)`
 - **Breaking:** `Resilient` is now an abstract class. Your own pattern extends it and only implements `call`;
   `outcome` and `callAsync` are final and always report the same failure as `call`
+- **Breaking:** `Policy.useOptimumOrder` has a new order, for outgoing calls: `Retry`, `CircuitBreaker`,
+  `RateLimiter`, `Timeout`, `Bulkhead`. Each retry is now counted by the `CircuitBreaker` and uses up quota. It no
+  longer accepts a `Policy`, which already has an order
+- **Breaking:** `Policy` rejects `Bulkhead` around `Timeout`, because an expired timeout releases the permit while the
+  operation may still be running. `Retry` around `CircuitBreaker` is now valid, and `Bulkhead` around
+  `CircuitBreaker` or `RateLimiter` is only a warning
+- **Breaking:** `Policy.withListener` is gone: read `warnings()` instead. `PolicyValidationWarning` is a final class
+  and no longer an event
 - **Breaking:** the options of each pattern moved to an immutable `RetryConfig`, `TimeoutConfig`,
   `CircuitBreakerConfig`, `BulkheadConfig` or `RateLimiterConfig`, and you create the pattern with
   `of(name, config)`: `Bulkhead.of("db", BulkheadConfig.of(10).withMaxWait(maxWait))`. A pattern no longer has `withX`

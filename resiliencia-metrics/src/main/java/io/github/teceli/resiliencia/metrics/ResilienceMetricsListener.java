@@ -1,12 +1,10 @@
 package io.github.teceli.resiliencia.metrics;
 
-import io.github.teceli.resiliencia.compose.PolicyValidationWarning;
 import io.github.teceli.resiliencia.core.spi.ResilienceEvent;
 import io.github.teceli.resiliencia.metrics.bulkhead.BulkheadCounters;
 import io.github.teceli.resiliencia.metrics.bulkhead.BulkheadSnapshot;
 import io.github.teceli.resiliencia.metrics.circuitbreaker.CircuitBreakerCounters;
 import io.github.teceli.resiliencia.metrics.circuitbreaker.CircuitBreakerSnapshot;
-import io.github.teceli.resiliencia.metrics.policy.PolicyCounters;
 import io.github.teceli.resiliencia.metrics.ratelimiter.RateLimiterCounters;
 import io.github.teceli.resiliencia.metrics.ratelimiter.RateLimiterSnapshot;
 import io.github.teceli.resiliencia.metrics.retry.RetryCounters;
@@ -65,7 +63,6 @@ public final class ResilienceMetricsListener implements ResilienceEvent.Listener
             case CircuitBreakerEvent e -> handleCircuitBreaker(e);
             case BulkheadEvent e -> handleBulkhead(e);
             case RateLimiterEvent e -> handleRateLimiter(e);
-            case PolicyValidationWarning e -> handlePolicy(e);
             default -> { } // Custom patterns / unknown ResilienceEvent implementations — ignored
         }
     }
@@ -156,10 +153,6 @@ public final class ResilienceMetricsListener implements ResilienceEvent.Listener
                 safeObserve(new RateLimiterCounters.Call(e.name(),
                     RateLimiterCounters.Outcome.REJECTED));
         }
-    }
-
-    private void handlePolicy(PolicyValidationWarning event) {
-        safeObserve(new PolicyCounters.ValidationWarning(event.outer(), event.inner()));
     }
 
     /**

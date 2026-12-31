@@ -62,9 +62,8 @@ null-check or wire up a backend you don't want.
 ## Wire it up
 
 `MicrometerResilienceMetrics` adapts the contract onto a `MeterRegistry`.
-`ResilienceMetricsListener` translates pattern and `Policy` events into calls against it, and
-attaches like any other listener. Patterns take it through `events().subscribe(...)`, and `Policy` through
-`withListener(...)`:
+`ResilienceMetricsListener` translates pattern events into calls against it, and attaches like any other
+listener, through `events().subscribe(...)`:
 
 ```java
 import io.github.teceli.resiliencia.metrics.ResilienceMetricsListener;
@@ -75,12 +74,9 @@ var listener = new ResilienceMetricsListener(metrics);
 
 var circuitBreaker = CircuitBreaker.of("orders-api");
 circuitBreaker.events().subscribe(listener::onEvent);
-var policy = Policy.compose(circuitBreaker).and(retry).withListener(listener);
 ```
 
-Attach the same listener to every pattern and to the `Policy` wrapping them — `Policy` only
-emits its own validation-warning events, so the individual patterns still need the listener too
-in order to report their own metrics.
+Attach the same listener to every pattern, also when they are combined in a `Policy`.
 
 Every metric is tagged with the pattern's `name`, so name each instance something you'd
 recognize on a dashboard — and keep names static and reused across calls (patterns are
