@@ -5,6 +5,7 @@ import io.github.teceli.resiliencia.core.api.PatternKind;
 import io.github.teceli.resiliencia.core.api.Resilient;
 import io.github.teceli.resiliencia.core.api.ResilientException;
 import io.github.teceli.resiliencia.patterns.retry.Retry;
+import io.github.teceli.resiliencia.patterns.retry.RetryConfig;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
@@ -59,7 +60,9 @@ class PolicyOrderValidationTest {
 
     @Test
     void should_throwInvalidPolicyException_when_realRetryWrapsCircuitBreaker() {
-        var retry = Retry.create("retry-under-test").withMaxAttempts(2).withInitialDelay(Duration.ofMillis(10));
+        var retry = Retry.of("retry-under-test", RetryConfig.defaults()
+                .withMaxAttempts(2)
+                .withInitialDelay(Duration.ofMillis(10)));
         var circuitBreaker = fakePattern(PatternKind.CIRCUIT_BREAKER);
 
 
@@ -89,10 +92,10 @@ class PolicyOrderValidationTest {
     @Test
     void should_suppressTimeoutWrapsRetryWarn_when_retryHasOverallDeadline() {
         var timeout = fakePattern(PatternKind.TIMEOUT);
-        var retryWithDeadline = Retry.create("retry-under-test")
+        var retryWithDeadline = Retry.of("retry-under-test", RetryConfig.defaults()
                 .withMaxAttempts(2)
                 .withInitialDelay(Duration.ofMillis(10))
-                .withOverallDeadline(Duration.ofMillis(5_000));
+                .withOverallDeadline(Duration.ofMillis(5_000)));
 
         var stderr = captureStdErr(() ->
                 assertThatNoException().isThrownBy(() -> Policy.compose(timeout).and(retryWithDeadline)));
@@ -285,10 +288,10 @@ class PolicyOrderValidationTest {
         // The Retry with its own deadline sits inside a nested Policy rather than being added
         // directly — hasOwnDeadline() must flatten through the nesting for suppression to still work.
         var timeout = fakePattern(PatternKind.TIMEOUT);
-        var retryWithDeadline = Retry.create("retry-under-test")
+        var retryWithDeadline = Retry.of("retry-under-test", RetryConfig.defaults()
                 .withMaxAttempts(2)
                 .withInitialDelay(Duration.ofMillis(10))
-                .withOverallDeadline(Duration.ofMillis(5_000));
+                .withOverallDeadline(Duration.ofMillis(5_000)));
         var nestedRetryPolicy = Policy.compose(retryWithDeadline);
 
         var stderr = captureStdErr(() ->

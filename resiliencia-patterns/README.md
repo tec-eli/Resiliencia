@@ -14,9 +14,10 @@ composed via `resiliencia-compose`. This module depends on `resiliencia-core` an
   state machine (Closed/Open/Half-Open).
 - `Bulkhead` — concurrency limiting via permits.
 - `RateLimiter` — window-based request throttling.
-- Fluent builder per pattern producing immutable, reusable instances (`Retry.create(name)`; `Timeout`, `CircuitBreaker`, `Bulkhead` and `RateLimiter` use `of(...)`).
-- Typed events per pattern (e.g. `RetryEvent`) for observability, consumed by `resiliencia-metrics` and
-  user listeners.
+- One immutable configuration per pattern (e.g. `RetryConfig`), and one instance per name, created with
+  `of(name, config)`, that holds the state. `Retry` and `CircuitBreaker` also have `of(name)`, with the defaults.
+- Typed events per pattern (e.g. `RetryEvent`) for observability. `events().subscribe(...)` adds a listener, also while
+  the pattern is in use.
 - Unchecked exceptions per pattern, all extending `ResilientException`.
 
 ## Non-goals

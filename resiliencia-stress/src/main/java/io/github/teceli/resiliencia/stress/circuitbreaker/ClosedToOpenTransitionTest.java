@@ -1,6 +1,7 @@
 package io.github.teceli.resiliencia.stress.circuitbreaker;
 
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreaker;
+import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreakerConfig;
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreakerEvent;
 import org.openjdk.jcstress.annotations.Actor;
 import org.openjdk.jcstress.annotations.Arbiter;
@@ -32,20 +33,20 @@ public class ClosedToOpenTransitionTest {
 
     private final AtomicInteger openedCount = new AtomicInteger(0);
 
-    private final CircuitBreaker breaker = CircuitBreaker.of("stress-closed-to-open")
+    private final CircuitBreaker breaker = CircuitBreaker.of("stress-closed-to-open", CircuitBreakerConfig.defaults()
         .withSlidingWindowSize(SLIDING_WINDOW_SIZE)
-        .withFailureRateThreshold(FAILURE_RATE_THRESHOLD)
-        .withListener(event -> {
-            if (event instanceof CircuitBreakerEvent.Opened) {
-                openedCount.incrementAndGet();
-            }
-        });
+        .withFailureRateThreshold(FAILURE_RATE_THRESHOLD));
 
     /**
      * Seeds the window with one failure so either actor's own failing call is enough to make
      * the window full and past threshold, without the seed call itself racing the actors.
      */
     public ClosedToOpenTransitionTest() {
+        breaker.events().subscribe(event -> {
+            if (event instanceof CircuitBreakerEvent.Opened) {
+                openedCount.incrementAndGet();
+            }
+        });
         recordFailure();
     }
 

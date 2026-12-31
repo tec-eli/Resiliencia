@@ -70,20 +70,22 @@ wait didn't run to completion or exhaustion, it was cut short.
 
 ## Configuration
 
+The options live in an immutable `BulkheadConfig`. Each `withX` method returns a new configuration, and one
+configuration can be shared by several instances. Each instance keeps its own state.
+
 <div className="table-scroll">
 <table className="bom-table">
   <thead>
     <tr><th>property</th><th>required</th><th>description</th></tr>
   </thead>
   <tbody>
-    <tr><td>name</td><td>yes</td><td>Identifier used in events and exceptions (instance-specific). First positional argument of <code>of(name, maxConcurrentCalls)</code>, no wither</td></tr>
-    <tr><td>maxConcurrentCalls</td><td>yes</td><td>Maximum number of concurrent executions. Second positional argument of <code>of(name, maxConcurrentCalls)</code>; also settable via <code>withMaxConcurrentCalls()</code>. Must be &gt;= 1</td></tr>
+    <tr><td>name</td><td>yes</td><td>Identifier used in events and exceptions (instance-specific). First argument of <code>Bulkhead.of(name, config)</code></td></tr>
+    <tr><td>maxConcurrentCalls</td><td>yes</td><td>Maximum number of concurrent executions. Argument of <code>BulkheadConfig.of(maxConcurrentCalls)</code>; also settable via <code>withMaxConcurrentCalls()</code>. Must be &gt;= 1</td></tr>
     <tr><td>withMaxWait()</td><td>no</td><td>How long an excess call may wait for a permit before being rejected. Default: <code>Duration.ZERO</code> (fail fast)</td></tr>
-    <tr><td>withListener()</td><td>no</td><td>Subscribe to bulkhead events (Permitted, Rejected, Finished)</td></tr>
     <tr><td>withClock()</td><td>no</td><td>Use a custom Clock for event timestamps instead of the system clock (mainly for testing). The permit wait itself is still enforced against real elapsed time</td></tr>
-    <tr><td>name()</td><td>inspect</td><td>The configured name</td></tr>
-    <tr><td>maxConcurrentCalls()</td><td>inspect</td><td>The configured concurrency limit</td></tr>
-    <tr><td>maxWait()</td><td>inspect</td><td>The configured maximum wait for a permit</td></tr>
+    <tr><td>name() / config()</td><td>inspect</td><td>The name and the <code>BulkheadConfig</code> of the instance</td></tr>
+    <tr><td>activeCalls()</td><td>inspect</td><td>How many calls hold a permit right now</td></tr>
+    <tr><td>events()</td><td>inspect</td><td>Subscribe to bulkhead events (Permitted, Rejected, Finished). Closing the returned subscription stops the delivery</td></tr>
   </tbody>
 </table>
 </div>

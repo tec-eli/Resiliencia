@@ -1,6 +1,7 @@
 package io.github.teceli.resiliencia.examples;
 
 import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiter;
+import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiterConfig;
 import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiterEvent;
 import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiterException;
 import org.slf4j.Logger;
@@ -29,8 +30,8 @@ public final class RateLimiterExample {
     public static void main(String[] args) {
         log.info("=== RateLimiter ===");
 
-        var limiter = RateLimiter.of("public-api", LIMIT, PERIOD)
-                .withListener(event -> {
+        var limiter = RateLimiter.of("public-api", RateLimiterConfig.of(LIMIT, PERIOD));
+        limiter.events().subscribe(event -> {
                     if (event instanceof RateLimiterEvent.Permitted permitted) {
                         log.info("Permitted, {} permits remaining", permitted.remainingPermits());
                     } else if (event instanceof RateLimiterEvent.Rejected rejected) {

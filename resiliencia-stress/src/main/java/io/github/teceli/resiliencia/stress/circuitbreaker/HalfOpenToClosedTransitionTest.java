@@ -1,6 +1,7 @@
 package io.github.teceli.resiliencia.stress.circuitbreaker;
 
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreaker;
+import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreakerConfig;
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreakerEvent;
 import io.github.teceli.resiliencia.stress.support.ManualClock;
 import org.openjdk.jcstress.annotations.Actor;
@@ -35,17 +36,13 @@ public class HalfOpenToClosedTransitionTest {
     private final AtomicInteger closedCount = new AtomicInteger(0);
     private final ManualClock clock = ManualClock.create();
 
-    private final CircuitBreaker breaker = CircuitBreaker.of("stress-halfopen-to-closed")
+    private final CircuitBreaker breaker =
+            CircuitBreaker.of("stress-halfopen-to-closed", CircuitBreakerConfig.defaults()
         .withSlidingWindowSize(1)
         .withFailureRateThreshold(0.5)
         .withWaitDurationInOpenState(WAIT_DURATION)
         .withPermittedCallsInHalfOpenState(PERMITTED_CALLS_IN_HALF_OPEN_STATE)
-        .withClock(clock)
-        .withListener(event -> {
-            if (event instanceof CircuitBreakerEvent.Closed) {
-                closedCount.incrementAndGet();
-            }
-        });
+        .withClock(clock));
 
     /**
      * Opens the circuit (window size 1), fast-forwards past the wait duration, then makes
@@ -53,6 +50,11 @@ public class HalfOpenToClosedTransitionTest {
      * first of the three permitted test calls, leaving exactly two for the actors to race on.
      */
     public HalfOpenToClosedTransitionTest() {
+        breaker.events().subscribe(event -> {
+            if (event instanceof CircuitBreakerEvent.Closed) {
+                closedCount.incrementAndGet();
+            }
+        });
         breaker.outcome(() -> {
             throw new IllegalStateException("stress-induced failure");
         });

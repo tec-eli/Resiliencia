@@ -3,6 +3,7 @@ package io.github.teceli.resiliencia.examples;
 import io.github.teceli.resiliencia.core.api.Outcome;
 import io.github.teceli.resiliencia.core.api.ResilientTimeoutException;
 import io.github.teceli.resiliencia.patterns.timeout.Timeout;
+import io.github.teceli.resiliencia.patterns.timeout.TimeoutConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -35,7 +36,7 @@ public final class TimeoutExample {
     static void exampleWithinDeadline() {
         log.info("Example 1: Operation within the deadline");
 
-        var timeout = Timeout.of("fast-call", DEADLINE);
+        var timeout = Timeout.of("fast-call", TimeoutConfig.of(DEADLINE));
 
         var result = timeout.call(() -> slowOperation(Duration.ofMillis(20)));
 
@@ -45,7 +46,7 @@ public final class TimeoutExample {
     static void exampleTimesOut() {
         log.info("Example 2: Operation exceeds the deadline");
 
-        var timeout = Timeout.of("slow-call", DEADLINE);
+        var timeout = Timeout.of("slow-call", TimeoutConfig.of(DEADLINE));
 
         try {
             timeout.call(() -> slowOperation(Duration.ofSeconds(2)));
@@ -57,7 +58,7 @@ public final class TimeoutExample {
     static void exampleOutcome() {
         log.info("Example 3: Outcome instead of exceptions");
 
-        var timeout = Timeout.of("outcome-call", DEADLINE);
+        var timeout = Timeout.of("outcome-call", TimeoutConfig.of(DEADLINE));
 
         var outcome = timeout.outcome(() -> slowOperation(Duration.ofSeconds(2)));
 

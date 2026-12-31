@@ -1,6 +1,7 @@
 package io.github.teceli.resiliencia.stress.ratelimiter;
 
 import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiter;
+import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiterConfig;
 import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiterException;
 import io.github.teceli.resiliencia.stress.support.ManualClock;
 import org.openjdk.jcstress.annotations.Actor;
@@ -33,9 +34,9 @@ public class WindowBoundaryTest {
     private final AtomicInteger rejectedCount = new AtomicInteger(0);
     private final ManualClock clock = ManualClock.create();
 
-    private final RateLimiter limiter = RateLimiter.of("stress-window-boundary", LIMIT, PERIOD)
+    private final RateLimiter limiter = RateLimiter.of("stress-window-boundary", RateLimiterConfig.of(LIMIT, PERIOD)
             .withClock(clock)
-            .withMaxWait(Duration.ZERO); // No waiting, fail fast to simplify assertions
+            .withMaxWait(Duration.ZERO)); // No waiting, fail fast to simplify assertions
 
     private void attemptAcquire() {
         try {

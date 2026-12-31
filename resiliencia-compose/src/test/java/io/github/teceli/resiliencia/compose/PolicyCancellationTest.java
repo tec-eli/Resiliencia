@@ -2,10 +2,13 @@ package io.github.teceli.resiliencia.compose;
 
 import io.github.teceli.resiliencia.core.api.ResilientException;
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreaker;
+import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreakerConfig;
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreakerEvent;
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitState;
 import io.github.teceli.resiliencia.patterns.retry.Retry;
+import io.github.teceli.resiliencia.patterns.retry.RetryConfig;
 import io.github.teceli.resiliencia.patterns.timeout.Timeout;
+import io.github.teceli.resiliencia.patterns.timeout.TimeoutConfig;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -21,10 +24,10 @@ class PolicyCancellationTest {
 
     @Test
     void should_keepCircuitClosed_when_callersCancelThroughRetryAndTimeout() throws InterruptedException {
-        var circuitBreaker = CircuitBreaker.of("breaker").withSlidingWindowSize(5);
+        var circuitBreaker = CircuitBreaker.of("breaker", CircuitBreakerConfig.defaults().withSlidingWindowSize(5));
         var policy = Policy.compose(circuitBreaker)
-                .and(Retry.create("retry").withShouldRetry(e -> true))
-                .and(Timeout.of("timeout", LONG));
+                .and(Retry.of("retry", RetryConfig.defaults().withShouldRetry(e -> true)))
+                .and(Timeout.of("timeout", TimeoutConfig.of(LONG)));
 
         for (int i = 0; i < 5; i++) {
             cancelWhileRunning(policy);
@@ -36,7 +39,7 @@ class PolicyCancellationTest {
     @Test
     void should_openCircuit_when_outerTimeoutInterruptsAHungCall() throws InterruptedException {
         var opened = new CountDownLatch(1);
-        var policy = Policy.compose(Timeout.of("timeout", SHORT)).and(breakerSignalling(opened));
+        var policy = Policy.compose(Timeout.of("timeout", TimeoutConfig.of(SHORT))).and(breakerSignalling(opened));
 
         policy.outcome(() -> blockUntilInterrupted(new CountDownLatch(1)));
 
@@ -46,8 +49,8 @@ class PolicyCancellationTest {
     @Test
     void should_openCircuit_when_outerTimeoutExpiresThroughAnInnerTimeout() throws InterruptedException {
         var opened = new CountDownLatch(1);
-        var policy = Policy.compose(Timeout.of("outer", SHORT))
-                .and(Timeout.of("inner", LONG))
+        var policy = Policy.compose(Timeout.of("outer", TimeoutConfig.of(SHORT)))
+                .and(Timeout.of("inner", TimeoutConfig.of(LONG)))
                 .and(breakerSignalling(opened));
 
         policy.outcome(() -> blockUntilInterrupted(new CountDownLatch(1)));
@@ -56,11 +59,13 @@ class PolicyCancellationTest {
     }
 
     private static CircuitBreaker breakerSignalling(CountDownLatch opened) {
-        return CircuitBreaker.of("breaker").withSlidingWindowSize(1).withListener(event -> {
+        var breaker = CircuitBreaker.of("breaker", CircuitBreakerConfig.defaults().withSlidingWindowSize(1));
+        breaker.events().subscribe(event -> {
             if (event instanceof CircuitBreakerEvent.Opened) {
                 opened.countDown();
             }
         });
+        return breaker;
     }
 
     private static void cancelWhileRunning(Policy policy) throws InterruptedException {

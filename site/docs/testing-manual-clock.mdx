@@ -50,15 +50,15 @@ var clock = ManualClock.create();
 
 ## Plug it into a pattern
 
-Every pattern that accepts a `Clock` exposes it via `withClock(...)`:
+The configuration of every pattern accepts a `Clock` through `withClock(...)`:
 
 ```java
 var attempts = new AtomicInteger(0);
-var retry = Retry.create("retry-under-test")
+var retry = Retry.of("retry-under-test", RetryConfig.defaults()
         .withMaxAttempts(3)
-        .withInitialDelay(Duration.ofMillis(60_000))
+        .withInitialDelay(Duration.ofMinutes(1))
         .withShouldRetry(e -> true)
-        .withClock(clock);
+        .withClock(clock));
 
 var result = retry.call(() -> {
     if (attempts.incrementAndGet() < 3) {
@@ -85,7 +85,7 @@ Not every wait is triggered by the pattern itself — sometimes the test needs t
 between two calls, e.g. to cross a `RateLimiter`'s refresh period. Use `advance(Duration)`:
 
 ```java
-var limiter = RateLimiter.of("limiter", 1, Duration.ofSeconds(1)).withClock(clock);
+var limiter = RateLimiter.of("limiter", RateLimiterConfig.of(1, Duration.ofSeconds(1)).withClock(clock));
 
 limiter.call(() -> "first call");           // consumes the only permit in this period
 clock.advance(Duration.ofSeconds(1));       // move past the period boundary

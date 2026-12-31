@@ -6,21 +6,20 @@ import io.github.teceli.resiliencia.core.api.Resilient;
 import io.github.teceli.resiliencia.core.api.ResilientException;
 import io.github.teceli.resiliencia.core.api.ResilientTimeoutException;
 import io.github.teceli.resiliencia.core.spi.Clock;
-import io.github.teceli.resiliencia.core.spi.ResilienceEvent;
+import io.github.teceli.resiliencia.core.spi.EventStream;
 import io.github.teceli.resiliencia.patterns.internal.DeadlineScope;
+import io.github.teceli.resiliencia.patterns.internal.EventEmitter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Timeout pattern: execute an operation on a virtual thread and bound how long the caller
- * waits for it. When the deadline passes and {@link #withCancelOnTimeout} is true (the default), the
+ * waits for it. When the deadline passes, unless the configuration disables it, the
  * worker thread is interrupted — a real cancellation signal, not polling. Either way the caller
  * gets a {@link ResilientTimeoutException} (or {@link Outcome.TimedOut} via {@link #outcome})
  * immediately once the deadline passes. Whether the operation actually stops depends on it
@@ -29,101 +28,52 @@ import java.util.concurrent.atomic.AtomicReference;
  * The deadline is enforced against real elapsed time; the {@link Clock} is used only for
  * event timestamps, so a manual clock in tests affects observability data, not the deadline.
  *
- * Immutable and reusable: each {@code withX} method returns a new, independently usable
- * {@code Timeout} instance rather than mutating this one.
+ * Thread-safe: create it once and share it.
  */
 public final class Timeout implements Resilient {
 
     private static final Logger log = LoggerFactory.getLogger(Timeout.class);
-    private static final boolean DEFAULT_CANCEL_ON_TIMEOUT = true;
 
     private final String name;
-    private final Duration timeout;
-    private final boolean cancelOnTimeout;
-    private final List<ResilienceEvent.Listener> listeners;
+    private final TimeoutConfig config;
+    private final EventEmitter<TimeoutEvent> events = new EventEmitter<>(log);
     private final Clock clock;
 
-    private Timeout(String name, Duration timeout, boolean cancelOnTimeout,
-                    List<ResilienceEvent.Listener> listeners, Clock clock) {
-        Objects.requireNonNull(name, "name must not be null");
-        Objects.requireNonNull(timeout, "timeout must not be null");
-        if (timeout.isZero() || timeout.isNegative()) {
-            throw new IllegalArgumentException("timeout must be positive");
-        }
-        Objects.requireNonNull(clock, "clock must not be null");
-        this.name = name;
-        this.timeout = timeout;
-        this.cancelOnTimeout = cancelOnTimeout;
-        this.listeners = List.copyOf(listeners);
-        this.clock = clock;
+    private Timeout(String name, TimeoutConfig config) {
+        this.name = Objects.requireNonNull(name, "name must not be null");
+        this.config = Objects.requireNonNull(config, "config must not be null");
+        this.clock = config.clock();
     }
 
     /**
-     * A {@code Timeout} with the given deadline, ready to use as-is or refine further
-     * via {@code withX} methods. There is no default duration: a timeout is always an
-     * explicit business decision.
+     * A Timeout with the given configuration.
      *
-     * @param name identifier used in every {@link TimeoutEvent} emitted by this instance. Not
-     *             enforced unique across instances — there is no global registry to check against.
+     * @param name identifies this instance in events. Use a fixed name, never one
+     *             derived from a request or a tenant, because it is used as a metric tag.
      */
-    public static Timeout of(String name, Duration timeout) {
-        return new Timeout(name, timeout, DEFAULT_CANCEL_ON_TIMEOUT, List.of(), Clock.systemClock());
+    public static Timeout of(String name, TimeoutConfig config) {
+        return new Timeout(name, config);
     }
 
     /**
-     * How long the caller waits before the operation is considered timed out. Must be positive.
-     */
-    public Timeout withTimeout(Duration timeout) {
-        return new Timeout(name, timeout, cancelOnTimeout, listeners, clock);
-    }
-
-    /**
-     * Whether the operation's virtual thread is interrupted when the deadline passes. Default:
-     * true. Set to false to let the operation finish naturally in the background — the caller
-     * still receives the timeout exception immediately either way — useful when the operation
-     * holds resources that must be released cleanly rather than abandoned mid-interruption.
-     */
-    public Timeout withCancelOnTimeout(boolean cancelOnTimeout) {
-        return new Timeout(name, timeout, cancelOnTimeout, listeners, clock);
-    }
-
-    /**
-     * Add a listener notified of every {@link TimeoutEvent} emitted by this instance. Listener
-     * exceptions are logged and otherwise ignored — a broken listener never affects the outcome.
-     */
-    public Timeout withListener(ResilienceEvent.Listener listener) {
-        Objects.requireNonNull(listener, "listener must not be null");
-        var newListeners = new ArrayList<>(listeners);
-        newListeners.add(listener);
-        return new Timeout(name, timeout, cancelOnTimeout, newListeners, clock);
-    }
-
-    /**
-     * Use a custom {@link Clock} instead of the system clock for event timestamps.
-     */
-    public Timeout withClock(Clock clock) {
-        return new Timeout(name, timeout, cancelOnTimeout, listeners, clock);
-    }
-
-    /**
-     * The name identifying this timeout instance, used in events.
+     * The name identifying this instance, used in events.
      */
     public String name() {
         return name;
     }
 
     /**
-     * How long the caller waits before the operation is considered timed out.
+     * The options this instance was created with.
      */
-    public Duration timeout() {
-        return timeout;
+    public TimeoutConfig config() {
+        return config;
     }
 
     /**
-     * Whether the operation's thread is interrupted when the deadline passes.
+     * The events of this instance.
      */
-    public boolean cancelOnTimeout() {
-        return cancelOnTimeout;
+    public EventStream<TimeoutEvent> events() {
+        return events;
     }
 
     @Override
@@ -173,7 +123,7 @@ public final class Timeout implements Resilient {
 
         boolean finished;
         try {
-            finished = worker.join(timeout);
+            finished = worker.join(config.timeout());
         } catch (InterruptedException e) {
             worker.interrupt();
             Thread.currentThread().interrupt();
@@ -182,25 +132,26 @@ public final class Timeout implements Resilient {
         }
 
         if (!finished && settled.compareAndSet(false, true)) {
-            if (cancelOnTimeout) {
+            if (config.cancelOnTimeout()) {
                 deadline.expire();
                 worker.interrupt();
             }
-            emit(new TimeoutEvent.TimedOut(clock.instant(), name, timeout));
-            return new Outcome.TimedOut<>(timeout);
+            events.emit(new TimeoutEvent.TimedOut(clock.instant(), name, config.timeout()));
+            return new Outcome.TimedOut<>(config.timeout());
         }
 
         var caughtError = error.get();
         if (caughtError != null) {
-            emit(new TimeoutEvent.Failed(clock.instant(), name, caughtError));
+            events.emit(new TimeoutEvent.Failed(clock.instant(), name, caughtError));
             throw caughtError;
         }
 
         var outcome = result.get();
         switch (outcome) {
-            case Outcome.Success<T> success ->
-                    emit(new TimeoutEvent.Succeeded(clock.instant(), name, Duration.ofNanos(clock.nanoTime() - startNanos)));
-            case Outcome.Failure<T> failure -> emit(new TimeoutEvent.Failed(clock.instant(), name, failure.cause()));
+            case Outcome.Success<T> success -> events.emit(new TimeoutEvent.Succeeded(
+                    clock.instant(), name, Duration.ofNanos(clock.nanoTime() - startNanos)));
+            case Outcome.Failure<T> failure ->
+                    events.emit(new TimeoutEvent.Failed(clock.instant(), name, failure.cause()));
             case Outcome.TimedOut<T> ignored -> { /* never produced by the worker */ }
         }
         return outcome;
@@ -213,25 +164,14 @@ public final class Timeout implements Resilient {
      */
     private void emitAbandonedSuccess(boolean timedOut) {
         if (timedOut) {
-            emit(new TimeoutEvent.AbandonedWorkerSucceeded(clock.instant(), name));
+            events.emit(new TimeoutEvent.AbandonedWorkerSucceeded(clock.instant(), name));
         }
     }
 
     /** Same as {@link #emitAbandonedSuccess}, for a worker that threw instead. */
     private void emitAbandonedFailure(boolean timedOut, Throwable cause) {
         if (timedOut) {
-            emit(new TimeoutEvent.AbandonedWorkerFailed(clock.instant(), name, cause));
-        }
-    }
-
-    /** Listener exceptions are logged, not thrown: a bad listener must not affect the outcome. */
-    private void emit(TimeoutEvent event) {
-        for (var listener : listeners) {
-            try {
-                listener.onEvent(event);
-            } catch (Exception ex) {
-                log.warn("Listener threw while handling {}", event, ex);
-            }
+            events.emit(new TimeoutEvent.AbandonedWorkerFailed(clock.instant(), name, cause));
         }
     }
 }

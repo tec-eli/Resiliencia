@@ -4,12 +4,16 @@ import io.github.teceli.resiliencia.core.api.Outcome;
 import io.github.teceli.resiliencia.core.api.ResilientException;
 import io.github.teceli.resiliencia.core.api.ResilientTimeoutException;
 import io.github.teceli.resiliencia.patterns.bulkhead.Bulkhead;
+import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadConfig;
 import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadEvent;
 import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiter;
+import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiterConfig;
 import io.github.teceli.resiliencia.patterns.retry.Retry;
+import io.github.teceli.resiliencia.patterns.retry.RetryConfig;
 import io.github.teceli.resiliencia.patterns.retry.RetryEvent;
 import io.github.teceli.resiliencia.patterns.retry.RetryInterruptedException;
 import io.github.teceli.resiliencia.patterns.timeout.Timeout;
+import io.github.teceli.resiliencia.patterns.timeout.TimeoutConfig;
 import io.github.teceli.resiliencia.patterns.timeout.TimeoutEvent;
 import org.junit.jupiter.api.Test;
 
@@ -60,22 +64,22 @@ class PolicyInterruptPropagationTest {
         var abandonedWorkerFailed = new CountDownLatch(1);
         var abandonedCause = new AtomicReference<Throwable>();
 
-        var retry = Retry.create("retry-under-test")
+        var retry = Retry.of("retry-under-test", RetryConfig.defaults()
                 .withMaxAttempts(3)
                 .withInitialDelay(Duration.ofMillis(2_000))
-                .withShouldRetry(e -> true)
-                .withListener(event -> {
-                    if (event instanceof RetryEvent.Interrupted) {
-                        retryInterrupted.countDown();
-                    }
-                });
-        var timeout = Timeout.of("timeout-under-test", SHORT_TIMEOUT)
-                .withListener(event -> {
-                    if (event instanceof TimeoutEvent.AbandonedWorkerFailed abandoned) {
-                        abandonedCause.set(abandoned.cause());
-                        abandonedWorkerFailed.countDown();
-                    }
-                });
+                .withShouldRetry(e -> true));
+        retry.events().subscribe(event -> {
+            if (event instanceof RetryEvent.Interrupted) {
+                retryInterrupted.countDown();
+            }
+        });
+        var timeout = Timeout.of("timeout-under-test", TimeoutConfig.of(SHORT_TIMEOUT));
+        timeout.events().subscribe(event -> {
+            if (event instanceof TimeoutEvent.AbandonedWorkerFailed abandoned) {
+                abandonedCause.set(abandoned.cause());
+                abandonedWorkerFailed.countDown();
+            }
+        });
         var policy = Policy.compose(timeout).and(retry);
 
         // The operation always fails fast with a retryable failure (shouldRetry always true),
@@ -105,20 +109,21 @@ class PolicyInterruptPropagationTest {
     }
 
     @Test
-    void should_interruptBulkheadPermitWaitAndSurfaceTimeoutToCaller_when_timeoutWrapsBulkhead() throws InterruptedException {
+    void should_interruptBulkheadPermitWaitAndSurfaceTimeoutToCaller_when_timeoutWrapsBulkhead()
+            throws InterruptedException {
         var permitHeld = new CountDownLatch(1);
         var releaseHolder = new CountDownLatch(1);
         var abandonedWorkerFailed = new CountDownLatch(1);
         var abandonedCause = new AtomicReference<Throwable>();
         var innerOperationRan = new AtomicBoolean(false);
 
-        var bulkhead = Bulkhead.of("policy-interrupt-propagation-test", 1)
-                .withMaxWait(Duration.ofSeconds(5))
-                .withListener(event -> {
-                    if (event instanceof BulkheadEvent.Permitted) {
-                        permitHeld.countDown();
-                    }
-                });
+        var bulkhead = Bulkhead.of("policy-interrupt-propagation-test", BulkheadConfig.of(1)
+                .withMaxWait(Duration.ofSeconds(5)));
+        bulkhead.events().subscribe(event -> {
+            if (event instanceof BulkheadEvent.Permitted) {
+                permitHeld.countDown();
+            }
+        });
 
         // Hold the bulkhead's single permit on a separate thread for the whole test, so the
         // Policy-driven call below finds no permit available and must wait for one.
@@ -129,13 +134,13 @@ class PolicyInterruptPropagationTest {
         try {
             assertThat(awaitLatch(permitHeld)).as("holder must acquire the sole permit first").isTrue();
 
-            var timeout = Timeout.of("timeout-under-test", SHORT_TIMEOUT)
-                    .withListener(event -> {
-                        if (event instanceof TimeoutEvent.AbandonedWorkerFailed abandoned) {
-                            abandonedCause.set(abandoned.cause());
-                            abandonedWorkerFailed.countDown();
-                        }
-                    });
+            var timeout = Timeout.of("timeout-under-test", TimeoutConfig.of(SHORT_TIMEOUT));
+            timeout.events().subscribe(event -> {
+                if (event instanceof TimeoutEvent.AbandonedWorkerFailed abandoned) {
+                    abandonedCause.set(abandoned.cause());
+                    abandonedWorkerFailed.countDown();
+                }
+            });
             var policy = Policy.compose(timeout).and(bulkhead);
 
             var outcome = policy.outcome(() -> {
@@ -177,20 +182,20 @@ class PolicyInterruptPropagationTest {
         var abandonedCause = new AtomicReference<Throwable>();
         var innerOperationRan = new AtomicBoolean(false);
 
-        var rateLimiter = RateLimiter.of("policy-interrupt-propagation-test", 1, Duration.ofSeconds(2))
-                .withMaxWait(Duration.ofSeconds(5));
+        var rateLimiter = RateLimiter.of(
+                "policy-interrupt-propagation-test", RateLimiterConfig.of(1, Duration.ofSeconds(2)).withMaxWait(Duration.ofSeconds(5)));
 
         // Consume the single permit for the current window up front, so the Policy-driven calls
         // below find none left and must wait for the next window to open.
         rateLimiter.call(() -> "priming call");
 
-        var timeout = Timeout.of("timeout-under-test", SHORT_TIMEOUT)
-                .withListener(event -> {
-                    if (event instanceof TimeoutEvent.AbandonedWorkerFailed abandoned) {
-                        abandonedCause.set(abandoned.cause());
-                        abandonedWorkerFailed.countDown();
-                    }
-                });
+        var timeout = Timeout.of("timeout-under-test", TimeoutConfig.of(SHORT_TIMEOUT));
+        timeout.events().subscribe(event -> {
+            if (event instanceof TimeoutEvent.AbandonedWorkerFailed abandoned) {
+                abandonedCause.set(abandoned.cause());
+                abandonedWorkerFailed.countDown();
+            }
+        });
         var policy = Policy.compose(timeout).and(rateLimiter);
 
         var outcome = policy.outcome(() -> {

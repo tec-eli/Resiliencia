@@ -5,7 +5,9 @@ import io.github.teceli.resiliencia.compose.Policy;
 import io.github.teceli.resiliencia.core.api.ResilientException;
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreaker;
 import io.github.teceli.resiliencia.patterns.retry.Retry;
+import io.github.teceli.resiliencia.patterns.retry.RetryConfig;
 import io.github.teceli.resiliencia.patterns.timeout.Timeout;
+import io.github.teceli.resiliencia.patterns.timeout.TimeoutConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -25,7 +27,7 @@ public final class PolicyExample {
     private static final Logger log = LoggerFactory.getLogger(PolicyExample.class);
 
     private static final int MAX_ATTEMPTS = 3;
-    private static final long INITIAL_DELAY_MS = 20;
+    private static final Duration INITIAL_DELAY = Duration.ofMillis(20);
 
     private PolicyExample() {
     }
@@ -42,11 +44,11 @@ public final class PolicyExample {
 
         var attempts = new AtomicInteger();
 
-        var retry = Retry.create("outer-retry")
+        var retry = Retry.of("outer-retry", RetryConfig.defaults()
                 .withMaxAttempts(MAX_ATTEMPTS)
-                .withInitialDelay(Duration.ofMillis(INITIAL_DELAY_MS))
-                .withShouldRetry(error -> true);
-        var timeout = Timeout.of("per-attempt", Duration.ofMillis(100));
+                .withInitialDelay(INITIAL_DELAY)
+                .withShouldRetry(error -> true));
+        var timeout = Timeout.of("per-attempt", TimeoutConfig.of(Duration.ofMillis(100)));
 
         // First attempt is too slow and times out; the second one succeeds
         var policy = Policy.compose(retry).and(timeout);
@@ -63,10 +65,10 @@ public final class PolicyExample {
     static void exampleOptimumOrder() {
         log.info("Example 2: useOptimumOrder");
 
-        var retry = Retry.create("retry")
+        var retry = Retry.of("retry", RetryConfig.defaults()
                 .withMaxAttempts(MAX_ATTEMPTS)
-                .withInitialDelay(Duration.ofMillis(INITIAL_DELAY_MS));
-        var timeout = Timeout.of("timeout", Duration.ofSeconds(1));
+                .withInitialDelay(INITIAL_DELAY));
+        var timeout = Timeout.of("timeout", TimeoutConfig.of(Duration.ofSeconds(1)));
         var breaker = CircuitBreaker.of("breaker");
 
         // Passed in arbitrary order; the policy runs them as CircuitBreaker -> Retry -> Timeout
@@ -78,7 +80,7 @@ public final class PolicyExample {
     static void exampleInvalidOrder() {
         log.info("Example 3: Invalid order is rejected");
 
-        var retry = Retry.create("retry");
+        var retry = Retry.of("retry");
         var breaker = CircuitBreaker.of("breaker");
 
         try {

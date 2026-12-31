@@ -83,6 +83,9 @@ accumulated enough calls — before that, the circuit stays closed regardless of
 
 ## Configuration
 
+The options live in an immutable `CircuitBreakerConfig`. Each `withX` method returns a new configuration, and one
+configuration can be shared by several instances. Each instance keeps its own state.
+
 <div className="table-scroll">
 <table className="bom-table">
   <thead>
@@ -99,9 +102,11 @@ accumulated enough calls — before that, the circuit stays closed regardless of
     <tr><td>recordOn</td><td>no</td><td>Exception types that count as failures. Default: any Exception</td></tr>
     <tr><td>ignoreOn</td><td>no</td><td>Exception types that are not recorded</td></tr>
     <tr><td>recordOnResult</td><td>no</td><td>Result type and predicate — record a failure based on return value</td></tr>
-    <tr><td>withListener()</td><td>no</td><td>Subscribe to circuit events (e.g. Opened, Closed, CallRecorded)</td></tr>
     <tr><td>withClock()</td><td>no</td><td>Use a custom Clock instead of system (mainly for testing)</td></tr>
     <tr><td>state()</td><td>inspect</td><td>Get current state (Closed/Open/HalfOpen) with remaining wait</td></tr>
+    <tr><td>name() / config()</td><td>inspect</td><td>The name and the <code>CircuitBreakerConfig</code> of the instance</td></tr>
+    <tr><td>failureRate()</td><td>inspect</td><td>Fraction of failed calls in the current window</td></tr>
+    <tr><td>events()</td><td>inspect</td><td>Subscribe to circuit events (e.g. Opened, Closed, CallRecorded). Closing the returned subscription stops the delivery</td></tr>
   </tbody>
 </table>
 </div>

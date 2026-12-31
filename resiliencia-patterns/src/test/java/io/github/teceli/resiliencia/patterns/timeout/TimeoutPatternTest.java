@@ -29,7 +29,7 @@ class TimeoutPatternTest {
 
     @Test
     void should_returnValue_when_operationCompletesWithinTimeout() {
-        var timeout = Timeout.of("timeout-under-test", GENEROUS_TIMEOUT);
+        var timeout = Timeout.of("timeout-under-test", TimeoutConfig.of(GENEROUS_TIMEOUT));
 
         var result = timeout.call(() -> "done");
 
@@ -38,7 +38,7 @@ class TimeoutPatternTest {
 
     @Test
     void should_namePerCallWorkerThread_when_operationRunsOnDifferentInvocations() {
-        var timeout = Timeout.of("timeout-under-test", GENEROUS_TIMEOUT);
+        var timeout = Timeout.of("timeout-under-test", TimeoutConfig.of(GENEROUS_TIMEOUT));
 
         var firstName = timeout.call(() -> Thread.currentThread().getName());
         var secondName = timeout.call(() -> Thread.currentThread().getName());
@@ -52,7 +52,7 @@ class TimeoutPatternTest {
 
     @Test
     void should_throwResilienciaTimeoutException_when_operationExceedsTimeout() {
-        var timeout = Timeout.of("timeout-under-test", SHORT_TIMEOUT);
+        var timeout = Timeout.of("timeout-under-test", TimeoutConfig.of(SHORT_TIMEOUT));
 
         var exception = assertThrows(ResilientTimeoutException.class, () ->
             timeout.call(TimeoutPatternTest::blockUntilInterrupted));
@@ -62,7 +62,7 @@ class TimeoutPatternTest {
     @Test
     void should_interruptOperation_when_deadlinePasses() throws InterruptedException {
         var interrupted = new CountDownLatch(1);
-        var timeout = Timeout.of("timeout-under-test", SHORT_TIMEOUT);
+        var timeout = Timeout.of("timeout-under-test", TimeoutConfig.of(SHORT_TIMEOUT));
 
         assertThrows(ResilientTimeoutException.class, () -> timeout.call(() -> {
             try {
@@ -82,14 +82,14 @@ class TimeoutPatternTest {
 
     @Test
     void should_defaultCancelOnTimeoutToTrue_when_constructed() {
-        assertThat(Timeout.of("timeout-under-test", GENEROUS_TIMEOUT).cancelOnTimeout()).isTrue();
+        assertThat(TimeoutConfig.of(GENEROUS_TIMEOUT).cancelOnTimeout()).isTrue();
     }
 
     @Test
     void should_notInterruptOperation_when_cancelOnTimeoutIsFalse() throws Exception {
         var interrupted = new CountDownLatch(1);
         var completedNaturally = new CountDownLatch(1);
-        var timeout = Timeout.of("timeout-under-test", SHORT_TIMEOUT).withCancelOnTimeout(false);
+        var timeout = Timeout.of("timeout-under-test", TimeoutConfig.of(SHORT_TIMEOUT).withCancelOnTimeout(false));
 
         assertThrows(ResilientTimeoutException.class, () -> timeout.call(() -> {
             try {
@@ -113,7 +113,7 @@ class TimeoutPatternTest {
 
     @Test
     void should_returnTimedOutOutcome_when_usingOutcomeMethod() {
-        var timeout = Timeout.of("timeout-under-test", SHORT_TIMEOUT);
+        var timeout = Timeout.of("timeout-under-test", TimeoutConfig.of(SHORT_TIMEOUT));
 
         var outcome = timeout.outcome(TimeoutPatternTest::blockUntilInterrupted);
 
@@ -124,7 +124,7 @@ class TimeoutPatternTest {
 
     @Test
     void should_rethrowOriginalException_when_operationFailsBeforeDeadline() {
-        var timeout = Timeout.of("timeout-under-test", GENEROUS_TIMEOUT);
+        var timeout = Timeout.of("timeout-under-test", TimeoutConfig.of(GENEROUS_TIMEOUT));
         var boom = new IllegalStateException("boom");
 
         var exception = assertThrows(IllegalStateException.class, () ->
@@ -136,7 +136,7 @@ class TimeoutPatternTest {
 
     @Test
     void should_returnFailureOutcome_when_operationFailsBeforeDeadline() {
-        var timeout = Timeout.of("timeout-under-test", GENEROUS_TIMEOUT);
+        var timeout = Timeout.of("timeout-under-test", TimeoutConfig.of(GENEROUS_TIMEOUT));
         var boom = new IllegalStateException("boom");
 
         var outcome = timeout.outcome(() -> {
@@ -151,8 +151,8 @@ class TimeoutPatternTest {
     @Test
     void should_emitSucceededEvent_when_operationCompletesWithinTimeout() {
         var events = new ArrayList<TimeoutEvent>();
-        var timeout = Timeout.of("timeout-under-test", GENEROUS_TIMEOUT)
-                .withListener(event -> events.add((TimeoutEvent) event));
+        var timeout = Timeout.of("timeout-under-test", TimeoutConfig.of(GENEROUS_TIMEOUT));
+        timeout.events().subscribe(events::add);
 
         timeout.call(() -> "done");
 
@@ -166,8 +166,8 @@ class TimeoutPatternTest {
         // Synchronized: the abandoned worker may append its own Abandoned* event concurrently,
         // asynchronously with respect to this thread, once it reacts to the interrupt.
         var events = Collections.synchronizedList(new ArrayList<TimeoutEvent>());
-        var timeout = Timeout.of("timeout-under-test", SHORT_TIMEOUT)
-                .withListener(event -> events.add((TimeoutEvent) event));
+        var timeout = Timeout.of("timeout-under-test", TimeoutConfig.of(SHORT_TIMEOUT));
+        timeout.events().subscribe(events::add);
 
         timeout.outcome(TimeoutPatternTest::blockUntilInterrupted);
 
@@ -182,13 +182,13 @@ class TimeoutPatternTest {
     void should_emitAbandonedWorkerFailedEvent_when_interruptedWorkerEventuallyThrows() throws InterruptedException {
         var events = Collections.synchronizedList(new ArrayList<TimeoutEvent>());
         var workerDone = new CountDownLatch(1);
-        var timeout = Timeout.of("timeout-under-test", SHORT_TIMEOUT)
-                .withListener(event -> {
-                    events.add((TimeoutEvent) event);
-                    if (event instanceof TimeoutEvent.AbandonedWorkerFailed) {
-                        workerDone.countDown();
-                    }
-                });
+        var timeout = Timeout.of("timeout-under-test", TimeoutConfig.of(SHORT_TIMEOUT));
+        timeout.events().subscribe(event -> {
+            events.add((TimeoutEvent) event);
+            if (event instanceof TimeoutEvent.AbandonedWorkerFailed) {
+                workerDone.countDown();
+            }
+        });
 
         timeout.outcome(TimeoutPatternTest::blockUntilInterrupted);
 
@@ -206,8 +206,8 @@ class TimeoutPatternTest {
     void should_emitFailedEvent_when_operationFailsBeforeDeadline() {
         var events = new ArrayList<TimeoutEvent>();
         var boom = new IllegalStateException("boom");
-        var timeout = Timeout.of("timeout-under-test", GENEROUS_TIMEOUT)
-                .withListener(event -> events.add((TimeoutEvent) event));
+        var timeout = Timeout.of("timeout-under-test", TimeoutConfig.of(GENEROUS_TIMEOUT));
+        timeout.events().subscribe(events::add);
 
         timeout.outcome(() -> {
             throw boom;
@@ -223,8 +223,8 @@ class TimeoutPatternTest {
     void should_emitFailedEvent_when_operationThrowsErrorBeforeDeadline() {
         var events = new ArrayList<TimeoutEvent>();
         var boom = new OutOfMemoryError("boom");
-        var timeout = Timeout.of("timeout-under-test", GENEROUS_TIMEOUT)
-                .withListener(event -> events.add((TimeoutEvent) event));
+        var timeout = Timeout.of("timeout-under-test", TimeoutConfig.of(GENEROUS_TIMEOUT));
+        timeout.events().subscribe(events::add);
 
         assertThrows(OutOfMemoryError.class, () -> timeout.outcome(() -> {
             throw boom;
@@ -237,18 +237,19 @@ class TimeoutPatternTest {
     }
 
     @Test
-    void should_emitAbandonedWorkerSucceededEvent_when_interruptedWorkerEventuallyReturns() throws InterruptedException {
+    void should_emitAbandonedWorkerSucceededEvent_when_interruptedWorkerEventuallyReturns()
+            throws InterruptedException {
         var events = Collections.synchronizedList(new ArrayList<TimeoutEvent>());
         var releaseWorker = new CountDownLatch(1);
         var workerDone = new CountDownLatch(1);
-        var timeout = Timeout.of("timeout-under-test", SHORT_TIMEOUT)
-                .withCancelOnTimeout(false)
-                .withListener(event -> {
-                    events.add((TimeoutEvent) event);
-                    if (event instanceof TimeoutEvent.AbandonedWorkerSucceeded) {
-                        workerDone.countDown();
-                    }
-                });
+        var timeout = Timeout.of("timeout-under-test", TimeoutConfig.of(SHORT_TIMEOUT)
+                .withCancelOnTimeout(false));
+        timeout.events().subscribe(event -> {
+            events.add((TimeoutEvent) event);
+            if (event instanceof TimeoutEvent.AbandonedWorkerSucceeded) {
+                workerDone.countDown();
+            }
+        });
 
         var outcome = timeout.outcome(() -> {
             awaitQuietly(releaseWorker);
@@ -273,7 +274,7 @@ class TimeoutPatternTest {
     void should_returnFailureOutcome_when_callerThreadInterruptedWhileWaiting() throws InterruptedException {
         var operationStarted = new CountDownLatch(1);
         var releaseOperation = new CountDownLatch(1);
-        var timeout = Timeout.of("timeout-under-test", GENEROUS_TIMEOUT);
+        var timeout = Timeout.of("timeout-under-test", TimeoutConfig.of(GENEROUS_TIMEOUT));
         var outcomeRef = new AtomicReference<Outcome<String>>();
         var callerStarted = new CountDownLatch(1);
 
@@ -303,64 +304,65 @@ class TimeoutPatternTest {
 
     @Test
     void should_returnOperationResult_when_listenerThrowsException() {
-        var timeout = Timeout.of("timeout-under-test", GENEROUS_TIMEOUT)
-                .withListener(event -> {
-                    throw new IllegalStateException("listener boom");
-                });
+        var timeout = Timeout.of("timeout-under-test", TimeoutConfig.of(GENEROUS_TIMEOUT));
+        timeout.events().subscribe(event -> {
+            throw new IllegalStateException("listener boom");
+        });
 
         assertThat(timeout.call(() -> "done")).isEqualTo("done");
     }
 
     @Test
     void should_throwNullPointerException_when_listenerIsNull() {
-        assertThatNullPointerException()
-            .isThrownBy(() -> Timeout.of("timeout-under-test", GENEROUS_TIMEOUT).withListener(null));
+        var timeout = Timeout.of("timeout-under-test", TimeoutConfig.of(GENEROUS_TIMEOUT));
+
+        assertThatNullPointerException().isThrownBy(() -> timeout.events().subscribe(null));
     }
 
     @Test
     void should_reportTimeoutKind_when_patternKindQueried() {
-        assertThat(Timeout.of("timeout-under-test", GENEROUS_TIMEOUT).patternKind()).isEqualTo(PatternKind.TIMEOUT);
-        assertThat(Timeout.of("timeout-under-test", GENEROUS_TIMEOUT).patternName()).isEqualTo("timeout");
+        var timeout = Timeout.of("timeout-under-test", TimeoutConfig.of(GENEROUS_TIMEOUT));
+
+        assertThat(timeout.patternKind()).isEqualTo(PatternKind.TIMEOUT);
+        assertThat(timeout.patternName()).isEqualTo("timeout");
     }
 
     @Test
     void should_throwNullPointerException_when_timeoutIsNull() {
         assertThrows(NullPointerException.class, () ->
-            Timeout.of("timeout-under-test", null));
+            Timeout.of("timeout-under-test", TimeoutConfig.of(null)));
     }
 
     @Test
     void should_throwNullPointerException_when_nameIsNull() {
         assertThrows(NullPointerException.class, () ->
-            Timeout.of(null, GENEROUS_TIMEOUT));
+            Timeout.of(null, TimeoutConfig.of(GENEROUS_TIMEOUT)));
     }
 
     @Test
     void should_throwIllegalArgumentException_when_timeoutIsNotPositive() {
         assertThatIllegalArgumentException()
-            .isThrownBy(() -> Timeout.of("timeout-under-test", Duration.ZERO));
+            .isThrownBy(() -> Timeout.of("timeout-under-test", TimeoutConfig.of(Duration.ZERO)));
         assertThatIllegalArgumentException()
-            .isThrownBy(() -> Timeout.of("timeout-under-test", Duration.ofMillis(-1)));
+            .isThrownBy(() -> Timeout.of("timeout-under-test", TimeoutConfig.of(Duration.ofMillis(-1))));
     }
 
     @Test
-    void should_returnNewInstance_when_witherCalled() {
-        var original = Timeout.of("timeout-under-test", SHORT_TIMEOUT);
+    void should_leaveOriginalConfigurationUnchanged_when_timeoutIsReplaced() {
+        var original = TimeoutConfig.of(SHORT_TIMEOUT);
 
         var reconfigured = original.withTimeout(GENEROUS_TIMEOUT);
 
-        assertThat(reconfigured).isNotSameAs(original);
         assertThat(original.timeout()).isEqualTo(SHORT_TIMEOUT);
         assertThat(reconfigured.timeout()).isEqualTo(GENEROUS_TIMEOUT);
     }
 
     @Test
-    void should_returnNewInstanceWithCancelOnTimeoutFalse_when_witherCalled() {
-        var original = Timeout.of("timeout-under-test", SHORT_TIMEOUT);
+    void should_leaveOriginalConfigurationUnchanged_when_cancelOnTimeoutIsReplaced() {
+        var original = TimeoutConfig.of(SHORT_TIMEOUT);
 
         var reconfigured = original.withCancelOnTimeout(false);
 
-        assertThat(reconfigured).isNotSameAs(original);
         assertThat(original.cancelOnTimeout()).isTrue();
         assertThat(reconfigured.cancelOnTimeout()).isFalse();
     }

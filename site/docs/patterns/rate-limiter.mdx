@@ -85,19 +85,23 @@ Window and deadline arithmetic is done on `Instant`/`Duration`, which can overfl
 
 ## Configuration
 
+The options live in an immutable `RateLimiterConfig`. Each `withX` method returns a new configuration, and one
+configuration can be shared by several instances. Each instance keeps its own state.
+
 <div className="table-scroll">
 <table className="bom-table">
   <thead>
     <tr><th>property</th><th>required</th><th>description</th></tr>
   </thead>
   <tbody>
-    <tr><td>name</td><td>yes</td><td>Identifier used in events and exceptions. First positional argument of <code>of(name, limit, period)</code>, no wither</td></tr>
-    <tr><td>limit</td><td>yes</td><td>Maximum calls allowed per period. Positional argument of <code>of()</code>; also settable via <code>withLimit()</code>. Must be &gt;= 1</td></tr>
-    <tr><td>period</td><td>yes</td><td>Length of the fixed window. Positional argument of <code>of()</code>; also settable via <code>withPeriod()</code>. Must be positive</td></tr>
+    <tr><td>name</td><td>yes</td><td>Identifier used in events and exceptions. First argument of <code>RateLimiter.of(name, config)</code></td></tr>
+    <tr><td>limit</td><td>yes</td><td>Maximum calls allowed per period. Argument of <code>RateLimiterConfig.of(limit, period)</code>; also settable via <code>withLimit()</code>. Must be &gt;= 1</td></tr>
+    <tr><td>period</td><td>yes</td><td>Length of the fixed window. Argument of <code>RateLimiterConfig.of(limit, period)</code>; also settable via <code>withPeriod()</code>. Must be positive</td></tr>
     <tr><td>maxWait</td><td>no</td><td>How long an excess call may wait for the next window before being rejected. Default: <code>Duration.ZERO</code> (reject immediately)</td></tr>
-    <tr><td>withListener()</td><td>no</td><td>Subscribe to rate limiter events (Permitted, Rejected)</td></tr>
     <tr><td>withClock()</td><td>no</td><td>Use a custom Clock instead of system (mainly for testing)</td></tr>
-    <tr><td>name() / limit() / period() / maxWait()</td><td>inspect</td><td>Read back the configured values</td></tr>
+    <tr><td>name() / config()</td><td>inspect</td><td>The name and the <code>RateLimiterConfig</code> of the instance</td></tr>
+    <tr><td>remainingPermits()</td><td>inspect</td><td>Calls left in the current window</td></tr>
+    <tr><td>events()</td><td>inspect</td><td>Subscribe to rate limiter events (Permitted, Rejected). Closing the returned subscription stops the delivery</td></tr>
   </tbody>
 </table>
 </div>

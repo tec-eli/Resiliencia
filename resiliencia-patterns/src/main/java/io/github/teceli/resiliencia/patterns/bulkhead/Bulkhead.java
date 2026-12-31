@@ -6,13 +6,11 @@ import io.github.teceli.resiliencia.core.api.Resilient;
 import io.github.teceli.resiliencia.core.api.ResilientException;
 import io.github.teceli.resiliencia.core.api.ResilientTimeoutException;
 import io.github.teceli.resiliencia.core.spi.Clock;
-import io.github.teceli.resiliencia.core.spi.ResilienceEvent;
+import io.github.teceli.resiliencia.core.spi.EventStream;
+import io.github.teceli.resiliencia.patterns.internal.EventEmitter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.time.Duration;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -23,103 +21,63 @@ import java.util.concurrent.TimeUnit;
  * fast with {@link BulkheadFullException} (default, {@code maxWait} zero) or block for up to
  * {@code maxWait} until a permit frees up; blocking a virtual thread is cheap.
  *
- * Holds live state (the permits). Immutable in configuration and thread-safe by design — share
- * one instance across all callers that must compete for the same permits. Each {@code withX}
- * method returns a new, independent Bulkhead with a fresh, unused set of permits.
+ * Holds live state (the permits) and is thread-safe: create it once and share it across all
+ * callers that must compete for the same permits.
  */
 public final class Bulkhead implements Resilient {
 
     private static final Logger log = LoggerFactory.getLogger(Bulkhead.class);
 
     private final String name;
-    private final int maxConcurrentCalls;
-    private final Duration maxWait;
-    private final List<ResilienceEvent.Listener> listeners;
+    private final BulkheadConfig config;
+    private final EventEmitter<BulkheadEvent> events = new EventEmitter<>(log);
     private final Clock clock;
     private final Semaphore permits;
 
-    private Bulkhead(String name, int maxConcurrentCalls, Duration maxWait,
-                     List<ResilienceEvent.Listener> listeners, Clock clock) {
-        Objects.requireNonNull(name, "name must not be null");
-        if (maxConcurrentCalls < 1) {
-            throw new IllegalArgumentException("maxConcurrentCalls must be >= 1");
-        }
-        Objects.requireNonNull(maxWait, "maxWait must not be null");
-        if (maxWait.isNegative()) {
-            throw new IllegalArgumentException("maxWait must be >= 0");
-        }
-        Objects.requireNonNull(clock, "clock must not be null");
-        this.name = name;
-        this.maxConcurrentCalls = maxConcurrentCalls;
-        this.maxWait = maxWait;
-        this.listeners = List.copyOf(listeners);
-        this.clock = clock;
-        this.permits = new Semaphore(maxConcurrentCalls);
+    private Bulkhead(String name, BulkheadConfig config) {
+        this.name = Objects.requireNonNull(name, "name must not be null");
+        this.config = Objects.requireNonNull(config, "config must not be null");
+        this.clock = config.clock();
+        this.permits = new Semaphore(config.maxConcurrentCalls());
     }
 
     /**
-     * A {@code Bulkhead} allowing the given number of concurrent calls, rejecting excess
-     * calls immediately ({@code maxWait} zero). Refine via {@code withX} methods, e.g.
-     * {@link #withMaxWait} to let excess calls wait for a permit instead.
+     * A Bulkhead with the given configuration and all its permits free.
+     *
+     * @param name identifies this instance in events and rejections. Use a fixed name, never one
+     *             derived from a request or a tenant, because it is used as a metric tag.
      */
-    public static Bulkhead of(String name, int maxConcurrentCalls) {
-        return new Bulkhead(name, maxConcurrentCalls, Duration.ZERO, List.of(),
-                Clock.systemClock());
+    public static Bulkhead of(String name, BulkheadConfig config) {
+        return new Bulkhead(name, config);
     }
 
     /**
-     * Maximum number of calls allowed to execute concurrently. Must be at least 1.
-     */
-    public Bulkhead withMaxConcurrentCalls(int maxConcurrentCalls) {
-        return new Bulkhead(name, maxConcurrentCalls, maxWait, listeners, clock);
-    }
-
-    /**
-     * How long an excess call may wait for a permit before being rejected.
-     * Zero (the default) rejects immediately.
-     */
-    public Bulkhead withMaxWait(Duration maxWait) {
-        return new Bulkhead(name, maxConcurrentCalls, maxWait, listeners, clock);
-    }
-
-    /**
-     * Add a listener notified of every {@link BulkheadEvent} emitted by this instance. Listener
-     * exceptions are logged and otherwise ignored — a broken listener never affects the outcome.
-     */
-    public Bulkhead withListener(ResilienceEvent.Listener listener) {
-        Objects.requireNonNull(listener, "listener must not be null");
-        var newListeners = new ArrayList<>(listeners);
-        newListeners.add(listener);
-        return new Bulkhead(name, maxConcurrentCalls, maxWait, newListeners, clock);
-    }
-
-    /**
-     * Use a custom {@link Clock} instead of the system clock for event timestamps.
-     * The permit wait is enforced against real elapsed time.
-     */
-    public Bulkhead withClock(Clock clock) {
-        return new Bulkhead(name, maxConcurrentCalls, maxWait, listeners, clock);
-    }
-
-    /**
-     * The name identifying this bulkhead instance, used in events and rejection exceptions.
+     * The name identifying this instance, used in events and rejections.
      */
     public String name() {
         return name;
     }
 
     /**
-     * The configured maximum number of concurrent calls.
+     * The options this instance was created with.
      */
-    public int maxConcurrentCalls() {
-        return maxConcurrentCalls;
+    public BulkheadConfig config() {
+        return config;
     }
 
     /**
-     * How long an excess call may wait for a permit before being rejected.
+     * The events of this instance.
      */
-    public Duration maxWait() {
-        return maxWait;
+    public EventStream<BulkheadEvent> events() {
+        return events;
+    }
+
+    /**
+     * How many calls hold a permit right now. Other threads can take or release permits at any
+     * moment, so use it to observe the Bulkhead and not to decide whether a call will fit.
+     */
+    public int activeCalls() {
+        return config.maxConcurrentCalls() - permits.availablePermits();
     }
 
     @Override
@@ -157,46 +115,28 @@ public final class Bulkhead implements Resilient {
         }
 
         if (!acquired) {
-            emit(new BulkheadEvent.Rejected(clock.instant(), name, maxConcurrentCalls, maxWait));
-            return new Outcome.Failure<>(new BulkheadFullException(name, maxConcurrentCalls, maxWait));
+            events.emit(new BulkheadEvent.Rejected(
+                    clock.instant(), name, config.maxConcurrentCalls(), config.maxWait()));
+            return new Outcome.Failure<>(
+                    new BulkheadFullException(name, config.maxConcurrentCalls(), config.maxWait()));
         }
         try {
-            emit(new BulkheadEvent.Permitted(clock.instant(), name, activeCalls()));
+            events.emit(new BulkheadEvent.Permitted(clock.instant(), name, activeCalls()));
             return new Outcome.Success<>(operation.execute());
         } catch (Exception e) {
             return new Outcome.Failure<>(e);
         } finally {
             permits.release();
-            emit(new BulkheadEvent.Finished(clock.instant(), name, activeCalls()));
+            events.emit(new BulkheadEvent.Finished(clock.instant(), name, activeCalls()));
         }
     }
 
     /** {@code maxWait} in nanoseconds, clamped to {@link Long#MAX_VALUE} instead of throwing on overflow. */
     private long maxWaitNanos() {
         try {
-            return maxWait.toNanos();
+            return config.maxWait().toNanos();
         } catch (ArithmeticException e) {
             return Long.MAX_VALUE;
-        }
-    }
-
-    /**
-     * Approximate count of calls currently holding a permit, derived from the semaphore's
-     * available permits. Best-effort under concurrency: another thread may acquire or release
-     * between this read and the event being observed.
-     */
-    private int activeCalls() {
-        return maxConcurrentCalls - permits.availablePermits();
-    }
-
-    /** Listener exceptions are logged, not thrown: a bad listener must not affect the outcome. */
-    private void emit(BulkheadEvent event) {
-        for (var listener : listeners) {
-            try {
-                listener.onEvent(event);
-            } catch (Exception ex) {
-                log.warn("Listener threw while handling {}", event, ex);
-            }
         }
     }
 }

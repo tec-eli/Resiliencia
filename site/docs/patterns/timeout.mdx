@@ -78,18 +78,22 @@ since it never reached a normal completion or a deadline verdict.
 
 ## Configuration
 
+The options live in an immutable `TimeoutConfig`. Each `withX` method returns a new configuration, and one
+configuration can be shared by several instances. Each instance keeps its own state.
+
 <div className="table-scroll">
 <table className="bom-table">
   <thead>
     <tr><th>property</th><th>required</th><th>description</th></tr>
   </thead>
   <tbody>
-    <tr><td>name</td><td>yes</td><td>Identifier used in every event, set via <code>of(name, timeout)</code> — no wither, not runtime-changeable</td></tr>
-    <tr><td>timeout</td><td>yes</td><td>Maximum time the caller waits before the operation is considered timed out, set via <code>of(name, timeout)</code>. Must be positive; no default</td></tr>
-    <tr><td>withTimeout()</td><td>no</td><td>Change the timeout on an existing instance, producing a new one. Must be positive</td></tr>
+    <tr><td>name</td><td>yes</td><td>Identifier used in every event, first argument of <code>Timeout.of(name, config)</code></td></tr>
+    <tr><td>timeout</td><td>yes</td><td>Maximum time the caller waits before the operation is considered timed out, set via <code>TimeoutConfig.of(timeout)</code>. Must be positive; no default</td></tr>
+    <tr><td>withTimeout()</td><td>no</td><td>A copy of the configuration with another timeout. Must be positive</td></tr>
     <tr><td>cancelOnTimeout</td><td>no</td><td>Interrupt the worker thread when the deadline passes. Default: true</td></tr>
-    <tr><td>withListener()</td><td>no</td><td>Subscribe to timeout events (e.g. Succeeded, TimedOut, Failed)</td></tr>
     <tr><td>withClock()</td><td>no</td><td>Custom Clock for event timestamps only — does not affect the deadline, which is enforced against real elapsed time. Default: system clock</td></tr>
+    <tr><td>name() / config()</td><td>inspect</td><td>The name and the <code>TimeoutConfig</code> of the instance</td></tr>
+    <tr><td>events()</td><td>inspect</td><td>Subscribe to timeout events (e.g. Succeeded, TimedOut, Failed). Closing the returned subscription stops the delivery</td></tr>
   </tbody>
 </table>
 </div>

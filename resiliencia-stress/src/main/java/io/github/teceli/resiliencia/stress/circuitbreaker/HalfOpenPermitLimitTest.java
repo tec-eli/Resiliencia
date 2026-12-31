@@ -1,6 +1,7 @@
 package io.github.teceli.resiliencia.stress.circuitbreaker;
 
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreaker;
+import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreakerConfig;
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreakerOpenException;
 import io.github.teceli.resiliencia.stress.support.ManualClock;
 import org.openjdk.jcstress.annotations.Actor;
@@ -38,12 +39,13 @@ public class HalfOpenPermitLimitTest {
     private final AtomicInteger rejectedCount = new AtomicInteger(0);
     private final ManualClock clock = ManualClock.create();
 
-    private final CircuitBreaker breaker = CircuitBreaker.of("stress-halfopen-permit-limit")
+    private final CircuitBreaker breaker =
+            CircuitBreaker.of("stress-halfopen-permit-limit", CircuitBreakerConfig.defaults()
         .withSlidingWindowSize(1)
         .withFailureRateThreshold(0.5)
         .withWaitDurationInOpenState(WAIT_DURATION)
         .withPermittedCallsInHalfOpenState(1)
-        .withClock(clock);
+        .withClock(clock));
 
     /**
      * Opens the circuit (window size 1) and fast-forwards past the wait duration, so the

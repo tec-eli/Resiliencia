@@ -42,9 +42,9 @@ records, and pattern matching throughout.
 ### Single pattern
 
 ```java
-var retry = Retry.create("api-fetch-retry")
+var retry = Retry.of("api-fetch-retry", RetryConfig.defaults()
     .withMaxAttempts(3)
-    .withInitialDelay(Duration.ofMillis(500));
+    .withInitialDelay(Duration.ofMillis(500)));
 
 String result = retry.call(() -> {
     try {

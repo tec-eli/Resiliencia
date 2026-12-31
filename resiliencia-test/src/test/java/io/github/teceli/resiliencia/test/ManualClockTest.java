@@ -1,6 +1,7 @@
 package io.github.teceli.resiliencia.test;
 
 import io.github.teceli.resiliencia.patterns.retry.Retry;
+import io.github.teceli.resiliencia.patterns.retry.RetryConfig;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -87,11 +88,11 @@ class ManualClockTest {
     void should_makeRetryBackoffInstant_when_pluggedIntoRetry() {
         var clock = ManualClock.create();
         var attempts = new AtomicInteger(0);
-        var retry = Retry.create("retry-under-test")
+        var retry = Retry.of("retry-under-test", RetryConfig.defaults()
                 .withMaxAttempts(3)
                 .withInitialDelay(Duration.ofMillis(60_000))
                 .withShouldRetry(e -> true)
-                .withClock(clock);
+                .withClock(clock));
 
         var result = retry.call(() -> {
             if (attempts.incrementAndGet() < 3) {

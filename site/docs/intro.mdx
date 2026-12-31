@@ -41,19 +41,22 @@ logging. Nothing else gets pulled onto your classpath.
 
 ## Configure a Retry
 
-`Retry.create(name)` returns an instance configured with sensible defaults — up to 3 attempts, 100ms initial
-delay, doubling backoff. Refine it with `withX` methods; each one returns a new, independently usable
-`Retry`, so the original is never mutated:
+`Retry.of(name)` returns an instance configured with sensible defaults — up to 3 attempts, 100ms initial
+delay, doubling backoff. To change that, pass a `RetryConfig`. It is immutable: each `withX` method returns a
+new configuration and leaves the original unchanged:
 
 ```java
 import io.github.teceli.resiliencia.patterns.retry.Retry;
+import io.github.teceli.resiliencia.patterns.retry.RetryConfig;
 
-var retry = Retry.create("fetch-order")
+import java.time.Duration;
+
+var retry = Retry.of("fetch-order", RetryConfig.defaults()
         .withMaxAttempts(3)
         .withInitialDelay(Duration.ofMillis(100))
         .withBackoffMultiplier(2.0)
         .withShouldRetry(e -> e instanceof java.io.IOException
-                || e instanceof java.io.UncheckedIOException);
+                || e instanceof java.io.UncheckedIOException));
 ```
 
 By default, `Retry` only retries `IOException`, `UncheckedIOException` and their subclasses — the assumption

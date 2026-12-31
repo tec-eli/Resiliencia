@@ -1,6 +1,7 @@
 package io.github.teceli.resiliencia.examples;
 
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreaker;
+import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreakerConfig;
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreakerEvent;
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreakerOpenException;
 import org.slf4j.Logger;
@@ -31,13 +32,13 @@ public final class CircuitBreakerExample {
     public static void main(String[] args) {
         log.info("=== CircuitBreaker ===");
 
-        var breaker = CircuitBreaker.of("downstream")
+        var breaker = CircuitBreaker.of("downstream", CircuitBreakerConfig.defaults()
                 .withSlidingWindowSize(WINDOW_SIZE)
                 .withFailureRateThreshold(0.5)
                 .withWaitDurationInOpenState(OPEN_WAIT)
                 .withPermittedCallsInHalfOpenState(HALF_OPEN_CALLS)
-                .withRecordOn(List.of(IllegalStateException.class))
-                .withListener(event -> {
+                .withRecordOn(List.of(IllegalStateException.class)));
+        breaker.events().subscribe(event -> {
                     if (event instanceof CircuitBreakerEvent.Opened opened) {
                         log.info("Circuit opened: {}", opened.reason());
                     } else if (event instanceof CircuitBreakerEvent.HalfOpened) {

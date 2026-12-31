@@ -9,15 +9,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 - `RetryException`, the common base of `RetryExhaustedException`, `RetryRejectedException` and
   `RetryInterruptedException`, so one `catch` covers them all
+- `CircuitBreaker.failureRate()`, `Bulkhead.activeCalls()` and `RateLimiter.remainingPermits()`
 
 ### Changed
-- **Breaking:** `Retry.withInitialDelay`, `withMaxDelay`, `withOverallDeadline` and `Clock.sleep` take a `Duration`
-  instead of milliseconds
+- **Breaking:** the options of each pattern moved to an immutable `RetryConfig`, `TimeoutConfig`,
+  `CircuitBreakerConfig`, `BulkheadConfig` or `RateLimiterConfig`, and you create the pattern with
+  `of(name, config)`: `Bulkhead.of("db", BulkheadConfig.of(10).withMaxWait(maxWait))`. A pattern no longer has `withX`
+  methods, which silently returned a copy with its own state. The configured values are read from `config()`
+- **Breaking:** `Retry.create(name)` is now `Retry.of(name)`, like the other patterns
+- **Breaking:** `withListener` is replaced in the patterns by `events().subscribe(listener)`, which can be called while
+  the pattern is in use. Closing the returned `Subscription` stops the delivery
+- **Breaking:** `RetryConfig.withInitialDelay`, `withMaxDelay`, `withOverallDeadline` and `Clock.sleep` take a
+  `Duration` instead of milliseconds
 - **Breaking:** `Retry` and `Timeout` are now final classes instead of records, so options can be added without
   breaking your code
 - **Breaking:** the result type now belongs to each call instead of the pattern, so one `CircuitBreaker`, `Bulkhead` or
   `RateLimiter` can protect calls that return different types
-- **Breaking:** `CircuitBreaker.withRecordOnResult` also takes the result type:
+- **Breaking:** `CircuitBreakerConfig.withRecordOnResult` also takes the result type:
   `withRecordOnResult(Response.class, r -> r.status() >= 500)`. Results of other types and `null` are not tested, and
   count as successful
 - `resiliencia-test` no longer brings JUnit to your project. If you relied on that, declare your own JUnit dependency
@@ -28,7 +36,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `CircuitBreaker` no longer counts `BulkheadFullException` or `RateLimiterException` as failures, even when
   `withRecordOn` covers them, so a local traffic spike cannot open the circuit
 - `CircuitBreaker` no longer stays HalfOpen forever when a test call never returns. It now reopens 60 seconds after
-  the last permit was issued, configurable with `withMaxWaitDurationInHalfOpenState`
+  the last permit was issued, configurable with
+  `CircuitBreakerConfig.withMaxWaitDurationInHalfOpenState`
 - `Policy.outcome()` now returns `TimedOut` when the last attempt of a `Retry` times out, instead of `Failure`.
   `Policy.call()` still throws the `Retry` exception
 - `CircuitBreaker` no longer counts calls cancelled by the caller as failures. Calls interrupted by an outer `Timeout`

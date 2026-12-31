@@ -63,7 +63,8 @@ null-check or wire up a backend you don't want.
 
 `MicrometerResilienceMetrics` adapts the contract onto a `MeterRegistry`.
 `ResilienceMetricsListener` translates pattern and `Policy` events into calls against it, and
-attaches like any other listener via `withListener(...)`:
+attaches like any other listener. Patterns take it through `events().subscribe(...)`, and `Policy` through
+`withListener(...)`:
 
 ```java
 import io.github.teceli.resiliencia.metrics.ResilienceMetricsListener;
@@ -72,7 +73,8 @@ import io.github.teceli.resiliencia.micrometer.MicrometerResilienceMetrics;
 var metrics = new MicrometerResilienceMetrics(meterRegistry);
 var listener = new ResilienceMetricsListener(metrics);
 
-var circuitBreaker = CircuitBreaker.of("orders-api").withListener(listener);
+var circuitBreaker = CircuitBreaker.of("orders-api");
+circuitBreaker.events().subscribe(listener::onEvent);
 var policy = Policy.compose(circuitBreaker).and(retry).withListener(listener);
 ```
 

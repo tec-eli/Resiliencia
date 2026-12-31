@@ -1,6 +1,7 @@
 package io.github.teceli.resiliencia.stress.ratelimiter;
 
 import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiter;
+import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiterConfig;
 import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiterException;
 import io.github.teceli.resiliencia.stress.support.ManualClock;
 import org.openjdk.jcstress.annotations.Actor;
@@ -35,9 +36,9 @@ public class WindowAlignmentTest {
     private final AtomicInteger window2AdmittedCount = new AtomicInteger(0);
     private final ManualClock clock = ManualClock.create();
 
-    private final RateLimiter limiter = RateLimiter.of("stress-window-alignment", LIMIT, PERIOD)
+    private final RateLimiter limiter = RateLimiter.of("stress-window-alignment", RateLimiterConfig.of(LIMIT, PERIOD)
             .withClock(clock)
-            .withMaxWait(Duration.ZERO);
+            .withMaxWait(Duration.ZERO));
 
     /**
      * Fills the first window by making LIMIT calls sequentially.

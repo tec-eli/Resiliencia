@@ -29,7 +29,7 @@ import useBaseUrl from '@docusaurus/useBaseUrl';
 - **Retryable, but out of budget** — the attempt count has reached `maxAttempts`, or the overall deadline has
   already elapsed → an `Exhausted` event is emitted and `RetryExhaustedException` is thrown.
 - **Retryable, budget remains** — the loop sleeps for the current backoff delay (with jitter applied and
-  `maxDelayMs` clamping it), then grows the delay by `backoffMultiplier` and tries again.
+  `maxDelay` clamping it), then grows the delay by `backoffMultiplier` and tries again.
 - **Interrupted during the sleep** — the thread's interrupt status is restored, an `Interrupted` event is emitted,
   and `RetryInterruptedException` is thrown carrying the failure that was about to be retried.
 - **Deadline check after the sleep** — if the overall deadline passed while sleeping, the loop stops as Exhausted
@@ -44,8 +44,8 @@ import useBaseUrl from '@docusaurus/useBaseUrl';
 ## Behavior
 
 `maxAttempts` counts the first call as an attempt — `withMaxAttempts(1)` disables retrying entirely. Backoff grows
-exponentially: the first retry waits `initialDelayMs`, and every subsequent delay is the previous one multiplied by
-`backoffMultiplier`. `maxDelayMs` caps every delay, including the initial one and after jitter is applied — a delay
+exponentially: the first retry waits `initialDelay`, and every subsequent delay is the previous one multiplied by
+`backoffMultiplier`. `maxDelay` caps every delay, including the initial one and after jitter is applied — a delay
 above the cap is clamped, not rejected.
 
 Jitter shifts each delay by a uniformly random offset within `[delay * (1 - jitterFactor), delay * (1 + jitterFactor)]`,
@@ -70,6 +70,9 @@ subclasses — other exceptions are treated as permanent failures. The cause cha
 
 ## Configuration
 
+The options live in an immutable `RetryConfig`. Each `withX` method returns a new configuration, and one
+configuration can be shared by several instances. Each instance keeps its own state.
+
 <div className="table-scroll">
 <table className="bom-table">
   <thead>
@@ -84,8 +87,9 @@ subclasses — other exceptions are treated as permanent failures. The cause cha
     <tr><td>withJitter()</td><td>no</td><td>Uniform randomization factor for each delay, in [0.0, 1.0]. Default: 0.0 (off)</td></tr>
     <tr><td>withOverallDeadline()</td><td>no</td><td>Total wall-clock budget across all attempts and backoff waits, checked between attempts. Default: uncapped</td></tr>
     <tr><td>withShouldRetry()</td><td>no</td><td>Predicate deciding whether a thrown exception is retried. Default: retries only IOException, UncheckedIOException and subclasses</td></tr>
-    <tr><td>withListener()</td><td>no</td><td>Subscribe to retry events (e.g. Success, AttemptFailed, Exhausted)</td></tr>
     <tr><td>withClock()</td><td>no</td><td>Use a custom Clock instead of system (mainly for testing)</td></tr>
+    <tr><td>name() / config()</td><td>inspect</td><td>The name and the <code>RetryConfig</code> of the instance</td></tr>
+    <tr><td>events()</td><td>inspect</td><td>Subscribe to retry events (e.g. Success, AttemptFailed, Exhausted). Closing the returned subscription stops the delivery</td></tr>
   </tbody>
 </table>
 </div>
