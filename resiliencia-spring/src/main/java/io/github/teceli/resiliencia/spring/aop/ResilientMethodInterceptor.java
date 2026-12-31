@@ -5,6 +5,7 @@ import io.github.teceli.resiliencia.core.api.Resilient;
 import org.aopalliance.intercept.MethodInterceptor;
 import org.aopalliance.intercept.MethodInvocation;
 import org.jspecify.annotations.Nullable;
+import org.springframework.aop.ProxyMethodInvocation;
 import org.springframework.beans.factory.BeanFactory;
 
 import java.lang.reflect.UndeclaredThrowableException;
@@ -36,7 +37,15 @@ public final class ResilientMethodInterceptor implements MethodInterceptor {
     @Override
     public @Nullable Object invoke(MethodInvocation invocation) throws Throwable {
         Resilient resilient = beanFactory.getBean(resilientBeanName, Resilient.class);
-        return resilient.call(() -> proceed(invocation));
+        return resilient.call(() -> proceed(freshCopyOf(invocation)));
+    }
+
+    /**
+     * An invocation can only go once through the interceptors after this one, so each attempt of a retry
+     * needs its own copy. Otherwise the second attempt would skip them, for example a transaction.
+     */
+    private static MethodInvocation freshCopyOf(MethodInvocation invocation) {
+        return invocation instanceof ProxyMethodInvocation proxied ? proxied.invocableClone() : invocation;
     }
 
     /**
