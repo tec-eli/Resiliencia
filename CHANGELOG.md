@@ -100,6 +100,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `slowCallRateThreshold`. Before, a circuit opened by slow calls closed again while the downstream was still slow
 - `CircuitBreaker` no longer counts calls cancelled by the caller as failures. Calls interrupted by an outer `Timeout`
   still count, unless they were waiting for their first permit
+- `Timeout` logs an `Error`, such as `OutOfMemoryError`, that the operation throws after the limit has passed. Before, it
+  was lost unless you subscribed to the events
 - `RateLimiter` can now wait less than a millisecond
 - `Retry` keeps spreading out the waits with jitter once the delay reaches `maxDelay`. Before, half of them were exactly
   `maxDelay`, so clients that failed together retried together

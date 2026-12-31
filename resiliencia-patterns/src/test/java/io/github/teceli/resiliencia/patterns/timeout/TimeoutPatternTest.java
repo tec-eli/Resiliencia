@@ -6,6 +6,9 @@ import io.github.teceli.resiliencia.core.api.PatternKind;
 import io.github.teceli.resiliencia.core.api.ResilientTimeoutException;
 import org.junit.jupiter.api.Test;
 
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -235,6 +238,35 @@ class TimeoutPatternTest {
                 .singleElement()
                 .isInstanceOfSatisfying(TimeoutEvent.Failed.class, f ->
                         assertThat(f.failure()).isSameAs(boom));
+    }
+
+    @Test
+    void should_logError_when_abandonedWorkerThrowsOne() throws InterruptedException {
+        var timeout = Timeout.of("payments", TimeoutConfig.of(SHORT_TIMEOUT));
+        var reported = new CountDownLatch(1);
+        timeout.events().subscribe(event -> {
+            if (event instanceof TimeoutEvent.AbandonedWorkerFailed) {
+                reported.countDown();
+            }
+        });
+        var original = System.err;
+        var log = new ByteArrayOutputStream();
+        System.setErr(new PrintStream(log, true, StandardCharsets.UTF_8));
+
+        try {
+            timeout.outcome(() -> {
+                try {
+                    return blockUntilInterrupted();
+                } catch (Exception e) {
+                    throw new OutOfMemoryError("late error");
+                }
+            });
+            assertThat(reported.await(5, TimeUnit.SECONDS)).isTrue();
+        } finally {
+            System.setErr(original);
+        }
+
+        assertThat(log.toString(StandardCharsets.UTF_8)).contains("ERROR", "'payments'", "late error");
     }
 
     @Test

@@ -200,6 +200,10 @@ public final class Timeout extends Resilient {
         }
 
         private void reportAbandoned() {
+            if (error != null) {
+                // The caller already has its answer, so without this an OutOfMemoryError could go unnoticed.
+                log.error("The operation of timeout '{}' threw an Error after its limit had passed", name, error);
+            }
             var now = config.clock().instant();
             var thrown = error != null ? error : failure;
             events.emit(thrown == null
