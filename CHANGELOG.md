@@ -49,6 +49,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Breaking:** the methods of the events have the same names in every pattern: `failure()` for the exception,
   `attempt()` for the number of attempts and `elapsed()` for the duration. `RetryEvent.Success` is now `Succeeded`, and
   the `CircuitBreaker` events have `successful()`, `failureRate()` and `successfulTestCalls()`
+- **Breaking:** a circuit that reopens from HalfOpen reports the reason `TEST_CALL_FAILED` or `HALF_OPEN_TIMEOUT`,
+  instead of `FAILURE_RATE_EXCEEDED`. The `reason` tag of `resilience.circuitbreaker.transitions` changes too
 - **Breaking:** `ResilienceEvent` has a `name()` method, which your own events need to implement
 - **Breaking:** the options of each pattern moved to an immutable `RetryConfig`, `TimeoutConfig`,
   `CircuitBreakerConfig`, `BulkheadConfig` or `RateLimiterConfig`, and you create the pattern with

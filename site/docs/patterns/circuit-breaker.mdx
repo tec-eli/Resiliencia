@@ -119,7 +119,9 @@ configuration can be shared by several instances. Each instance keeps its own st
 
 ## Events & failure
 
-- **Opened** — circuit transitioned to Open. Carries: timestamp, name, `reason`.
+- **Opened** — circuit transitioned to Open. Carries: timestamp, name, `reason`:
+  `FAILURE_RATE_EXCEEDED` or `SLOW_CALL_RATE_EXCEEDED` from Closed, `TEST_CALL_FAILED` or `HALF_OPEN_TIMEOUT` from
+  HalfOpen.
 - **Closed** — circuit transitioned to Closed. Carries: timestamp, name, `successfulTestCalls`.
 - **HalfOpened** — circuit transitioned to HalfOpen. Carries: timestamp, name.
 - **CallRecorded** — a call outcome was recorded. Carries: timestamp, name, `successful`, `elapsed`, `failureRate`.

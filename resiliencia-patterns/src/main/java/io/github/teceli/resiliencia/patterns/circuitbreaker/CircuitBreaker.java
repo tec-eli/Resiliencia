@@ -289,7 +289,7 @@ public final class CircuitBreaker extends Resilient {
                     if (issued >= config.permittedCallsInHalfOpenState()) {
                         var waited = Duration.ofNanos(clock.nanoTime() - currentSlot.lastPermitAtNanos);
                         if (waited.compareTo(config.maxWaitDurationInHalfOpenState()) >= 0) {
-                            open(currentSlot, CircuitBreakerEvent.Reason.FAILURE_RATE_EXCEEDED);
+                            open(currentSlot, CircuitBreakerEvent.Reason.HALF_OPEN_TIMEOUT);
                             yield tryAcquirePermission();
                         }
                         events.emit(new CircuitBreakerEvent.Rejected(
@@ -369,7 +369,7 @@ public final class CircuitBreaker extends Resilient {
      */
     private void evaluateHalfOpenOutcome(StateSlot slot, boolean failed) {
         if (failed) {
-            open(slot, CircuitBreakerEvent.Reason.FAILURE_RATE_EXCEEDED);
+            open(slot, CircuitBreakerEvent.Reason.TEST_CALL_FAILED);
             return;
         }
         if (slot.successes.incrementAndGet() >= config.permittedCallsInHalfOpenState()) {

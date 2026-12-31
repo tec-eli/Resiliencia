@@ -37,6 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class CircuitBreakerPatternTest {
 
     private static final Duration WAIT_DURATION = Duration.ofSeconds(30);
+    private static final Duration MAX_WAIT_IN_HALF_OPEN = Duration.ofSeconds(60);
     private static final Duration SLOW_THRESHOLD = Duration.ofMillis(100);
 
     @Test
@@ -69,6 +70,54 @@ class CircuitBreakerPatternTest {
         }
 
         assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Open.class);
+    }
+
+    @Test
+    void should_reportTestCallFailed_when_halfOpenCircuitReopens() {
+        var clock = new ManualClock();
+        var reasons = new ArrayList<CircuitBreakerEvent.Reason>();
+        var circuitBreaker = halfOpenAfterWait(clock, reasons);
+
+        circuitBreaker.outcome(() -> {
+            throw new IllegalStateException("still down");
+        });
+
+        assertThat(reasons).containsExactly(
+                CircuitBreakerEvent.Reason.FAILURE_RATE_EXCEEDED, CircuitBreakerEvent.Reason.TEST_CALL_FAILED);
+    }
+
+    @Test
+    void should_reportHalfOpenTimeout_when_testCallNeverFinishes() {
+        var clock = new ManualClock();
+        var reasons = new ArrayList<CircuitBreakerEvent.Reason>();
+        var circuitBreaker = halfOpenAfterWait(clock, reasons);
+
+        circuitBreaker.outcome(() -> {
+            clock.advance(MAX_WAIT_IN_HALF_OPEN);
+            return circuitBreaker.outcome(() -> "rejected");
+        });
+
+        assertThat(reasons).containsExactly(
+                CircuitBreakerEvent.Reason.FAILURE_RATE_EXCEEDED, CircuitBreakerEvent.Reason.HALF_OPEN_TIMEOUT);
+    }
+
+    private static CircuitBreaker halfOpenAfterWait(ManualClock clock, List<CircuitBreakerEvent.Reason> reasons) {
+        var circuitBreaker = CircuitBreaker.of("test", CircuitBreakerConfig.defaults()
+                .withSlidingWindowSize(1)
+                .withPermittedCallsInHalfOpenState(1)
+                .withWaitDurationInOpenState(WAIT_DURATION)
+                .withMaxWaitDurationInHalfOpenState(MAX_WAIT_IN_HALF_OPEN)
+                .withClock(clock));
+        circuitBreaker.events().subscribe(event -> {
+            if (event instanceof CircuitBreakerEvent.Opened opened) {
+                reasons.add(opened.reason());
+            }
+        });
+        circuitBreaker.outcome(() -> {
+            throw new IllegalStateException("down");
+        });
+        clock.advance(WAIT_DURATION);
+        return circuitBreaker;
     }
 
     @Test

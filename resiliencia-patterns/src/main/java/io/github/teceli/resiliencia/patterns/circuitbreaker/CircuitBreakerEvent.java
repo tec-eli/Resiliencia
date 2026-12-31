@@ -23,7 +23,11 @@ public sealed interface CircuitBreakerEvent extends ResilienceEvent {
         /** The failure rate of the sliding window reached its threshold. */
         FAILURE_RATE_EXCEEDED,
         /** The rate of slow calls reached its threshold. */
-        SLOW_CALL_RATE_EXCEEDED
+        SLOW_CALL_RATE_EXCEEDED,
+        /** A test call failed while the circuit was HalfOpen. */
+        TEST_CALL_FAILED,
+        /** The test calls of a HalfOpen circuit did not finish in time. */
+        HALF_OPEN_TIMEOUT
     }
 
     /**
