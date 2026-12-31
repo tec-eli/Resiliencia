@@ -90,6 +90,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 - Gauges now exist as soon as a pattern is bound and always report its current value
+- Module path users of `resiliencia-micrometer`, `resiliencia-opentelemetry` or `resiliencia-test` no longer need to add
+  `requires` for the modules that appear in their public API
 - The limit of 10,000 combinations of metric and tags now covers counters and timers too, so pattern names that are not
   static cannot exhaust the memory of the metrics backend
 - `CircuitBreaker` no longer counts `BulkheadFullException`, `RateLimitExceededException` or the `RejectedException` of

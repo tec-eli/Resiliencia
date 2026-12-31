@@ -27,6 +27,8 @@
     <properties>
         <!-- Early preview (only the Retry annotation is supported); not ready to publish. -->
         <maven.deploy.skip>true</maven.deploy.skip>
+        <!-- Its auto-configuration names a package-private class, which javac reports as not exported. -->
+        <maven.compiler.failOnWarning>false</maven.compiler.failOnWarning>
         <maven.javadoc.skip>false</maven.javadoc.skip>
     </properties>
 
