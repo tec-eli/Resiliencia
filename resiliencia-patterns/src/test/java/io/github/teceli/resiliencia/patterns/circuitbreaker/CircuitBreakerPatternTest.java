@@ -13,6 +13,8 @@ import io.github.teceli.resiliencia.patterns.retry.Retry;
 import io.github.teceli.resiliencia.patterns.retry.RetryConfig;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -303,6 +305,71 @@ class CircuitBreakerPatternTest {
                 .singleElement()
                 .isInstanceOfSatisfying(CircuitBreakerEvent.Closed.class, closed ->
                         assertThat(closed.successfulTestCalls()).isEqualTo(3));
+    }
+
+    @Test
+    void should_reopenCircuit_when_everyHalfOpenTestCallIsSlow() {
+        var clock = new ManualClock();
+        var events = new ArrayList<CircuitBreakerEvent>();
+        var circuitBreaker = CircuitBreaker.of("test", baseConfig(clock)
+                .withPermittedCallsInHalfOpenState(2)
+                .withSlowCallDurationThreshold(SLOW_THRESHOLD));
+        openCircuit(circuitBreaker);
+        circuitBreaker.events().subscribe(events::add);
+        clock.advance(WAIT_DURATION);
+
+        slowCall(circuitBreaker, clock);
+        assertHalfOpen(circuitBreaker, 1, 1);
+        slowCall(circuitBreaker, clock);
+
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Open.class);
+        assertThat(events)
+                .noneMatch(CircuitBreakerEvent.Closed.class::isInstance)
+                .filteredOn(CircuitBreakerEvent.Opened.class::isInstance)
+                .singleElement()
+                .isInstanceOfSatisfying(CircuitBreakerEvent.Opened.class, opened ->
+                        assertThat(opened.reason()).isEqualTo(CircuitBreakerEvent.Reason.SLOW_CALL_RATE_EXCEEDED));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0.5, true", "0.6, false"})
+    void should_compareSlowTestCallsWithTheThreshold_when_halfOfThemAreSlow(double threshold, boolean reopens) {
+        var clock = new ManualClock();
+        var circuitBreaker = CircuitBreaker.of("test", baseConfig(clock)
+                .withPermittedCallsInHalfOpenState(2)
+                .withSlowCallRateThreshold(threshold)
+                .withSlowCallDurationThreshold(SLOW_THRESHOLD));
+        openCircuit(circuitBreaker);
+        clock.advance(WAIT_DURATION);
+
+        slowCall(circuitBreaker, clock);
+        circuitBreaker.call(() -> "fast");
+
+        assertThat(circuitBreaker.state())
+                .isInstanceOf(reopens ? CircuitState.Open.class : CircuitState.Closed.class);
+    }
+
+    @Test
+    void should_forgetSlowTestCalls_when_circuitIsHalfOpenAgain() {
+        var clock = new ManualClock();
+        var circuitBreaker = CircuitBreaker.of("test", baseConfig(clock)
+                .withPermittedCallsInHalfOpenState(1)
+                .withSlowCallDurationThreshold(SLOW_THRESHOLD));
+        openCircuit(circuitBreaker);
+        clock.advance(WAIT_DURATION);
+        slowCall(circuitBreaker, clock);
+        clock.advance(WAIT_DURATION);
+
+        circuitBreaker.call(() -> "fast");
+
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Closed.class);
+    }
+
+    private static void slowCall(CircuitBreaker circuitBreaker, ManualClock clock) {
+        circuitBreaker.call(() -> {
+            clock.advance(SLOW_THRESHOLD.plusMillis(1));
+            return "slow";
+        });
     }
 
     @Test

@@ -96,6 +96,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `CircuitBreaker` no longer stays HalfOpen forever when a test call never returns. It now reopens 60 seconds after
   the last permit was issued, configurable with
   `CircuitBreakerConfig.withMaxWaitDurationInHalfOpenState`
+- `CircuitBreaker` now reopens from HalfOpen if the test calls succeed but their slow-call rate reaches
+  `slowCallRateThreshold`. Before, a circuit opened by slow calls closed again while the downstream was still slow
 - `CircuitBreaker` no longer counts calls cancelled by the caller as failures. Calls interrupted by an outer `Timeout`
   still count, unless they were waiting for their first permit
 - `RateLimiter` can now wait less than a millisecond

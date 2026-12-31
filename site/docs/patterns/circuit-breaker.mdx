@@ -27,7 +27,8 @@ import useBaseUrl from '@docusaurus/useBaseUrl';
     src={useBaseUrl('/img/circuit-breaker-diagram.svg')}
     alt="State diagram: Closed transitions to Open when the failure or slow-call rate exceeds its
       threshold. Open transitions to HalfOpen after waitDurationInOpenState elapses. HalfOpen transitions
-      to Closed when all permitted test calls succeed, or back to Open when any test call fails."
+      to Closed when all permitted test calls succeed, or back to Open when any test call fails, too many are
+      slow, or they do not finish in time."
   />
 </figure>
 <div className="diagram-legend">
@@ -37,8 +38,9 @@ import useBaseUrl from '@docusaurus/useBaseUrl';
 
 - **Closed → Open** — failure rate or slow-call rate exceeds its threshold, evaluated once the sliding window is full.
 - **Open → HalfOpen** — after `waitDurationInOpenState` elapses.
-- **HalfOpen → Closed** — all permitted test calls succeed.
-- **HalfOpen → Open** — any permitted test call fails.
+- **HalfOpen → Closed** — all permitted test calls succeed, and their slow-call rate is below its threshold.
+- **HalfOpen → Open** — any permitted test call fails, too many of them were slow, or they do not finish within
+  `maxWaitDurationInHalfOpenState`.
 
 </div>
 
@@ -53,8 +55,12 @@ recalculates the failure rate and the slow-call rate. If either rate exceeds its
 opens.
 
 When open, all calls are rejected immediately without executing the operation. After a configured wait,
-the circuit moves to half-open and allows a small number of test calls through. If those succeed, the
-circuit closes. If any fail, it opens again.
+the circuit moves to half-open and allows a small number of test calls through. If those succeed without being
+too slow, the circuit closes. Otherwise, it opens again.
+
+A test call that never returns cannot keep the circuit half-open forever. Once every test call has been let through,
+the circuit waits `maxWaitDurationInHalfOpenState` for them, counted from the last one, and then opens again. Set it
+above the time a healthy call normally takes.
 
 A name is required. It appears in events and exceptions to identify which breaker fired. The current
 state is inspectable at any time — the `Open` state carries the timestamp it was entered and
@@ -99,6 +105,7 @@ configuration can be shared by several instances. Each instance keeps its own st
     <tr><td>slidingWindowSize</td><td>no</td><td>Number of calls evaluated for rate calculation. Default: 10</td></tr>
     <tr><td>waitDurationInOpenState</td><td>no</td><td>Time in Open before transitioning to HalfOpen. Default: 60s</td></tr>
     <tr><td>permittedCallsInHalfOpenState</td><td>no</td><td>Test calls allowed in HalfOpen. Default: 3</td></tr>
+    <tr><td>maxWaitDurationInHalfOpenState</td><td>no</td><td>How long to wait for the test calls once all of them were let through, before opening again. Default: 60s</td></tr>
     <tr><td>recordOn</td><td>no</td><td>Exception types that count as failures. Default: any Exception</td></tr>
     <tr><td>ignoreOn</td><td>no</td><td>Exception types that are not recorded</td></tr>
     <tr><td>recordOnResult</td><td>no</td><td>Result type and predicate — record a failure based on return value</td></tr>
@@ -120,8 +127,8 @@ configuration can be shared by several instances. Each instance keeps its own st
 ## Events & failure
 
 - **Opened** — circuit transitioned to Open. Carries: timestamp, name, `reason`:
-  `FAILURE_RATE_EXCEEDED` or `SLOW_CALL_RATE_EXCEEDED` from Closed, `TEST_CALL_FAILED` or `HALF_OPEN_TIMEOUT` from
-  HalfOpen.
+  `FAILURE_RATE_EXCEEDED` or `SLOW_CALL_RATE_EXCEEDED` from Closed, `TEST_CALL_FAILED`,
+  `SLOW_CALL_RATE_EXCEEDED` or `HALF_OPEN_TIMEOUT` from HalfOpen.
 - **Closed** — circuit transitioned to Closed. Carries: timestamp, name, `successfulTestCalls`.
 - **HalfOpened** — circuit transitioned to HalfOpen. Carries: timestamp, name.
 - **CallRecorded** — a call outcome was recorded. Carries: timestamp, name, `successful`, `elapsed`, `failureRate`.

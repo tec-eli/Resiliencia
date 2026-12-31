@@ -50,7 +50,8 @@ public final class CircuitBreakerConfig {
     /**
      * Fraction of the calls in the sliding window that must be slow, as set with
      * {@link #withSlowCallDurationThreshold}, to open the circuit. Must be greater than 0.0 and at
-     * most 1.0. Default: 1.0, so slow calls only open the circuit when every call is slow.
+     * most 1.0. Default: 1.0, so slow calls only open the circuit when every call is slow. The test
+     * calls of a HalfOpen circuit are compared with it too, to decide whether the circuit can close.
      */
     public CircuitBreakerConfig withSlowCallRateThreshold(double slowCallRateThreshold) {
         requireRate(slowCallRateThreshold, "slowCallRateThreshold");

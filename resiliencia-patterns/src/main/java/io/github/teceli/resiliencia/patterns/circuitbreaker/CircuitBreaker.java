@@ -321,8 +321,8 @@ public final class CircuitBreaker extends Resilient {
      * {@code CallRecorded}, since the call really happened, but it never enters the sliding
      * window or evaluates a transition, so it can neither close nor reopen a newer generation
      * it never held a permit in. For a current call, the admitting state decides what changes:
-     * Closed checks the rate thresholds, HalfOpen checks this single test call, and Open (another
-     * thread just opened the circuit) has nothing left to evaluate.
+     * Closed checks the rate thresholds, HalfOpen checks the test calls, and Open (another thread just
+     * opened the circuit) has nothing left to evaluate.
      *
      * <p>The staleness check and the window write are not one atomic step, but the write goes to
      * the window of the admitting generation. A circuit that closes in between starts a new window,
@@ -342,15 +342,15 @@ public final class CircuitBreaker extends Resilient {
                 clock.instant(), name, !failed, elapsed, current.get().window.failureRate()));
         } finally {
             if (!stale) {
-                evaluateTransition(admittedBy, failed);
+                evaluateTransition(admittedBy, failed, slow);
             }
         }
     }
 
-    private void evaluateTransition(StateSlot admittedBy, boolean failed) {
+    private void evaluateTransition(StateSlot admittedBy, boolean failed, boolean slow) {
         switch (admittedBy.publicState) {
             case CircuitState.Closed closed -> evaluateFailureThresholds(admittedBy);
-            case CircuitState.HalfOpen halfOpen -> evaluateHalfOpenOutcome(admittedBy, failed);
+            case CircuitState.HalfOpen halfOpen -> evaluateHalfOpenOutcome(admittedBy, failed, slow);
             case CircuitState.Open open -> { /* another thread already opened it; nothing to do */ }
         }
     }
@@ -374,14 +374,25 @@ public final class CircuitBreaker extends Resilient {
 
     /**
      * HalfOpen ignores the sliding window entirely: any failed test call reopens the circuit
-     * immediately, and it closes only once every permitted test call has succeeded.
+     * immediately. Once every permitted test call has succeeded, it closes, unless too many of them were
+     * slow: then the downstream has not recovered and the circuit reopens.
      */
-    private void evaluateHalfOpenOutcome(StateSlot slot, boolean failed) {
+    private void evaluateHalfOpenOutcome(StateSlot slot, boolean failed, boolean slow) {
         if (failed) {
             open(slot, CircuitBreakerEvent.Reason.TEST_CALL_FAILED);
             return;
         }
-        if (slot.successes.incrementAndGet() >= config.permittedCallsInHalfOpenState()) {
+        // Counted before the success, so the call that completes the successes sees every slow one.
+        if (slow) {
+            slot.slowTestCalls.incrementAndGet();
+        }
+        var successes = slot.successes.incrementAndGet();
+        if (successes < config.permittedCallsInHalfOpenState()) {
+            return;
+        }
+        if ((double) slot.slowTestCalls.get() / successes >= config.slowCallRateThreshold()) {
+            open(slot, CircuitBreakerEvent.Reason.SLOW_CALL_RATE_EXCEEDED);
+        } else {
             close(slot);
         }
     }
@@ -533,6 +544,7 @@ public final class CircuitBreaker extends Resilient {
         private final CircuitState publicState;
         private final AtomicInteger permitsIssued = new AtomicInteger(0);
         private final AtomicInteger successes = new AtomicInteger(0);
+        private final AtomicInteger slowTestCalls = new AtomicInteger(0);
 
         private final SlidingWindow window;
         private final long openedAtNanos;
