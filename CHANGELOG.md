@@ -41,6 +41,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `MicrometerMetricSink` or an `OpenTelemetryMetricSink`. They replace `ResilienceMetricsListener`,
   `MicrometerResilienceMetrics`, `OpenTelemetryResilienceMetrics`, `NoOpMetrics`, `Snapshot` and `Counters`. The names
   and tags of the metrics are the same
+- **Breaking:** `OutcomeAssert.failureCause()` returns `AbstractThrowableAssert<?, ? extends Throwable>`, so you can
+  chain assertions without naming a type
 - **Breaking:** `FakeResilienceMetrics` is replaced by `FakeMetricSink`
 - **Breaking:** `ResilienceEvent.Listener` is gone: a listener is a `Consumer`. `CapturingListener` is one too, so you
   can pass it to `subscribe` directly

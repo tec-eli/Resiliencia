@@ -56,11 +56,9 @@ public final class OutcomeAssert<T> extends AbstractAssert<OutcomeAssert<T>, Out
     /**
      * Switch to standard AssertJ throwable assertions on the failure cause for further chaining.
      */
-    public <S extends AbstractThrowableAssert<S, Throwable>> S failureCause() {
+    public AbstractThrowableAssert<?, ? extends Throwable> failureCause() {
         isFailure();
-        @SuppressWarnings("unchecked")
-        var result = (S) Assertions.assertThat(((Outcome.Failure<T>) actual).cause());
-        return result;
+        return Assertions.assertThat(((Outcome.Failure<T>) actual).cause());
     }
 
     /**
