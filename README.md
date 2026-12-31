@@ -22,8 +22,8 @@
 
 **Resiliencia** brings Retry, Timeout, CircuitBreaker, Bulkhead, and RateLimiter to Java 21, built on virtual threads
 instead of thread pools and scheduler tricks — a timeout is a real interrupt, not a poll loop. Patterns compose into
-an explicit `Policy` chain, and that chain is checked when you build it: wire a `Retry` around an already-open
-`CircuitBreaker` and construction throws `InvalidPolicyException` instead of quietly burning your retry budget in
+an explicit `Policy` chain, and that chain is checked when you build it: put a `Bulkhead` around a `Timeout` and
+construction throws `InvalidPolicyException` instead of quietly letting more calls through than the limit in
 production. The Java Module System is enforced from the first commit, and the API leans on sealed interfaces,
 records, and pattern matching throughout.
 
@@ -34,10 +34,17 @@ records, and pattern matching throughout.
 ```xml
 <dependency>
     <groupId>io.github.tec-eli</groupId>
+    <artifactId>resiliencia-patterns</artifactId>
+    <version>1.0.0-beta.2</version>
+</dependency>
+<dependency>
+    <groupId>io.github.tec-eli</groupId>
     <artifactId>resiliencia-compose</artifactId>
     <version>1.0.0-beta.2</version>
 </dependency>
 ```
+
+`resiliencia-patterns` is enough to use a pattern on its own. `resiliencia-compose` adds `Policy`, to combine them.
 
 ### Single pattern
 
@@ -153,10 +160,12 @@ OpenTelemetry API.
 ## Design principles
 
 - **Java 21 is the baseline.** No compatibility shims, no legacy paths.
-- **Virtual threads are not optional.** All blocking operations run on virtual threads.
+- **Virtual threads are not optional.** `Timeout` and `callAsync` run the operation on a new virtual thread. The rest runs
+  on the thread that makes the call, and blocks it while waiting, which is cheap if it is a virtual one.
 - **Immutable configuration.** Pattern objects are created once and reused safely across threads.
 - **No global registry.** No hidden singletons. You own your instances.
-- **Unchecked exceptions only.** No checked exceptions in the public API.
+- **Your exceptions, unchanged.** A failure of the operation is never wrapped. The library's own exceptions are all
+  unchecked.
 - **Minimal dependencies.** None in `resiliencia-core`; only `slf4j-api`, for logging, in `resiliencia-patterns` and
   `resiliencia-compose`.
 

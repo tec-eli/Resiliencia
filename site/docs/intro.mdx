@@ -114,7 +114,7 @@ This is enough to retry a single call. From here:
 
 - **[Composing a Policy](./policy-composition)** — chain `Retry` with `CircuitBreaker` and `Timeout` in one
   explicit, validated order via `resiliencia-compose`.
-- **[Testing with ManualClock](./testing-manual-clock)** — drive retries and timeouts deterministically in
+- **[Testing with ManualClock](./testing-manual-clock)** — drive retries and rate limits deterministically in
   tests, with `resiliencia-test`'s `ManualClock`, instead of real `Thread.sleep` delays.
 - **[Metrics with Micrometer](./metrics-micrometer)** — wire pattern and Policy events into Micrometer
   counters, gauges and timers with `resiliencia-metrics` and `resiliencia-micrometer`.

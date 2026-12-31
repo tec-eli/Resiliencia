@@ -32,9 +32,8 @@ fast or wait, depending on configuration:
 - **`maxWait` greater than zero** — the call blocks for up to `maxWait` for a permit to become
   available before being rejected.
 
-Each `withX` method on `Bulkhead` returns a new, independent instance with its own fresh, unused
-set of permits — configuration is immutable, but the permits themselves are live state, so the same
-instance must be shared across every caller that should compete for the same permits.
+Each `Bulkhead` has its own set of permits, even if two of them were created with the same configuration. Share one
+instance across every caller that should compete for the same permits.
 
 </div>
 
@@ -58,8 +57,8 @@ If the waiting thread is interrupted while blocked on `tryAcquire`, the interrup
 on the current thread and the call fails with a `CancelledException` — it does not throw `BulkheadFullException` in that case, since the permit
 wait didn't run to completion or exhaustion, it was cut short.
 
-`Duration.toMillis()` overflows for extreme `maxWait` values; the Bulkhead clamps the wait to
-`Long.MAX_VALUE` milliseconds instead of letting that exception escape.
+The wait has nanosecond precision, so a `maxWait` below one millisecond is respected. One too long to be counted in
+nanoseconds, about 292 years, is treated as that maximum instead of failing.
 
 </div>
 

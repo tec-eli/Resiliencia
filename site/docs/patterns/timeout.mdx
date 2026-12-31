@@ -68,6 +68,9 @@ deadline passes is "abandoned": its eventual result can no longer reach the call
 received the timeout), so it is only reported best-effort via `AbandonedWorkerSucceeded` /
 `AbandonedWorkerFailed` events, never as a second `Outcome`.
 
+If an abandoned worker throws an `Error`, such as `OutOfMemoryError`, it is also logged, so it leaves a trace even
+without a listener.
+
 A separate edge case: if the *calling* thread itself is interrupted while blocked in `join()` — not
 the deadline elapsing — the worker is interrupted as a best-effort cleanup, the caller's interrupt
 status is restored, and `outcome()` returns `Outcome.Failure` with a `CancelledException`, which `call()` throws. No `TimeoutEvent` is emitted for this path,
@@ -78,6 +81,32 @@ since it never reached a normal completion or a deadline verdict.
 <div className="detail-block">
 
 <p className="eyebrow">03</p>
+
+## Thread context
+
+The operation runs on another thread, so it does not see the `ThreadLocal` values of the caller. This affects anything
+stored that way, such as the logging context (MDC), the current trace, a transaction or the security context. Read what
+you need before the call, and set it again inside the operation:
+
+```java
+var context = MDC.getCopyOfContextMap();
+
+var order = timeout.call(() -> {
+    if (context != null) {
+        MDC.setContextMap(context);
+    }
+    return api.fetchOrder(orderId);
+});
+```
+
+There is nothing to clean up afterwards, because each call uses a new thread. `callAsync` runs the operation on another
+thread too, in every pattern.
+
+</div>
+
+<div className="detail-block">
+
+<p className="eyebrow">04</p>
 
 ## Configuration
 
@@ -105,7 +134,7 @@ configuration can be shared by several instances. Each instance keeps its own st
 
 <div className="detail-block">
 
-<p className="eyebrow">04</p>
+<p className="eyebrow">05</p>
 
 ## Events & failure
 

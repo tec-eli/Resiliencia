@@ -272,7 +272,7 @@ function JavadocSection() {
               </tr>
               <tr>
                 <td>resiliencia-spring <span className="module-status">(coming soon)</span></td>
-                <td>Auto-config, @WithRetry, @WithCircuitBreaker</td>
+                <td>Auto-config, @Retry</td>
                 <td>Spring Boot</td>
               </tr>
             </tbody>
@@ -280,7 +280,7 @@ function JavadocSection() {
         </div>
         <p className="margin-note">
           ↳ published from each module&apos;s javadoc:jar to Maven Central. This site also hosts a combined,
-          aggregated copy, rebuilt by CI on every push to main.
+          aggregated copy, rebuilt each time the site is deployed.
         </p>
         <a className={`btn-outline ${styles.javadocCta}`} href={useApidocsUrl('index.html')}>open the aggregated javadoc →</a>
       </div>

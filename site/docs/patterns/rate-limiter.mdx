@@ -25,7 +25,7 @@ import useBaseUrl from '@docusaurus/useBaseUrl';
   for the same window.
 - The window is aligned to the instant the limiter was created (not to wall-clock boundaries like the
   top of the minute) and advances in whole periods, as measured by its `Clock`.
-- State is a single atomic pair — window start instant and permits used in that window — updated with
+- State is a single atomic pair — window start and permits used in that window — updated with
   compare-and-set. There is no lock; concurrent callers race for permits.
 - On every acquire attempt: if the current time has moved past the window's end, the window is
   advanced forward by however many whole periods have elapsed and the used count resets to zero. If
@@ -68,17 +68,11 @@ caller gets `RateLimitExceededException` instead of a timeout, unless an earlier
 
 ## Extreme values
 
-Window and deadline arithmetic is done on `Instant`/`Duration`, which can overflow with a large enough
-`maxWait`, a window left idle for a very long time, or a custom `Clock` returning a value near
-`Instant.MAX`. RateLimiter never lets that escape as an exception:
+Windows and waits are measured in nanoseconds with the monotonic time of the `Clock`, so changing the system time does
+not affect them, and a `maxWait` below one millisecond is respected.
 
-- Durations are clamped before conversion to milliseconds so `Duration.toMillis()` cannot overflow.
-- A deadline computation that would overflow is clamped to `Instant.MAX` instead — an unreachable
-  deadline simply means the wait is correctly never satisfied.
-- If the *next window's start* itself would overflow, the call is rejected immediately — no `maxWait`,
-  however generous, could wait that out.
-- If even the elapsed-time arithmetic used to advance the window overflows, the window resets straight
-  to the current instant instead of throwing.
+A `period` or `maxWait` too long to be counted in nanoseconds, about 292 years, is treated as that maximum instead of
+failing.
 
 </div>
 

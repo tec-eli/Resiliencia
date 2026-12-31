@@ -1,10 +1,10 @@
 ---
 sidebar_position: 3
 title: Testing with ManualClock
-description: Drive retries and timeouts deterministically with resiliencia-test's ManualClock — no Thread.sleep in your test suite.
+description: Drive retries, rate limits and circuits deterministically with resiliencia-test's ManualClock — no Thread.sleep in your test suite.
 ---
 
-Drive retries and timeouts deterministically in tests, with `resiliencia-test`'s `ManualClock`,
+Drive retries, rate limits and circuits deterministically in tests, with `resiliencia-test`'s `ManualClock`,
 instead of real `Thread.sleep` delays.
 
 <div className="section-lede">
@@ -14,6 +14,9 @@ instead of real `Thread.sleep` delays.
   <code>Thread.sleep</code> directly. Swap in <code>ManualClock</code> and a test that would
   otherwise take real minutes runs instantly, with time advanced under your control.
 </div>
+
+Two waits always use real time, whatever the clock: the limit of a `Timeout` and the `maxWait` of a `Bulkhead`. Their
+clock only sets the timestamps and elapsed times of the events. To test them, use a short real duration.
 
 <div className="detail-block">
 
