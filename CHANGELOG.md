@@ -48,6 +48,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   can pass it to `subscribe` directly
 - **Breaking:** events are now final classes that only the library creates, instead of records, so new fields and new
   events can be added without breaking your code. Add a `default` branch to a `switch` over them
+- **Breaking:** `CircuitState.Closed`, `Open` and `HalfOpen` are now final classes that only the library creates, instead
+  of records. Read their data with the same methods as before, and compare states by type
 - **Breaking:** the methods of the events have the same names in every pattern: `failure()` for the exception,
   `attempt()` for the number of attempts and `elapsed()` for the duration. `RetryEvent.Success` is now `Succeeded`, and
   the `CircuitBreaker` events have `successful()`, `failureRate()` and `successfulTestCalls()`

@@ -68,7 +68,7 @@ state. Adding a listener to a CircuitBreaker silently produced another circuit.
 
 ## Final classes, not records
 
-Patterns, configurations and events are final classes.
+Patterns, configurations, events and circuit states are final classes.
 
 - A record's canonical constructor, accessors and record pattern are all public API, so adding an option or a field
   would break existing code.

@@ -962,7 +962,7 @@ class CircuitBreakerPatternTest {
     void should_reportClosedState_when_noCallsHaveBeenRecorded() {
         var circuitBreaker = CircuitBreaker.of("test");
 
-        assertThat(circuitBreaker.state()).isEqualTo(new CircuitState.Closed());
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Closed.class);
     }
 
     @Test
@@ -1003,7 +1003,7 @@ class CircuitBreakerPatternTest {
 
         circuitBreaker.call(() -> "test call");
 
-        assertThat(circuitBreaker.state()).isEqualTo(new CircuitState.HalfOpen(1,1));
+        assertHalfOpen(circuitBreaker, 1, 1);
     }
 
     @Test
@@ -1199,7 +1199,7 @@ class CircuitBreakerPatternTest {
         straggler.release();
 
         // Assert
-        assertThat(circuitBreaker.state()).isEqualTo(new CircuitState.HalfOpen(1, 0));
+        assertHalfOpen(circuitBreaker, 1, 0);
         probe.release();
         assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Closed.class);
     }
@@ -1218,7 +1218,7 @@ class CircuitBreakerPatternTest {
         straggler.release();
 
         // Assert
-        assertThat(circuitBreaker.state()).isEqualTo(new CircuitState.HalfOpen(1, 0));
+        assertHalfOpen(circuitBreaker, 1, 0);
         probe.release();
         assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Closed.class);
     }
@@ -1322,7 +1322,7 @@ class CircuitBreakerPatternTest {
 
         // Assert
         assertThat(ignored).isInstanceOf(Outcome.Failure.class);
-        assertThat(circuitBreaker.state()).isEqualTo(new CircuitState.HalfOpen(0, 0));
+        assertHalfOpen(circuitBreaker, 0, 0);
         circuitBreaker.outcome(() -> "real test call");
         assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Closed.class);
     }
@@ -1352,7 +1352,7 @@ class CircuitBreakerPatternTest {
 
         cancelledCall(circuitBreaker);
 
-        assertThat(circuitBreaker.state()).isEqualTo(new CircuitState.HalfOpen(0, 0));
+        assertHalfOpen(circuitBreaker, 0, 0);
         circuitBreaker.outcome(() -> "real test call");
         assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Closed.class);
     }
@@ -1408,7 +1408,7 @@ class CircuitBreakerPatternTest {
 
         circuitBreaker.outcome(CircuitBreakerPatternTest::bulkheadFull);
 
-        assertThat(circuitBreaker.state()).isEqualTo(new CircuitState.HalfOpen(0, 0));
+        assertHalfOpen(circuitBreaker, 0, 0);
     }
 
     @Test
@@ -1438,7 +1438,7 @@ class CircuitBreakerPatternTest {
 
         circuitBreaker.outcome(() -> "rejected");
 
-        assertThat(circuitBreaker.state()).isEqualTo(new CircuitState.HalfOpen(1, 0));
+        assertHalfOpen(circuitBreaker, 1, 0);
         probe.release();
     }
 
@@ -1452,7 +1452,7 @@ class CircuitBreakerPatternTest {
 
         clock.advance(Duration.ofSeconds(30));
         circuitBreaker.outcome(() -> "rejected");
-        assertThat(circuitBreaker.state()).isEqualTo(new CircuitState.HalfOpen(1, 0));
+        assertHalfOpen(circuitBreaker, 1, 0);
         clock.advance(Duration.ofSeconds(30));
         circuitBreaker.outcome(() -> "rejected");
 
@@ -1472,7 +1472,7 @@ class CircuitBreakerPatternTest {
         var result = circuitBreaker.call(() -> "admitted");
 
         assertThat(result).isEqualTo("admitted");
-        assertThat(circuitBreaker.state()).isEqualTo(new CircuitState.HalfOpen(2, 1));
+        assertHalfOpen(circuitBreaker, 2, 1);
         hung.release();
     }
 
@@ -1525,7 +1525,7 @@ class CircuitBreakerPatternTest {
         straggler.release();
 
         // Assert
-        assertThat(circuitBreaker.state()).isEqualTo(new CircuitState.HalfOpen(1, 0));
+        assertHalfOpen(circuitBreaker, 1, 0);
         probe.release();
     }
 
@@ -1616,6 +1616,14 @@ class CircuitBreakerPatternTest {
 
     private static CircuitBreaker openedCircuitBreaker(ManualClock clock, String name) {
         return openCircuit(CircuitBreaker.of(name, baseConfig(clock)));
+    }
+
+    private static void assertHalfOpen(CircuitBreaker circuitBreaker, int permitsIssued, int successes) {
+        assertThat(circuitBreaker.state())
+                .isInstanceOfSatisfying(CircuitState.HalfOpen.class, halfOpen -> {
+                    assertThat(halfOpen.permitsIssued()).isEqualTo(permitsIssued);
+                    assertThat(halfOpen.successes()).isEqualTo(successes);
+                });
     }
 
     private static String boom() {

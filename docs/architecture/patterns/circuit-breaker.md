@@ -37,8 +37,12 @@ The sliding window is reset on `HalfOpen → Closed`, so a newly closed circuit 
 It is not reset when the circuit opens or moves to HalfOpen: HalfOpen never reads the window, it only counts its own
 test calls.
 
-The current state is inspectable at any time. The `Open` state carries the timestamp it was entered and the remaining
-wait duration.
+The current state is inspectable at any time with `state()`, which returns a sealed `CircuitState`. `Open` carries the
+timestamp it was entered and the remaining wait duration, and `HalfOpen` the test calls let through and how many
+succeeded.
+
+The three states are fixed, so a `switch` over them needs no `default` branch. Each one is a final class with read
+methods and a package-private constructor, so a minor version can add data to it.
 
 ### Slow test calls
 
