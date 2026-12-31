@@ -1,7 +1,7 @@
 package io.github.teceli.resiliencia.compose;
 
+import io.github.teceli.resiliencia.core.api.CancelledException;
 import io.github.teceli.resiliencia.core.api.Outcome;
-import io.github.teceli.resiliencia.core.api.ResilientException;
 import io.github.teceli.resiliencia.core.api.ResilientTimeoutException;
 import io.github.teceli.resiliencia.patterns.bulkhead.Bulkhead;
 import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadConfig;
@@ -11,7 +11,6 @@ import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiterConfig;
 import io.github.teceli.resiliencia.patterns.retry.Retry;
 import io.github.teceli.resiliencia.patterns.retry.RetryConfig;
 import io.github.teceli.resiliencia.patterns.retry.RetryEvent;
-import io.github.teceli.resiliencia.patterns.retry.RetryInterruptedException;
 import io.github.teceli.resiliencia.patterns.timeout.Timeout;
 import io.github.teceli.resiliencia.patterns.timeout.TimeoutConfig;
 import io.github.teceli.resiliencia.patterns.timeout.TimeoutEvent;
@@ -27,31 +26,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
- * Integration tests for interrupt propagation when {@code Timeout} is composed
- * outermost around Retry, Bulkhead, or RateLimiter — the "Timeout wraps X" ordering flagged as a
- * {@code WARN} (construction still proceeds) by {@code Policy}'s order validation.
- *
- * <p>In this ordering, {@code Policy.compose(timeout).and(inner)} builds
- * {@code timeout.call(() -> inner.call(operation))}: the entire inner pattern — including its own
- * blocking waits (Retry's backoff sleep, a Bulkhead permit wait, a RateLimiter window wait) — runs
- * on the single virtual thread {@link Timeout} spawns and monitors (see {@code Timeout#outcome}).
- * When the deadline passes before that thread finishes, {@code Timeout} interrupts it — a real
- * interrupt, not polling.
- *
- * <p>These tests confirm two things that hold regardless of which pattern is innermost:
- * <ol>
- *   <li>The interrupt is not swallowed: it genuinely reaches whatever the inner pattern is
- *       blocked on, and that inner pattern reports it through its own normal interrupted-path
- *       behavior (a distinct exception/event for Retry; a wrapped {@link InterruptedException}
- *       for Bulkhead/RateLimiter) — never silently, and never misreported as a different failure
- *       kind (e.g. a Retry exhaustion instead of an interruption).</li>
- *   <li>Regardless of what the abandoned inner pattern eventually does with that interrupt, the
- *       caller always gets exactly {@code Timeout}'s own contract: an immediate
- *       {@link ResilientTimeoutException} / {@link Outcome.TimedOut} once the deadline passes
- *       — not a Retry/Bulkhead/RateLimiter exception masking the timeout. The inner pattern's own
- *       resolution is only observable afterwards, best-effort, via {@link
- *       TimeoutEvent.AbandonedWorkerFailed}.</li>
- * </ol>
+ * An expired outer Timeout must interrupt whatever wait the inner pattern is blocked on, and the
+ * caller must always get the timeout and never the failure of the inner pattern.
  */
 class PolicyInterruptPropagationTest {
 
@@ -60,7 +36,7 @@ class PolicyInterruptPropagationTest {
 
     @Test
     void should_interruptRetryBackoffAndSurfaceTimeoutToCaller_when_timeoutWrapsRetry() {
-        var retryInterrupted = new CountDownLatch(1);
+        var retryStopped = new CountDownLatch(1);
         var abandonedWorkerFailed = new CountDownLatch(1);
         var abandonedCause = new AtomicReference<Throwable>();
 
@@ -69,8 +45,8 @@ class PolicyInterruptPropagationTest {
                 .withInitialDelay(Duration.ofMillis(2_000))
                 .withShouldRetry(e -> true));
         retry.events().subscribe(event -> {
-            if (event instanceof RetryEvent.Interrupted) {
-                retryInterrupted.countDown();
+            if (event instanceof RetryEvent.Exhausted) {
+                retryStopped.countDown();
             }
         });
         var timeout = Timeout.of("timeout-under-test", TimeoutConfig.of(SHORT_TIMEOUT));
@@ -97,15 +73,16 @@ class PolicyInterruptPropagationTest {
         }));
         assertThat(exception.timeout()).isEqualTo(SHORT_TIMEOUT);
 
-        assertThat(awaitLatch(retryInterrupted))
+        assertThat(awaitLatch(retryStopped))
                 .as("Retry must observe the interrupt during its backoff wait, not miss it")
                 .isTrue();
         assertThat(awaitLatch(abandonedWorkerFailed))
                 .as("the abandoned worker running Retry must report how the interrupt resolved")
                 .isTrue();
         assertThat(abandonedCause.get())
-                .as("the interrupt must resolve as an interruption, never as exhaustion or rejection")
-                .isInstanceOf(RetryInterruptedException.class);
+                .as("nobody cancelled the call, so the retry loop just runs out of time")
+                .isInstanceOf(RuntimeException.class)
+                .hasMessage("always fails");
     }
 
     @Test
@@ -165,10 +142,7 @@ class PolicyInterruptPropagationTest {
                     .as("the abandoned worker blocked on the bulkhead permit must report the interrupt")
                     .isTrue();
             assertThat(abandonedCause.get())
-                    .as("Bulkhead has no dedicated interrupted-exception type; interruption while " +
-                            "waiting for a permit is reported as a wrapped InterruptedException")
-                    .isInstanceOf(ResilientException.class)
-                    .hasCauseInstanceOf(InterruptedException.class)
+                    .isInstanceOf(CancelledException.class)
                     .hasMessageContaining("permit");
         } finally {
             releaseHolder.countDown();
@@ -183,7 +157,8 @@ class PolicyInterruptPropagationTest {
         var innerOperationRan = new AtomicBoolean(false);
 
         var rateLimiter = RateLimiter.of(
-                "policy-interrupt-propagation-test", RateLimiterConfig.of(1, Duration.ofSeconds(2)).withMaxWait(Duration.ofSeconds(5)));
+                "policy-interrupt-propagation-test",
+                RateLimiterConfig.of(1, Duration.ofSeconds(2)).withMaxWait(Duration.ofSeconds(5)));
 
         // Consume the single permit for the current window up front, so the Policy-driven calls
         // below find none left and must wait for the next window to open.
@@ -220,10 +195,7 @@ class PolicyInterruptPropagationTest {
                 .as("the abandoned worker blocked on the rate limiter window must report the interrupt")
                 .isTrue();
         assertThat(abandonedCause.get())
-                .as("RateLimiter has no dedicated interrupted-exception type; interruption while " +
-                        "waiting for the next window is reported as a wrapped InterruptedException")
-                .isInstanceOf(ResilientException.class)
-                .hasCauseInstanceOf(InterruptedException.class)
+                .isInstanceOf(CancelledException.class)
                 .hasMessageContaining("rate limiter");
     }
 

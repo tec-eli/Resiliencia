@@ -1,7 +1,9 @@
 package io.github.teceli.resiliencia.patterns.retry;
 
+import io.github.teceli.resiliencia.core.api.CancelledException;
 import io.github.teceli.resiliencia.core.api.Outcome;
 import io.github.teceli.resiliencia.core.api.PatternKind;
+import io.github.teceli.resiliencia.core.api.RejectedException;
 import io.github.teceli.resiliencia.core.spi.Clock;
 import org.junit.jupiter.api.Test;
 
@@ -15,6 +17,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -68,33 +71,30 @@ class RetryPatternTest {
                 .withInitialDelay(Duration.ofMillis(10))
                 .withShouldRetry(e -> true));
 
-        var exception = assertThrows(RetryExhaustedException.class, () -> retry.call(() -> {
+        var failure = new RuntimeException("Always fails");
+
+        var exception = assertThrows(RuntimeException.class, () -> retry.call(() -> {
             counter.incrementAndGet();
-            throw new RuntimeException("Always fails");
+            throw failure;
         }));
-        assertThat(exception)
-                .hasCauseInstanceOf(RuntimeException.class);
-        assertThat(exception.attemptCount()).isEqualTo(3);
+
+        assertThat(exception).isSameAs(failure);
 
         assertThat(counter.get()).isEqualTo(3);
     }
 
     @Test
-    void should_throwRetryRejectedException_when_shouldRetryDeclines() {
+    void should_throwTheOriginalFailure_when_shouldRetryDeclines() {
         var counter = new AtomicInteger(0);
 
-        // Default shouldRetry only matches IOException, so a RuntimeException is rejected outright.
         var retry = Retry.of("retry-under-test", RetryConfig.defaults()
                 .withMaxAttempts(3)
                 .withInitialDelay(Duration.ofMillis(10)));
 
-        var exception = assertThrows(RetryRejectedException.class, () -> retry.call(() -> {
+        assertThatIllegalStateException().isThrownBy(() -> retry.call(() -> {
             counter.incrementAndGet();
             throw new IllegalStateException("Not retryable");
-        }));
-        assertThat(exception)
-                .hasCauseInstanceOf(IllegalStateException.class);
-        assertThat(exception.attemptCount()).isEqualTo(1);
+        })).withMessage("Not retryable");
 
         assertThat(counter.get()).isEqualTo(1);
     }
@@ -107,13 +107,11 @@ class RetryPatternTest {
                 .withInitialDelay(Duration.ofMillis(1)));
         var defaultMaxAttempts = retry.config().maxAttempts();
 
-        var exception = assertThrows(RetryExhaustedException.class, () -> retry.call(() -> {
+        assertThrows(UncheckedIOException.class, () -> retry.call(() -> {
             counter.incrementAndGet();
             throw new UncheckedIOException(new IOException("connection reset"));
         }));
 
-        assertThat(exception).hasCauseInstanceOf(UncheckedIOException.class);
-        assertThat(exception.attemptCount()).isEqualTo(defaultMaxAttempts);
         assertThat(counter.get()).isEqualTo(defaultMaxAttempts);
     }
 
@@ -130,7 +128,7 @@ class RetryPatternTest {
             }
         });
 
-        assertThrows(RetryRejectedException.class, () -> retry.call(() -> {
+        assertThrows(IllegalStateException.class, () -> retry.call(() -> {
             throw new IllegalStateException("Not retryable");
         }));
 
@@ -173,12 +171,12 @@ class RetryPatternTest {
             }
         });
 
-        var exception = assertThrows(RetryExhaustedException.class, () -> retry.call(() -> {
+        assertThrows(RuntimeException.class, () -> retry.call(() -> {
             throw new RuntimeException("Always fails");
         }));
 
-        assertThat(exception.attemptCount()).isEqualTo(2);
-        assertThat(events).last().isInstanceOf(RetryEvent.Exhausted.class);
+        assertThat(events).last().isInstanceOfSatisfying(RetryEvent.Exhausted.class, exhausted ->
+                assertThat(exhausted.totalAttempts()).isEqualTo(2));
     }
 
     @Test
@@ -191,11 +189,14 @@ class RetryPatternTest {
                 .withShouldRetry(e -> true)
                 .withClock(clock));
 
-        var exception = assertThrows(RetryExhaustedException.class, () -> retry.call(() -> {
+        var attempts = new AtomicInteger();
+
+        assertThrows(RuntimeException.class, () -> retry.call(() -> {
+            attempts.incrementAndGet();
             throw new RuntimeException("Always fails");
         }));
 
-        assertThat(exception.attemptCount()).isEqualTo(1);
+        assertThat(attempts).hasValue(1);
         assertThat(clock.sleeps).isEmpty();
     }
 
@@ -426,12 +427,11 @@ class RetryPatternTest {
                 .withMaxAttempts(1)
                 .withShouldRetry(e -> true));
 
-        var exception = assertThrows(RetryExhaustedException.class, () -> retry.call(() -> {
+        assertThrows(RuntimeException.class, () -> retry.call(() -> {
             counter.incrementAndGet();
             throw new RuntimeException("Always fails");
         }));
 
-        assertThat(exception.attemptCount()).isEqualTo(1);
         assertThat(counter.get())
                 .as("maxAttempts(1) disables retrying entirely, even though shouldRetry allows it")
                 .isEqualTo(1);
@@ -449,16 +449,16 @@ class RetryPatternTest {
                 .withOverallDeadline(Duration.ofMillis(300))
                 .withShouldRetry(e -> true)
                 .withClock(clock));
+        var attempts = new AtomicInteger();
 
-        var exception = assertThrows(RetryExhaustedException.class, () -> retry.call(() -> {
+        assertThrows(RuntimeException.class, () -> retry.call(() -> {
+            attempts.incrementAndGet();
             throw new RuntimeException("Always fails");
         }));
 
-        // Every recorded sleep must still respect the maxDelay cap despite jitter, and the loop
-        // must stop once the overall deadline is exceeded rather than running all 10 attempts.
         assertThat(clock.sleeps).allSatisfy(sleep ->
                 assertThat(sleep).isBetween(Duration.ZERO, Duration.ofMillis(150)));
-        assertThat(exception.attemptCount()).isLessThan(10);
+        assertThat(attempts).hasValueLessThan(10);
     }
 
     @Test
@@ -480,13 +480,13 @@ class RetryPatternTest {
             throw cause;
         });
 
-        assertThat(outcome).isInstanceOfSatisfying(Outcome.Failure.class, f ->
-                assertThat(f.cause()).isSameAs(cause));
+        assertThat(outcome).isInstanceOfSatisfying(Outcome.Failure.class, failure ->
+                assertThat(failure.cause()).isInstanceOf(CancelledException.class).hasCause(cause));
         assertThat(Thread.interrupted()).isTrue();
     }
 
     @Test
-    void should_throwRetryInterruptedException_when_interruptedDuringBackoff() {
+    void should_throwCancelledException_when_interruptedDuringBackoff() {
         var cause = new RuntimeException("Always fails");
         var events = new ArrayList<RetryEvent>();
         var retry = Retry.of("retry-under-test", RetryConfig.defaults()
@@ -500,36 +500,33 @@ class RetryPatternTest {
             }
         });
 
-        var exception = assertThrows(RetryInterruptedException.class, () -> retry.call(() -> {
+        var exception = assertThrows(CancelledException.class, () -> retry.call(() -> {
             throw cause;
         }));
 
         assertThat(exception).hasCause(cause);
-        assertThat(exception.attemptCount()).isEqualTo(1);
         assertThat(Thread.interrupted()).isTrue();
         assertThat(events).last().isInstanceOfSatisfying(RetryEvent.Interrupted.class, interrupted ->
                 assertThat(interrupted.lastError()).isSameAs(cause));
     }
 
     @Test
-    void should_throwRetryRejectedException_when_shouldRetryDeclinesOnLastAttempt() {
+    void should_emitRejected_when_shouldRetryDeclinesOnLastAttempt() {
         var counter = new AtomicInteger(0);
 
-        // shouldRetry is evaluated before the attempt-count check, per its documented contract:
-        // a non-retryable exception on the last attempt is still Rejected, not Exhausted.
+        var events = new ArrayList<RetryEvent>();
         var retry = Retry.of("retry-under-test", RetryConfig.defaults()
                 .withMaxAttempts(1)
                 .withInitialDelay(Duration.ofMillis(10)));
+        retry.events().subscribe(events::add);
 
-        var exception = assertThrows(RetryRejectedException.class, () -> retry.call(() -> {
+        assertThatIllegalStateException().isThrownBy(() -> retry.call(() -> {
             counter.incrementAndGet();
             throw new IllegalStateException("Not retryable");
-        }));
-        assertThat(exception)
-                .hasCauseInstanceOf(IllegalStateException.class);
-        assertThat(exception.attemptCount()).isEqualTo(1);
+        })).withMessage("Not retryable");
 
         assertThat(counter.get()).isEqualTo(1);
+        assertThat(events).last().isInstanceOf(RetryEvent.Rejected.class);
     }
 
     @Test
@@ -627,6 +624,83 @@ class RetryPatternTest {
         assertThatNullPointerException().isThrownBy(() -> config.withInitialDelay(null));
         assertThatNullPointerException().isThrownBy(() -> config.withMaxDelay(null));
         assertThatNullPointerException().isThrownBy(() -> config.withOverallDeadline(null));
+    }
+
+    @Test
+    void should_throwTheCheckedExceptionUnwrapped_when_attemptsRunOut() {
+        var failure = new IOException("connection reset");
+        var attempts = new AtomicInteger();
+        var retry = Retry.of("retry-under-test", RetryConfig.defaults().withInitialDelay(Duration.ZERO));
+
+        var thrown = assertThrows(IOException.class, () -> retry.call(() -> {
+            attempts.incrementAndGet();
+            throw failure;
+        }));
+
+        assertThat(thrown).isSameAs(failure);
+        assertThat(attempts).hasValue(3);
+    }
+
+    @Test
+    void should_stopAndThrowCancelledException_when_attemptIsInterrupted() {
+        var attempts = new AtomicInteger();
+        var events = new ArrayList<RetryEvent>();
+        var interruption = new InterruptedException("cancelled");
+        var retry = Retry.of("retry-under-test", RetryConfig.defaults()
+                .withInitialDelay(Duration.ZERO)
+                .withShouldRetry(e -> true));
+        retry.events().subscribe(events::add);
+
+        var thrown = assertThrows(CancelledException.class, () -> retry.call(() -> {
+            attempts.incrementAndGet();
+            throw interruption;
+        }));
+
+        assertThat(Thread.interrupted()).isTrue();
+        assertThat(thrown).hasCause(interruption);
+        assertThat(attempts).hasValue(1);
+        assertThat(events).last().isInstanceOf(RetryEvent.Interrupted.class);
+    }
+
+    @Test
+    void should_throwTheFailureOfTheAttemptThatRan_when_laterAttemptIsRejected() {
+        var failure = new IllegalStateException("downstream failed");
+        var rejection = new CustomRejection();
+        var attempts = new AtomicInteger();
+        var events = new ArrayList<RetryEvent>();
+        var retry = Retry.of("retry-under-test", RetryConfig.defaults()
+                .withInitialDelay(Duration.ZERO)
+                .withShouldRetry(e -> true));
+        retry.events().subscribe(events::add);
+
+        var thrown = assertThrows(IllegalStateException.class, () -> retry.call(() -> {
+            throw attempts.incrementAndGet() == 1 ? failure : rejection;
+        }));
+
+        assertThat(thrown).isSameAs(failure);
+        assertThat(attempts).hasValue(3);
+        assertThat(events).last().isInstanceOfSatisfying(RetryEvent.Exhausted.class, exhausted ->
+                assertThat(exhausted.lastError()).isSameAs(rejection));
+    }
+
+    @Test
+    void should_throwTheRejection_when_everyAttemptIsRejected() {
+        var rejection = new CustomRejection();
+        var retry = Retry.of("retry-under-test", RetryConfig.defaults()
+                .withInitialDelay(Duration.ZERO)
+                .withShouldRetry(e -> true));
+
+        var thrown = assertThrows(RejectedException.class, () -> retry.call(() -> {
+            throw rejection;
+        }));
+
+        assertThat(thrown).isSameAs(rejection);
+    }
+
+    private static final class CustomRejection extends RejectedException {
+        private CustomRejection() {
+            super("custom", "rejected");
+        }
     }
 
     /**

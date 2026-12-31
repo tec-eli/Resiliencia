@@ -119,7 +119,8 @@ public final class RetryConfig {
 
     /**
      * Decides whether a failure is worth retrying. It is asked once per failed attempt, also after
-     * the last one. If the predicate throws, that is logged and the failure is not retried.
+     * the last one. If the predicate throws, that is logged and the failure is not retried. A cancelled
+     * call is never retried, whatever the predicate says.
      *
      * <p>It replaces the default, so include I/O failures if they should still be retried. Default:
      * {@code IOException}, {@code UncheckedIOException} and their subclasses. Causes are not

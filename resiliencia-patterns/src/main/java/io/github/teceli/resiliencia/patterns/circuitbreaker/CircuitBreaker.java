@@ -1,16 +1,14 @@
 package io.github.teceli.resiliencia.patterns.circuitbreaker;
 
-import io.github.teceli.resiliencia.core.api.Outcome;
+import io.github.teceli.resiliencia.core.api.CancelledException;
 import io.github.teceli.resiliencia.core.api.PatternKind;
-import io.github.teceli.resiliencia.core.api.ResilientException;
-import io.github.teceli.resiliencia.core.api.ResilientTimeoutException;
 import io.github.teceli.resiliencia.core.api.Resilient;
-import io.github.teceli.resiliencia.core.api.RetryException;
 import io.github.teceli.resiliencia.core.spi.Clock;
 import io.github.teceli.resiliencia.core.spi.EventStream;
 import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadFullException;
 import io.github.teceli.resiliencia.patterns.internal.DeadlineScope;
 import io.github.teceli.resiliencia.patterns.internal.EventEmitter;
+import io.github.teceli.resiliencia.patterns.internal.Failures;
 import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimitExceededException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -149,24 +147,18 @@ public final class CircuitBreaker implements Resilient {
         return "circuit-breaker";
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * @throws CircuitBreakerOpenException if the circuit is Open, or HalfOpen with every test call
+     *                                     already let through
+     */
     @Override
-    public <T> T call(Operation<T> operation) throws ResilientException {
-        return switch (outcome(operation)) {
-            case Outcome.Success<T>(T value) -> value;
-            // outcome() never produces TimedOut; the case exists only for exhaustiveness
-            // over the sealed Outcome.
-            case Outcome.TimedOut<T>(var timeout) -> throw new ResilientTimeoutException(timeout);
-            case Outcome.Failure<T>(RuntimeException cause) -> throw cause;
-            case Outcome.Failure<T>(Throwable cause) ->
-                    throw new ResilientException("Operation failed inside circuit breaker", cause);
-        };
-    }
-
-    @Override
-    public <T> Outcome<T> outcome(Operation<T> operation) {
+    public <T, X extends Exception> T call(Operation<T, X> operation) throws X {
+        Failures.throwIfInterrupted();
         var admission = tryAcquirePermission();
         if (admission.rejection() != null) {
-            return new Outcome.Failure<>(admission.rejection());
+            throw admission.rejection();
         }
         var admittedBy = admission.slot();
         var startNanos = clock.nanoTime();
@@ -177,21 +169,26 @@ public final class CircuitBreaker implements Resilient {
         try {
             result = operation.execute();
         } catch (Exception e) {
-            if (isIgnored(e) || wasCancelled()) {
+            var interrupted = Failures.isInterruption(e);
+            // A cancelled caller says nothing about the downstream, but an expired deadline outside does:
+            // ignoring it would keep the circuit closed in front of a hung service.
+            if (isIgnored(e) || (interrupted && !DeadlineScope.isExpired())) {
                 releaseHalfOpenPermit(admittedBy);
             } else {
                 recordOutcome(admittedBy, isFailure(e), startNanos);
             }
-            return new Outcome.Failure<>(e);
+            if (interrupted) {
+                throw Failures.cancelled(e);
+            }
+            throw e;
         } catch (Error e) {
-            // Not wrapped into Outcome, consistent with Timeout: an Error is not a business
-            // outcome. Still recorded as a failed test call so a HalfOpen permit consumed
-            // above is resolved instead of leaking the circuit's HalfOpen budget forever.
+            // Recorded as a failed test call, so a HalfOpen permit consumed above is resolved
+            // instead of leaking the circuit's HalfOpen budget forever.
             recordOutcome(admittedBy, true, startNanos);
             throw e;
         }
         recordSuccessfulCall(admittedBy, result, startNanos);
-        return new Outcome.Success<>(result);
+        return result;
     }
 
     /**
@@ -223,15 +220,6 @@ public final class CircuitBreaker implements Resilient {
     }
 
     /**
-     * Whether the failed call was cancelled by its caller, which says nothing about the downstream.
-     * An interrupt sent by an enclosing deadline is not a cancellation: the downstream was too slow,
-     * and ignoring that would keep the circuit closed in front of a hung service.
-     */
-    private static boolean wasCancelled() {
-        return Thread.currentThread().isInterrupted() && !DeadlineScope.isExpired();
-    }
-
-    /**
      * Gives back the HalfOpen permit an ignored call consumed, so another call can be the test
      * call. Without this, a HalfOpen episode whose permits all went to ignored calls would
      * reject every call forever. A call from an older generation holds no permit of the current
@@ -249,31 +237,20 @@ public final class CircuitBreaker implements Resilient {
 
     /**
      * Whether a thrown, non-ignored exception counts as a failure for rate purposes. When
-     * {@code recordOn} is empty (the default), any exception counts — {@code outcome()} only
-     * calls this for {@code Exception}, never {@code Error}, so there is no need to
-     * special-case it here.
+     * {@code recordOn} is empty (the default), any exception counts.
      */
     private boolean isFailure(Throwable thrown) {
         return config.recordOn().isEmpty() || matches(config.recordOn(), thrown);
     }
 
     /**
-     * Whether {@code thrown}, or the failure a Retry wrapped into it, is one of {@code types}. A
-     * breaker around a Retry only ever sees the wrapper, while the lists name the operation's own
-     * exceptions.
+     * Whether the failure of the operation is one of {@code types}. An inner pattern reports an
+     * interrupted operation as a {@code CancelledException}, whose cause is that failure.
      */
     private static boolean matches(List<Class<? extends Throwable>> types, Throwable thrown) {
-        for (var candidate = thrown; candidate != null; candidate = retriedFailure(candidate)) {
-            var current = candidate;
-            if (types.stream().anyMatch(type -> type.isInstance(current))) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static Throwable retriedFailure(Throwable thrown) {
-        return thrown instanceof RetryException retry ? retry.getCause() : null;
+        var failure = thrown instanceof CancelledException && thrown.getCause() != null
+            ? thrown.getCause() : thrown;
+        return types.stream().anyMatch(type -> type.isInstance(failure));
     }
 
     /**

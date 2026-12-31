@@ -1,7 +1,7 @@
 package io.github.teceli.resiliencia.spring.aop;
 
+import io.github.teceli.resiliencia.core.api.CancelledException;
 import io.github.teceli.resiliencia.core.api.Resilient;
-import io.github.teceli.resiliencia.core.api.ResilientException;
 
 import org.aopalliance.intercept.MethodInvocation;
 import org.junit.jupiter.api.Test;
@@ -44,7 +44,7 @@ class ResilientMethodInterceptorTest {
         givenResilientBean();
         when(invocation.proceed()).thenReturn("result");
         when(resilient.call(any())).thenAnswer(inv -> {
-            Resilient.Operation<Object> operation = inv.getArgument(0);
+            Resilient.Operation<Object, Exception> operation = inv.getArgument(0);
             return operation.execute();
         });
 
@@ -54,12 +54,12 @@ class ResilientMethodInterceptorTest {
     }
 
     @Test
-    void should_propagateResilientException_when_resilientTranslatesFailure() throws Throwable {
+    void should_propagateResilientException_when_resilientDecidesTheFailure() throws Throwable {
         givenResilientBean();
-        var translated = new ResilientException("exhausted", new RuntimeException("boom"));
+        var translated = new CancelledException("cancelled", new RuntimeException("boom"));
         when(invocation.proceed()).thenThrow(new RuntimeException("boom"));
         when(resilient.call(any())).thenAnswer(inv -> {
-            Resilient.Operation<Object> operation = inv.getArgument(0);
+            Resilient.Operation<Object, Exception> operation = inv.getArgument(0);
             try {
                 operation.execute();
                 throw new AssertionError("operation must throw");
@@ -78,7 +78,7 @@ class ResilientMethodInterceptorTest {
         var checked = new IOException("disk full");
         when(invocation.proceed()).thenThrow(checked);
         when(resilient.call(any())).thenAnswer(inv -> {
-            Resilient.Operation<Object> operation = inv.getArgument(0);
+            Resilient.Operation<Object, Exception> operation = inv.getArgument(0);
             return operation.execute();
         });
 
@@ -92,7 +92,7 @@ class ResilientMethodInterceptorTest {
         var unchecked = new IllegalStateException("bad state");
         when(invocation.proceed()).thenThrow(unchecked);
         when(resilient.call(any())).thenAnswer(inv -> {
-            Resilient.Operation<Object> operation = inv.getArgument(0);
+            Resilient.Operation<Object, Exception> operation = inv.getArgument(0);
             return operation.execute();
         });
 
@@ -106,7 +106,7 @@ class ResilientMethodInterceptorTest {
         var error = new StackOverflowError("boom");
         when(invocation.proceed()).thenThrow(error);
         when(resilient.call(any())).thenAnswer(inv -> {
-            Resilient.Operation<Object> operation = inv.getArgument(0);
+            Resilient.Operation<Object, Exception> operation = inv.getArgument(0);
             return operation.execute();
         });
 
@@ -119,7 +119,7 @@ class ResilientMethodInterceptorTest {
         givenResilientBean();
         when(invocation.proceed()).thenReturn("result");
         when(resilient.call(any())).thenAnswer(inv -> {
-            Resilient.Operation<Object> operation = inv.getArgument(0);
+            Resilient.Operation<Object, Exception> operation = inv.getArgument(0);
             return operation.execute();
         });
 

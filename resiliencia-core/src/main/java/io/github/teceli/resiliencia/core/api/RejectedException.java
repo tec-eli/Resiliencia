@@ -9,7 +9,7 @@ import java.util.Objects;
  *
  * <p>A custom pattern can extend it to report its own rejections.
  */
-public abstract class RejectedException extends ResilientException {
+public abstract non-sealed class RejectedException extends ResilientException {
 
     @Serial
     private static final long serialVersionUID = 1L;

@@ -1,8 +1,8 @@
 package io.github.teceli.resiliencia.patterns.bulkhead;
 
+import io.github.teceli.resiliencia.core.api.CancelledException;
 import io.github.teceli.resiliencia.core.api.Outcome;
 import io.github.teceli.resiliencia.core.api.PatternKind;
-import io.github.teceli.resiliencia.core.api.ResilientException;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -173,12 +173,11 @@ class BulkheadPatternTest {
 
         waiter.join(Duration.ofSeconds(5));
 
-        // The outcome should be a Failure with a ResilientException about interruption
         var outcome = outcomeRef.get();
         assertThat(outcome)
                 .isInstanceOfSatisfying(Outcome.Failure.class, f ->
                         assertThat(f.cause())
-                                .isInstanceOf(ResilientException.class)
+                                .isInstanceOf(CancelledException.class)
                                 .hasMessageContaining("Interrupted"));
 
         releaseHolder.countDown();
@@ -427,7 +426,7 @@ class BulkheadPatternTest {
             latch.await();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new ResilientException("interrupted", e);
+            throw new IllegalStateException("interrupted", e);
         }
     }
 

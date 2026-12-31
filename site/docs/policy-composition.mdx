@@ -115,10 +115,9 @@ switch (outcome) {
 }
 ```
 
-`call` propagates whichever exception the innermost failing pattern throws — a
-`CircuitBreakerOpenException` from the circuit breaker, a `RetryExhaustedException` from the
-retry loop, and so on — unwrapped, so catching the specific exception type still works through a
-composed `Policy` exactly as it would against the pattern directly.
+If the operation fails, `call` throws its exception unchanged, whatever patterns are in the chain. A decision of the
+chain has its own exception: `CircuitBreakerOpenException` from the circuit breaker, `ResilientTimeoutException` from
+the timeout, and so on.
 
 With `outcome`, `TimedOut` means the last attempt exceeded the timeout. By default `Retry` does not
 retry timeouts; to retry them, include

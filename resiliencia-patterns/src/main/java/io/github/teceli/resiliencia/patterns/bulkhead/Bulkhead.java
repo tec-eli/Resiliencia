@@ -1,13 +1,11 @@
 package io.github.teceli.resiliencia.patterns.bulkhead;
 
-import io.github.teceli.resiliencia.core.api.Outcome;
 import io.github.teceli.resiliencia.core.api.PatternKind;
 import io.github.teceli.resiliencia.core.api.Resilient;
-import io.github.teceli.resiliencia.core.api.ResilientException;
-import io.github.teceli.resiliencia.core.api.ResilientTimeoutException;
 import io.github.teceli.resiliencia.core.spi.Clock;
 import io.github.teceli.resiliencia.core.spi.EventStream;
 import io.github.teceli.resiliencia.patterns.internal.EventEmitter;
+import io.github.teceli.resiliencia.patterns.internal.Failures;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -90,41 +88,32 @@ public final class Bulkhead implements Resilient {
         return PatternKind.BULKHEAD;
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * @throws BulkheadFullException if no permit became available within the maximum wait
+     */
     @Override
-    public <T> T call(Operation<T> operation) throws ResilientException {
-        return switch (outcome(operation)) {
-            case Outcome.Success<T>(T value) -> value;
-            // outcome() never produces TimedOut; the case exists only for exhaustiveness
-            // over the sealed Outcome.
-            case Outcome.TimedOut<T>(var timeout) -> throw new ResilientTimeoutException(timeout);
-            case Outcome.Failure<T>(RuntimeException cause) -> throw cause;
-            case Outcome.Failure<T>(Throwable cause) ->
-                    throw new ResilientException("Operation failed inside bulkhead", cause);
-        };
-    }
-
-    @Override
-    public <T> Outcome<T> outcome(Operation<T> operation) {
+    public <T, X extends Exception> T call(Operation<T, X> operation) throws X {
+        Failures.throwIfInterrupted();
         boolean acquired;
         try {
             acquired = permits.tryAcquire(maxWaitNanos(), TimeUnit.NANOSECONDS);
         } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return new Outcome.Failure<>(
-                    new ResilientException("Interrupted while waiting for a bulkhead permit", e));
+            throw Failures.cancelledWhileWaiting("a bulkhead permit");
         }
 
         if (!acquired) {
-            events.emit(new BulkheadEvent.Rejected(
-                    clock.instant(), name, config.maxConcurrentCalls(), config.maxWait()));
-            return new Outcome.Failure<>(
-                    new BulkheadFullException(name, config.maxConcurrentCalls(), config.maxWait()));
+            var limit = config.maxConcurrentCalls();
+            events.emit(new BulkheadEvent.Rejected(clock.instant(), name, limit, config.maxWait()));
+            throw new BulkheadFullException(name, limit, config.maxWait());
         }
         try {
             events.emit(new BulkheadEvent.Permitted(clock.instant(), name, activeCalls()));
-            return new Outcome.Success<>(operation.execute());
+            return operation.execute();
         } catch (Exception e) {
-            return new Outcome.Failure<>(e);
+            Failures.throwIfInterruption(e);
+            throw e;
         } finally {
             permits.release();
             events.emit(new BulkheadEvent.Finished(clock.instant(), name, activeCalls()));

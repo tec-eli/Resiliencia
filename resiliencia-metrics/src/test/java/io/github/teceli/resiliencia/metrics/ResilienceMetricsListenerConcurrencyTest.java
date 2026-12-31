@@ -4,6 +4,7 @@ import io.github.teceli.resiliencia.metrics.retry.RetryCounters;
 import io.github.teceli.resiliencia.patterns.retry.RetryEvent;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;

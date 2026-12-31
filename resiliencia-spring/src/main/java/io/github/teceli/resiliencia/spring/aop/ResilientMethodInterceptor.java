@@ -7,7 +7,7 @@ import org.aopalliance.intercept.MethodInvocation;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.BeanFactory;
 
-import java.io.Serial;
+import java.lang.reflect.UndeclaredThrowableException;
 import java.util.Objects;
 
 /**
@@ -36,38 +36,21 @@ public final class ResilientMethodInterceptor implements MethodInterceptor {
     @Override
     public @Nullable Object invoke(MethodInvocation invocation) throws Throwable {
         Resilient resilient = beanFactory.getBean(resilientBeanName, Resilient.class);
-        try {
-            return resilient.call(() -> proceedOrWrapChecked(invocation));
-        } catch (CheckedProceedException wrapped) {
-            throw wrapped.getCause();
-        }
+        return resilient.call(() -> proceed(invocation));
     }
 
     /**
-     * Bridges {@link MethodInvocation#proceed()}'s {@code throws Throwable} into
-     * {@link Resilient.Operation#execute()}'s unchecked-only signature by wrapping any checked
-     * exception so it can cross the {@code Operation} lambda boundary. {@link #invoke} only
-     * unwraps this again if the resolved {@code Resilient} propagates it untouched (e.g. a
-     * pass-through pattern) — a pattern that translates the failure into its own exception type
-     * (e.g. {@code RetryExhaustedException}) is left alone, since that translation is the
-     * documented, intended behavior, not an artifact of this bridging.
+     * Narrows the {@code Throwable} declared by {@link MethodInvocation#proceed()} to {@code Exception},
+     * so the pattern and the caller see the exception of the method as it is.
      */
-    private static @Nullable Object proceedOrWrapChecked(MethodInvocation invocation) {
+    private static @Nullable Object proceed(MethodInvocation invocation) throws Exception {
         try {
             return invocation.proceed();
-        } catch (RuntimeException | Error e) {
+        } catch (Exception | Error e) {
             throw e;
         } catch (Throwable e) {
-            throw new CheckedProceedException(e);
-        }
-    }
-
-    private static final class CheckedProceedException extends RuntimeException {
-        @Serial
-        private static final long serialVersionUID = 1L;
-
-        CheckedProceedException(Throwable cause) {
-            super(cause);
+            // Only a direct subclass of Throwable gets here.
+            throw new UndeclaredThrowableException(e);
         }
     }
 }

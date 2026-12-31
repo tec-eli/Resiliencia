@@ -1,9 +1,7 @@
 package io.github.teceli.resiliencia.compose;
 
-import io.github.teceli.resiliencia.core.api.Outcome;
 import io.github.teceli.resiliencia.core.api.PatternKind;
 import io.github.teceli.resiliencia.core.api.Resilient;
-import io.github.teceli.resiliencia.core.api.ResilientException;
 import io.github.teceli.resiliencia.core.spi.ResilienceEvent;
 import org.junit.jupiter.api.Test;
 
@@ -124,13 +122,8 @@ class PolicyListenerTest {
     private static Resilient fakePattern(PatternKind kind) {
         return new Resilient() {
             @Override
-            public <T> T call(Operation<T> operation) throws ResilientException {
+            public <T, X extends Exception> T call(Operation<T, X> operation) throws X {
                 return operation.execute();
-            }
-
-            @Override
-            public <T> Outcome<T> outcome(Operation<T> operation) {
-                throw new UnsupportedOperationException();
             }
 
             @Override

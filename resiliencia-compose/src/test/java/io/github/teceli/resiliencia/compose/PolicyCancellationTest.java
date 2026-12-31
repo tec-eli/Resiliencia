@@ -1,6 +1,5 @@
 package io.github.teceli.resiliencia.compose;
 
-import io.github.teceli.resiliencia.core.api.ResilientException;
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreaker;
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreakerConfig;
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreakerEvent;
@@ -85,7 +84,7 @@ class PolicyCancellationTest {
             return "never";
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new ResilientException("interrupted", e);
+            throw new IllegalStateException("interrupted", e);
         }
     }
 }

@@ -1,6 +1,6 @@
 package io.github.teceli.resiliencia.patterns.ratelimiter;
 
-import io.github.teceli.resiliencia.core.api.ResilientException;
+import io.github.teceli.resiliencia.core.api.CancelledException;
 import io.github.teceli.resiliencia.core.api.Outcome;
 import io.github.teceli.resiliencia.core.api.PatternKind;
 import io.github.teceli.resiliencia.core.spi.Clock;
@@ -73,8 +73,8 @@ class RateLimiterPatternTest {
         assertThat(outcome)
                 .isInstanceOfSatisfying(Outcome.Failure.class, failure ->
                         assertThat(failure.cause())
-                                .isInstanceOf(ResilientException.class)
-                                .hasCauseInstanceOf(InterruptedException.class));
+                                .isInstanceOf(CancelledException.class)
+                                .hasNoCause());
     }
 
     @Test

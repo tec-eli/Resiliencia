@@ -18,7 +18,8 @@ composed via `resiliencia-compose`. This module depends on `resiliencia-core` an
   `of(name, config)`, that holds the state. `Retry` and `CircuitBreaker` also have `of(name)`, with the defaults.
 - Typed events per pattern (e.g. `RetryEvent`) for observability. `events().subscribe(...)` adds a listener, also while
   the pattern is in use.
-- Unchecked exceptions per pattern, all extending `ResilientException`.
+- One unchecked exception per pattern that rejects calls, all extending `RejectedException`. A failure of the operation
+  reaches the caller unchanged.
 
 ## Non-goals
 

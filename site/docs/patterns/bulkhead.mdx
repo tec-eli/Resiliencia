@@ -55,8 +55,7 @@ events as `activeCalls`. This count is best-effort under concurrency: another th
 release a permit between the read and the event being observed.
 
 If the waiting thread is interrupted while blocked on `tryAcquire`, the interrupt status is restored
-on the current thread and the call fails with a `ResilientException` wrapping the
-`InterruptedException` — it does not throw `BulkheadFullException` in that case, since the permit
+on the current thread and the call fails with a `CancelledException` — it does not throw `BulkheadFullException` in that case, since the permit
 wait didn't run to completion or exhaustion, it was cut short.
 
 `Duration.toMillis()` overflows for extreme `maxWait` values; the Bulkhead clamps the wait to

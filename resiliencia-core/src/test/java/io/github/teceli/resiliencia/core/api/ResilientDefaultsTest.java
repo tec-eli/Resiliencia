@@ -28,13 +28,8 @@ class ResilientDefaultsTest {
     private static Resilient minimal() {
         return new Resilient() {
             @Override
-            public <T> T call(Operation<T> operation) throws ResilientException {
+            public <T, X extends Exception> T call(Operation<T, X> operation) throws X {
                 return operation.execute();
-            }
-
-            @Override
-            public <T> Outcome<T> outcome(Operation<T> operation) {
-                throw new UnsupportedOperationException();
             }
         };
     }

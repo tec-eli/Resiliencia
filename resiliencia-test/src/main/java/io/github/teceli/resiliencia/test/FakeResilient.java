@@ -1,10 +1,7 @@
 package io.github.teceli.resiliencia.test;
 
-import io.github.teceli.resiliencia.core.api.Outcome;
 import io.github.teceli.resiliencia.core.api.PatternKind;
 import io.github.teceli.resiliencia.core.api.Resilient;
-import io.github.teceli.resiliencia.core.api.ResilientException;
-import io.github.teceli.resiliencia.core.api.ResilientTimeoutException;
 
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -54,7 +51,7 @@ public final class FakeResilient implements Resilient {
     }
 
     /**
-     * How many times {@link #call} or {@link #outcome} has executed on this instance.
+     * How many times this instance has run an operation.
      */
     public int callCount() {
         return callCount.get();
@@ -71,21 +68,10 @@ public final class FakeResilient implements Resilient {
     }
 
     @Override
-    public <T> T call(Operation<T> operation) throws ResilientException {
+    public <T, X extends Exception> T call(Operation<T, X> operation) throws X {
         Objects.requireNonNull(operation, "operation must not be null");
         callCount.incrementAndGet();
         onCall.run();
         return operation.execute();
-    }
-
-    @Override
-    public <T> Outcome<T> outcome(Operation<T> operation) {
-        try {
-            return new Outcome.Success<>(call(operation));
-        } catch (ResilientTimeoutException e) {
-            return new Outcome.TimedOut<>(e.timeout());
-        } catch (RuntimeException e) {
-            return new Outcome.Failure<>(e);
-        }
     }
 }

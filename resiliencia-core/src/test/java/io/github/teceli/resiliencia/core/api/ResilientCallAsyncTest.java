@@ -79,7 +79,7 @@ class ResilientCallAsyncTest {
             } catch (InterruptedException e) {
                 interrupted.countDown();
                 Thread.currentThread().interrupt();
-                throw new ResilientException("interrupted", e);
+                throw new IllegalStateException("interrupted", e);
             }
         });
         assertThat(operationStarted.await(5, TimeUnit.SECONDS)).isTrue();
@@ -134,13 +134,8 @@ class ResilientCallAsyncTest {
     private static Resilient passthrough() {
         return new Resilient() {
             @Override
-            public <T> T call(Operation<T> operation) throws ResilientException {
+            public <T, X extends Exception> T call(Operation<T, X> operation) throws X {
                 return operation.execute();
-            }
-
-            @Override
-            public <T> Outcome<T> outcome(Operation<T> operation) {
-                throw new UnsupportedOperationException();
             }
         };
     }

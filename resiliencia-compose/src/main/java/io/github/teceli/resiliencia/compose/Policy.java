@@ -1,11 +1,7 @@
 package io.github.teceli.resiliencia.compose;
 
-import io.github.teceli.resiliencia.core.api.Outcome;
 import io.github.teceli.resiliencia.core.api.PatternKind;
 import io.github.teceli.resiliencia.core.api.Resilient;
-import io.github.teceli.resiliencia.core.api.ResilientException;
-import io.github.teceli.resiliencia.core.api.ResilientTimeoutException;
-import io.github.teceli.resiliencia.core.api.RetryException;
 import io.github.teceli.resiliencia.core.spi.ResilienceEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -275,50 +271,9 @@ public final class Policy implements Resilient {
         return patterns.stream().anyMatch(Resilient::hasOwnDeadline);
     }
 
-    /**
-     * Execute the operation through the pattern chain on the calling thread, blocking until complete.
-     * Returns the result, or throws whichever exception the innermost failing pattern throws.
-     * Policy propagates RuntimeExceptions (including all ResilientException subtypes) as-is, without wrapping.
-     * An Error also propagates unchanged. A checked exception, which can only get here through a sneaky throw,
-     * is wrapped in a ResilientException.
-     *
-     * @throws ResilientException if the operation fails after passing through the pattern chain
-     */
     @Override
-    public <T> T call(Operation<T> operation) throws ResilientException {
-        try {
-            return buildChain(operation, 0).execute();
-        } catch (RuntimeException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new ResilientException("Policy execution failed", e);
-        }
-    }
-
-    /**
-     * Execute and capture an outcome (never throws).
-     * Chains all patterns so each wraps the operation before execution.
-     * Returns TimedOut when a timeout ended the call, also when a retry loop wrapped it. Any other
-     * failure keeps the exception that {@link #call} would throw.
-     */
-    @Override
-    public <T> Outcome<T> outcome(Operation<T> operation) {
-        try {
-            return new Outcome.Success<>(buildChain(operation, 0).execute());
-        } catch (Exception e) {
-            return unwrapRetry(e) instanceof ResilientTimeoutException timeout
-                    ? new Outcome.TimedOut<>(timeout.timeout())
-                    : new Outcome.Failure<>(e);
-        }
-    }
-
-    /** The failure that ended the retry loop or {@code thrown} itself if no retry loop wrapped it. */
-    private static Throwable unwrapRetry(Throwable thrown) {
-        var current = thrown;
-        while (current instanceof RetryException retry) {
-            current = retry.getCause();
-        }
-        return current;
+    public <T, X extends Exception> T call(Operation<T, X> operation) throws X {
+        return buildChain(operation, 0).execute();
     }
 
     /**
@@ -326,7 +281,7 @@ public final class Policy implements Resilient {
      * Pattern 0 (the first one composed) is outermost and executes first;
      * the last pattern added wraps the original operation directly.
      */
-    private <T> Operation<T> buildChain(Operation<T> innerOp, int patternIndex) {
+    private <T, X extends Exception> Operation<T, X> buildChain(Operation<T, X> innerOp, int patternIndex) {
         if (patternIndex == patterns.size()) {
             return innerOp;
         }

@@ -12,19 +12,36 @@ import java.util.concurrent.CompletableFuture;
  */
 public interface Resilient {
     /**
-     * Execute an operation with resilience guarantees.
-     * May throw ResilienciaException or a specific pattern exception.
+     * Run the operation on the calling thread.
+     *
+     * <p>If the operation fails, its exception reaches the caller unchanged. A pattern throws an
+     * exception of its own, a {@link ResilientException}, only when it decides something: it rejects
+     * the call, a deadline expires or the call is cancelled.
+     *
+     * @param <T> the type of the result
+     * @param <X> the checked exception the operation can throw, or {@code RuntimeException} if none
+     * @return the value returned by the operation, which can be {@code null}
+     * @throws X                  if the operation fails, the same exception it threw
+     * @throws RejectedException  if the call was rejected, so the operation never ran
+     * @throws CancelledException if the thread is interrupted during the call. The interrupt flag is
+     *                            left set
      */
-    <T> T call(Operation<T> operation) throws ResilientException;
+    <T, X extends Exception> T call(Operation<T, X> operation) throws X;
 
     /**
-     * Execute an operation and capture the result or failure as an Outcome.
-     * Never throws for a recorded {@code Exception} — always returns Success, Failure, or a
-     * pattern-specific outcome. An {@code Error} thrown by the operation propagates uncaught
-     * instead of being captured as a Failure: fatal JVM conditions (e.g. {@code OutOfMemoryError})
-     * should not be treated as a recoverable result.
+     * Same as {@link #call}, but returns the result as a value instead of throwing. An {@code Error}
+     * thrown by the operation is not captured: a fatal condition of the JVM is not a result that the
+     * caller can recover from.
      */
-    <T> Outcome<T> outcome(Operation<T> operation);
+    default <T, X extends Exception> Outcome<T> outcome(Operation<T, X> operation) {
+        try {
+            return new Outcome.Success<>(call(operation));
+        } catch (ResilientTimeoutException e) {
+            return new Outcome.TimedOut<>(e.timeout());
+        } catch (Exception e) {
+            return new Outcome.Failure<>(e);
+        }
+    }
 
     /**
      * Execute an operation asynchronously on a new virtual thread and return a handle to its
@@ -38,7 +55,7 @@ public interface Resilient {
      * through whichever pattern is currently blocking — a Timeout wait, a Retry backoff, a
      * Bulkhead or RateLimiter permit wait — including across a full Policy chain.
      */
-    default <T> CompletableFuture<T> callAsync(Operation<T> operation) {
+    default <T, X extends Exception> CompletableFuture<T> callAsync(Operation<T, X> operation) {
         Objects.requireNonNull(operation, "operation must not be null");
         var future = new CompletableFuture<T>();
         var worker = Thread.ofVirtual().name(AsyncThreadNaming.next()).start(() -> {
@@ -90,8 +107,14 @@ public interface Resilient {
         return false;
     }
 
+    /**
+     * The code to protect.
+     *
+     * @param <T> the type of the result
+     * @param <X> the checked exception it can throw, or {@code RuntimeException} if none
+     */
     @FunctionalInterface
-    interface Operation<T> {
-        T execute() throws ResilientException;
+    interface Operation<T, X extends Exception> {
+        T execute() throws X;
     }
 }

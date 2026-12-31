@@ -53,8 +53,8 @@ there, repeating until it acquires one or its wait deadline passes. If the next 
 the deadline, the call is rejected without sleeping that long.
 
 A permit acquired successfully lets the operation run and its outcome is reported as usual; a rejection
-never executes the operation. Interruption while waiting is treated as failure: the caller's interrupt
-status is restored and the call fails with a `ResilientException` wrapping the `InterruptedException`,
+never executes the operation. Interruption while waiting is treated as a cancellation: the caller's interrupt
+status is restored and the call fails with a `CancelledException`,
 never a silent retry.
 
 </div>

@@ -56,7 +56,7 @@ class AnnotationResilientAdvisorTest {
     void should_applyResilientBean_when_methodCarriesRetryAnnotation() {
         when(beanFactory.getBean(BEAN_NAME, Resilient.class)).thenReturn(resilient);
         when(resilient.call(any())).thenAnswer(inv -> {
-            Resilient.Operation<Object> operation = inv.getArgument(0);
+            Resilient.Operation<Object, Exception> operation = inv.getArgument(0);
             return operation.execute();
         });
 

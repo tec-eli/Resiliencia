@@ -9,11 +9,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 - `RejectedException`, the base of `CircuitBreakerOpenException`, `BulkheadFullException` and
   `RateLimitExceededException`, so one `catch` covers every call that was rejected
-- `RetryException`, the common base of `RetryExhaustedException`, `RetryRejectedException` and
-  `RetryInterruptedException`, so one `catch` covers them all
+- `CancelledException`, thrown when the thread is interrupted during a call
 - `CircuitBreaker.failureRate()`, `Bulkhead.activeCalls()` and `RateLimiter.remainingPermits()`
 
 ### Changed
+- **Breaking:** if the operation fails, its exception now reaches the caller unchanged. `Retry` throws the failure of
+  the last attempt that ran, so `RetryExhaustedException`, `RetryRejectedException` and `RetryInterruptedException` are
+  gone, and checked exceptions are no longer wrapped in `ResilientException`
+- **Breaking:** an operation can throw checked exceptions. `Operation<T, X>`, `call`, `callAsync` and `outcome` have a
+  second type parameter for the exception, and `call` declares it
+- **Breaking:** `ResilientException` is sealed: it covers only rejections, expired timeouts and cancellations. Extend
+  `RejectedException` for the rejections of your own pattern
+- **Breaking:** an interrupted call throws `CancelledException`, and does not run if the thread was
+  already interrupted. `Retry` does not retry it and `CircuitBreaker` does not record it, also when the operation throws
+  `InterruptedException`
 - **Breaking:** the options of each pattern moved to an immutable `RetryConfig`, `TimeoutConfig`,
   `CircuitBreakerConfig`, `BulkheadConfig` or `RateLimiterConfig`, and you create the pattern with
   `of(name, config)`: `Bulkhead.of("db", BulkheadConfig.of(10).withMaxWait(maxWait))`. A pattern no longer has `withX`
@@ -43,8 +52,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `CircuitBreaker` no longer stays HalfOpen forever when a test call never returns. It now reopens 60 seconds after
   the last permit was issued, configurable with
   `CircuitBreakerConfig.withMaxWaitDurationInHalfOpenState`
-- `Policy.outcome()` now returns `TimedOut` when the last attempt of a `Retry` times out, instead of `Failure`.
-  `Policy.call()` still throws the `Retry` exception
+- `Policy.outcome()` now returns `TimedOut` when the last attempt of a `Retry` times out, instead of `Failure`
 - `CircuitBreaker` no longer counts calls cancelled by the caller as failures. Calls interrupted by an outer `Timeout`
   still count
 - `RateLimiter` can now wait less than a millisecond

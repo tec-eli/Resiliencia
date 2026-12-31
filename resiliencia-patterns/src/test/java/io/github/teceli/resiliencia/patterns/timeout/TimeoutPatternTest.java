@@ -1,8 +1,8 @@
 package io.github.teceli.resiliencia.patterns.timeout;
 
+import io.github.teceli.resiliencia.core.api.CancelledException;
 import io.github.teceli.resiliencia.core.api.Outcome;
 import io.github.teceli.resiliencia.core.api.PatternKind;
-import io.github.teceli.resiliencia.core.api.ResilientException;
 import io.github.teceli.resiliencia.core.api.ResilientTimeoutException;
 import org.junit.jupiter.api.Test;
 
@@ -71,7 +71,7 @@ class TimeoutPatternTest {
             } catch (InterruptedException e) {
                 interrupted.countDown();
                 Thread.currentThread().interrupt();
-                throw new ResilientException("interrupted", e);
+                throw new IllegalStateException("interrupted", e);
             }
         }));
 
@@ -99,7 +99,7 @@ class TimeoutPatternTest {
             } catch (InterruptedException e) {
                 interrupted.countDown();
                 Thread.currentThread().interrupt();
-                throw new ResilientException("interrupted", e);
+                throw new IllegalStateException("interrupted", e);
             }
         }));
 
@@ -199,7 +199,7 @@ class TimeoutPatternTest {
                 .filteredOn(TimeoutEvent.AbandonedWorkerFailed.class::isInstance)
                 .singleElement()
                 .isInstanceOfSatisfying(TimeoutEvent.AbandonedWorkerFailed.class, f ->
-                        assertThat(f.cause()).isInstanceOf(ResilientException.class));
+                        assertThat(f.cause()).isInstanceOf(IllegalStateException.class));
     }
 
     @Test
@@ -296,7 +296,7 @@ class TimeoutPatternTest {
         assertThat(outcomeRef.get())
                 .isInstanceOfSatisfying(Outcome.Failure.class, f ->
                         assertThat(f.cause())
-                                .isInstanceOf(ResilientException.class)
+                                .isInstanceOf(CancelledException.class)
                                 .hasMessageContaining("Interrupted"));
 
         releaseOperation.countDown();
@@ -377,7 +377,7 @@ class TimeoutPatternTest {
             return "never";
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new ResilientException("interrupted", e);
+            throw new IllegalStateException("interrupted", e);
         }
     }
 
@@ -386,7 +386,7 @@ class TimeoutPatternTest {
             latch.await();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new ResilientException("interrupted", e);
+            throw new IllegalStateException("interrupted", e);
         }
     }
 }

@@ -46,17 +46,14 @@ var retry = Retry.of("api-fetch-retry", RetryConfig.defaults()
     .withMaxAttempts(3)
     .withInitialDelay(Duration.ofMillis(500)));
 
-String result = retry.call(() -> {
-    try {
-        return api.fetch();
-    } catch (IOException e) {
-        throw new UncheckedIOException(e);
-    }
-});
+String result = retry.call(() -> api.fetch());
 ```
 
-The default `shouldRetry` retries `IOException` and `UncheckedIOException`; operations cannot throw checked
-exceptions, so wrap them as above.
+If the operation fails, `call` throws its exception unchanged, and declares it when it is a checked one. The library
+throws an exception of its own, a `ResilientException`, only when it decides: a rejection, an expired timeout or a
+cancellation.
+
+The default `shouldRetry` retries `IOException` and `UncheckedIOException`.
 
 ### Composed policy
 
@@ -65,22 +62,14 @@ var policy = Policy.compose(circuitBreaker)
                    .and(retry)
                    .and(timeout);
 
-Resilient.Operation<String> fetch = () -> {
-    try {
-        return api.fetch();
-    } catch (IOException e) {
-        throw new UncheckedIOException(e);
-    }
-};
-
 // Blocking
-String result = policy.call(fetch);
+String result = policy.call(() -> api.fetch());
 
 // Async
-CompletableFuture<String> future = policy.callAsync(fetch);
+CompletableFuture<String> future = policy.callAsync(() -> api.fetch());
 
 // No exceptions — returns a typed result
-Outcome<String> outcome = policy.outcome(fetch);
+Outcome<String> outcome = policy.outcome(() -> api.fetch());
 
 switch (outcome) {
     case Success<String> s  -> System.out.println(s.value());

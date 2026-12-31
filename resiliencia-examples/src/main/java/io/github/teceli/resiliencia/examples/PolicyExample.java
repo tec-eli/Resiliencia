@@ -2,7 +2,6 @@ package io.github.teceli.resiliencia.examples;
 
 import io.github.teceli.resiliencia.compose.InvalidPolicyException;
 import io.github.teceli.resiliencia.compose.Policy;
-import io.github.teceli.resiliencia.core.api.ResilientException;
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreaker;
 import io.github.teceli.resiliencia.patterns.retry.Retry;
 import io.github.teceli.resiliencia.patterns.retry.RetryConfig;
@@ -87,8 +86,6 @@ public final class PolicyExample {
             Policy.compose(retry).and(breaker);
         } catch (InvalidPolicyException e) {
             log.warn("Rejected at construction: {}", e.getMessage());
-        } catch (ResilientException e) {
-            log.error("Unexpected failure: {}", e.getMessage());
         }
     }
 

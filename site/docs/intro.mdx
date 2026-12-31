@@ -61,7 +61,7 @@ var retry = Retry.of("fetch-order", RetryConfig.defaults()
 
 By default, `Retry` only retries `IOException`, `UncheckedIOException` and their subclasses — the assumption
 is that those are transient (network errors, timeouts, connection resets), while everything else is a permanent
-failure. Operations cannot throw checked exceptions, so wrap an `IOException` in `UncheckedIOException`.
+failure.
 Pass your own predicate to `withShouldRetry` to replace the default.
 
 </div>
@@ -77,21 +77,22 @@ result or an exception, or `outcome(...)` if you'd rather not deal with exceptio
 var order = retry.call(() -> api.fetchOrder(orderId));
 ```
 
-If every attempt fails, `call` throws one of three unchecked exceptions depending on why the loop stopped:
-`RetryExhaustedException` (ran out of attempts or hit the overall deadline), `RetryRejectedException` (the
-exception didn't pass `shouldRetry`), or `RetryInterruptedException` (the thread was interrupted during a
-backoff wait). All three — like every resiliencia exception — extend `ResilientException`, so you can catch
-that one type if you don't need to distinguish them:
+If the last attempt fails, `call` throws the exception of that attempt unchanged, so you catch the same type you
+would catch without the pattern. When the operation throws a checked exception, `call` declares it too:
 
 ```java
 try {
     var order = retry.call(() -> api.fetchOrder(orderId));
-} catch (ResilientException e) {
+} catch (IOException e) {
     log.warn("Could not fetch order {}", orderId, e);
 }
 ```
 
-Prefer not to use exceptions for control flow? `outcome(...)` never throws for a recorded failure — it
+The library throws an exception of its own only when it decides something, and all of them extend
+`ResilientException`: `RejectedException` if the operation never ran, `ResilientTimeoutException` if a deadline
+expired and `CancelledException` if the thread was interrupted.
+
+Prefer not to use exceptions for control flow? `outcome(...)` never throws when the operation fails — it
 always returns a `Success`, `Failure`, or `TimedOut`:
 
 ```java

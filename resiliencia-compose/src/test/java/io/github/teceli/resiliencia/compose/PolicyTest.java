@@ -2,12 +2,10 @@ package io.github.teceli.resiliencia.compose;
 
 import io.github.teceli.resiliencia.core.api.Outcome;
 import io.github.teceli.resiliencia.core.api.Resilient;
-import io.github.teceli.resiliencia.core.api.ResilientException;
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreaker;
 import io.github.teceli.resiliencia.patterns.retry.Retry;
 import io.github.teceli.resiliencia.patterns.retry.RetryConfig;
 import io.github.teceli.resiliencia.patterns.retry.RetryEvent;
-import io.github.teceli.resiliencia.patterns.retry.RetryExhaustedException;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -66,8 +64,8 @@ class PolicyTest {
 
         var policy = Policy.compose(retry);
 
-        assertThrows(RetryExhaustedException.class, () -> policy.call(() -> {
-            throw new RuntimeException("Always fails");
+        assertThrows(IllegalStateException.class, () -> policy.call(() -> {
+            throw new IllegalStateException("Always fails");
         }));
     }
 
@@ -185,29 +183,18 @@ class PolicyTest {
 
         var policy = Policy.compose(retry);
 
-        var exception = assertThrows(RetryExhaustedException.class, () -> policy.call(() -> {
+        var exception = assertThrows(IllegalStateException.class, () -> policy.call(() -> {
             throw new IllegalStateException("boom");
         }));
-        assertThat(exception)
-                .hasCauseInstanceOf(IllegalStateException.class);
-        assertThat(exception.attemptCount()).isEqualTo(2);
+        assertThat(exception).hasMessage("boom");
     }
 
     @Test
     void should_propagateOriginalRuntimeException_when_patternDoesNotWrap() {
         Resilient passthrough = new Resilient() {
             @Override
-            public <T> T call(Operation<T> operation) throws ResilientException {
+            public <T, X extends Exception> T call(Operation<T, X> operation) throws X {
                 return operation.execute();
-            }
-
-            @Override
-            public <T> Outcome<T> outcome(Operation<T> operation) {
-                try {
-                    return new Outcome.Success<>(operation.execute());
-                } catch (Exception e) {
-                    return new Outcome.Failure<>(e);
-                }
             }
         };
 
@@ -236,20 +223,11 @@ class PolicyTest {
     }
 
     @Test
-    void should_returnFailureWithOriginalCause_when_outcomeMethodUsedWithNonResilientException() {
+    void should_returnFailureWithOriginalCause_when_operationFailsAndOutcomeUsed() {
         var passthroughPattern = new Resilient() {
             @Override
-            public <T> T call(Operation<T> operation) throws ResilientException {
+            public <T, X extends Exception> T call(Operation<T, X> operation) throws X {
                 return operation.execute();
-            }
-
-            @Override
-            public <T> Outcome<T> outcome(Operation<T> operation) {
-                try {
-                    return new Outcome.Success<>(operation.execute());
-                } catch (Exception e) {
-                    return new Outcome.Failure<>(e);
-                }
             }
         };
 
@@ -305,20 +283,11 @@ class PolicyTest {
     private static Resilient recordingPattern(List<String> callOrder, String name) {
         return new Resilient() {
             @Override
-            public <T> T call(Operation<T> operation) throws ResilientException {
+            public <T, X extends Exception> T call(Operation<T, X> operation) throws X {
                 callOrder.add(name + "-before");
-                try {
-                    var result = operation.execute();
-                    callOrder.add(name + "-after");
-                    return result;
-                } catch (Exception e) {
-                    throw new ResilientException(name + " failed", e);
-                }
-            }
-
-            @Override
-            public <T> Outcome<T> outcome(Operation<T> operation) {
-                throw new UnsupportedOperationException();
+                var result = operation.execute();
+                callOrder.add(name + "-after");
+                return result;
             }
         };
     }

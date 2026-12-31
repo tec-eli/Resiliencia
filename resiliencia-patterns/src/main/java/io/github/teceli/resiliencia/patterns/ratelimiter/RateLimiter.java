@@ -1,13 +1,11 @@
 package io.github.teceli.resiliencia.patterns.ratelimiter;
 
-import io.github.teceli.resiliencia.core.api.Outcome;
 import io.github.teceli.resiliencia.core.api.PatternKind;
 import io.github.teceli.resiliencia.core.api.Resilient;
-import io.github.teceli.resiliencia.core.api.ResilientException;
-import io.github.teceli.resiliencia.core.api.ResilientTimeoutException;
 import io.github.teceli.resiliencia.core.spi.Clock;
 import io.github.teceli.resiliencia.core.spi.EventStream;
 import io.github.teceli.resiliencia.patterns.internal.EventEmitter;
+import io.github.teceli.resiliencia.patterns.internal.Failures;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -115,41 +113,33 @@ public final class RateLimiter implements Resilient {
         return PatternKind.RATE_LIMITER;
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * @throws RateLimitExceededException if the limit was reached and the next window does not open
+     *                                    within the maximum wait
+     */
     @Override
-    public <T> T call(Operation<T> operation) throws ResilientException {
-        return switch (outcome(operation)) {
-            case Outcome.Success<T>(T value) -> value;
-            // outcome() never produces TimedOut; the case exists only for exhaustiveness
-            // over the sealed Outcome.
-            case Outcome.TimedOut<T>(var timeout) -> throw new ResilientTimeoutException(timeout);
-            case Outcome.Failure<T>(RuntimeException cause) -> throw cause;
-            case Outcome.Failure<T>(Throwable cause) ->
-                    throw new ResilientException("Operation failed inside rate limiter", cause);
-        };
-    }
-
-    @Override
-    public <T> Outcome<T> outcome(Operation<T> operation) {
+    public <T, X extends Exception> T call(Operation<T, X> operation) throws X {
+        Failures.throwIfInterrupted();
         AcquireOutcome acquireOutcome;
         try {
             acquireOutcome = tryAcquire();
         } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return new Outcome.Failure<>(
-                    new ResilientException("Interrupted while waiting for a rate limiter permit", e));
+            throw Failures.cancelledWhileWaiting("a rate limiter permit");
         }
 
         if (!acquireOutcome.acquired()) {
             events.emit(new RateLimiterEvent.Rejected(clock.instant(), name, acquireOutcome.estimatedWait()));
-            return new Outcome.Failure<>(
-                    new RateLimitExceededException(name, limit, config.period(), config.maxWait()));
+            throw new RateLimitExceededException(name, limit, config.period(), config.maxWait());
         }
 
         events.emit(new RateLimiterEvent.Permitted(clock.instant(), name, acquireOutcome.remainingPermits()));
         try {
-            return new Outcome.Success<>(operation.execute());
+            return operation.execute();
         } catch (Exception e) {
-            return new Outcome.Failure<>(e);
+            Failures.throwIfInterruption(e);
+            throw e;
         }
     }
 

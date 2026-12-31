@@ -40,12 +40,12 @@ class ResilientAnnotationAutoConfigurationTest {
         Resilient orderRetry() {
             return new Resilient() {
                 @Override
-                public <T> T call(Operation<T> operation) {
+                public <T, X extends Exception> T call(Operation<T, X> operation) throws X {
                     return operation.execute();
                 }
 
                 @Override
-                public <T> Outcome<T> outcome(Operation<T> operation) {
+                public <T, X extends Exception> Outcome<T> outcome(Operation<T, X> operation) {
                     throw new UnsupportedOperationException("not used by this test");
                 }
             };

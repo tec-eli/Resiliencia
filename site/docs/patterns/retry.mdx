@@ -24,14 +24,16 @@ import useBaseUrl from '@docusaurus/useBaseUrl';
 - **Attempt** — the operation runs.
 - **Success** — returns immediately; a `Success` event is emitted and no further attempts are made.
 - **Failure** — an `AttemptFailed` event is emitted, then `shouldRetry` is tested against the thrown exception.
-- **Not retryable** — `shouldRetry` returns `false` → a `Rejected` event is emitted and `RetryRejectedException` is
-  thrown, even if this was the last available attempt.
+- **Not retryable** — `shouldRetry` returns `false` → a `Rejected` event is emitted and the failure is
+  thrown unchanged, even if this was the last available attempt.
 - **Retryable, but out of budget** — the attempt count has reached `maxAttempts`, or the overall deadline has
-  already elapsed → an `Exhausted` event is emitted and `RetryExhaustedException` is thrown.
+  already elapsed → an `Exhausted` event is emitted and the failure of the last attempt is thrown
+  unchanged. If that attempt was rejected before running, the failure of the last attempt that ran is thrown instead.
 - **Retryable, budget remains** — the loop sleeps for the current backoff delay (with jitter applied and
   `maxDelay` clamping it), then grows the delay by `backoffMultiplier` and tries again.
-- **Interrupted during the sleep** — the thread's interrupt status is restored, an `Interrupted` event is emitted,
-  and `RetryInterruptedException` is thrown carrying the failure that was about to be retried.
+- **Interrupted, during an attempt or the sleep** — the call is cancelled: the interrupt status is left set, an
+  `Interrupted` event is emitted, and `CancelledException` is thrown with the last failure as its cause. A cancelled
+  call is never retried, whatever `shouldRetry` says.
 - **Deadline check after the sleep** — if the overall deadline passed while sleeping, the loop stops as Exhausted
   without making another attempt.
 
@@ -58,8 +60,7 @@ already in progress, which stays a per-attempt `Timeout`'s responsibility. Once 
 if the attempt budget itself had run out.
 
 `shouldRetry` is evaluated before the attempt count and the deadline are checked. This means a non-retryable
-exception always produces `RetryRejectedException`, even on the last attempt, rather than being reported as
-`RetryExhaustedException`. By default, `shouldRetry` retries only `IOException`, `UncheckedIOException` and their
+exception always emits `Rejected`, even on the last attempt, rather than `Exhausted`. By default, `shouldRetry` retries only `IOException`, `UncheckedIOException` and their
 subclasses — other exceptions are treated as permanent failures. The cause chain is not inspected.
 
 </div>
@@ -108,16 +109,13 @@ configuration can be shared by several instances. Each instance keeps its own st
   timestamp, name, attempt number, the rejected exception.
 - **Exhausted** — all attempts failed, whether because `maxAttempts` was reached or the overall deadline elapsed.
   Carries: timestamp, name, total attempts, the last exception.
-- **Interrupted** — the thread was interrupted while waiting for a backoff delay. Carries: timestamp, name, attempt
-  number, the last real failure (not the interrupt itself).
+- **Interrupted** — the thread was interrupted during an attempt or a backoff delay. Carries: timestamp, name, attempt
+  number, the last failure.
 
 <div style={{marginTop: '1rem'}}>
-  Throws <code>RetryExhaustedException</code> when the attempt budget or overall deadline runs out — produced from
-  the Exhausted path. Throws <code>RetryRejectedException</code> when <code>shouldRetry</code> declines to retry —
-  produced from the Rejected path. Throws <code>RetryInterruptedException</code> when the thread is interrupted
-  during a backoff wait — produced from the Interrupted path. All three carry <code>attemptCount</code> (total
-  attempts made, including the first) and the relevant failure via <code>getCause()</code>; only <code>call()</code>
-  throws them — <code>outcome()</code> instead returns a <code>Failure</code> outcome wrapping the same cause.
+  Retry has no exceptions of its own for a failed operation: <code>call()</code> throws the failure of the last attempt
+  that ran. Subscribe to <code>events()</code> to know how many attempts were made and why the loop stopped. Throws
+  <code>CancelledException</code> when the thread is interrupted.
 </div>
 
 </div>

@@ -2,6 +2,7 @@ package io.github.teceli.resiliencia.patterns.circuitbreaker;
 
 import java.io.UncheckedIOException;
 import java.io.IOException;
+import io.github.teceli.resiliencia.core.api.CancelledException;
 import io.github.teceli.resiliencia.core.api.Outcome;
 import io.github.teceli.resiliencia.core.api.PatternKind;
 import io.github.teceli.resiliencia.core.spi.Clock;
@@ -68,6 +69,20 @@ class CircuitBreakerPatternTest {
         }
 
         assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Open.class);
+    }
+
+    @Test
+    void should_notRecordCall_when_operationThrowsInterruptedException() {
+        var circuitBreaker = CircuitBreaker.of("test", CircuitBreakerConfig.defaults().withSlidingWindowSize(1));
+
+        var outcome = circuitBreaker.outcome(() -> {
+            throw new InterruptedException("cancelled");
+        });
+
+        assertThat(Thread.interrupted()).isTrue();
+        assertThat(outcome).isInstanceOfSatisfying(Outcome.Failure.class,
+                failure -> assertThat(failure.cause()).isInstanceOf(CancelledException.class));
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Closed.class);
     }
 
     @Test

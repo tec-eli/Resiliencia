@@ -1,7 +1,6 @@
 package io.github.teceli.resiliencia.examples;
 
 import io.github.teceli.resiliencia.compose.Policy;
-import io.github.teceli.resiliencia.core.api.ResilientException;
 import io.github.teceli.resiliencia.patterns.retry.Retry;
 import io.github.teceli.resiliencia.patterns.retry.RetryConfig;
 import io.github.teceli.resiliencia.patterns.retry.RetryEvent;
@@ -16,7 +15,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  *
  * <ol>
  *   <li>Success after a transient failure</li>
- *   <li>Retry exhaustion</li>
+ *   <li>Retry exhaustion: the exception of the last attempt comes out unchanged</li>
  *   <li>Observing retry events through a listener</li>
  * </ol>
  */
@@ -65,7 +64,7 @@ public final class RetryExample {
             });
             log.info(RESULT, result);
             log.info(TOTAL_ATTEMPTS, attempts.get());
-        } catch (ResilientException e) {
+        } catch (IllegalStateException e) {
             log.warn(FAILURE, e.getMessage());
         }
     }
@@ -87,7 +86,7 @@ public final class RetryExample {
                 throw new IllegalStateException("Always fails (attempt " + attempts.incrementAndGet() + ")");
             });
             log.info(RESULT, result);
-        } catch (ResilientException e) {
+        } catch (IllegalStateException e) {
             log.warn(FAILURE, e.getMessage());
             log.info(TOTAL_ATTEMPTS, attempts.get());
         }
@@ -123,7 +122,7 @@ public final class RetryExample {
                 return "Success!";
             });
             log.info(RESULT, result);
-        } catch (ResilientException e) {
+        } catch (IllegalStateException e) {
             log.warn(FAILURE, e.getMessage());
         }
     }
