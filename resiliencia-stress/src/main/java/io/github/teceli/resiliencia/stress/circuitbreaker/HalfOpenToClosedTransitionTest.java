@@ -35,7 +35,7 @@ public class HalfOpenToClosedTransitionTest {
     private final AtomicInteger closedCount = new AtomicInteger(0);
     private final ManualClock clock = ManualClock.create();
 
-    private final CircuitBreaker breaker = CircuitBreaker.of("stress-halfopen-to-closed")
+    private final CircuitBreaker<String> breaker = CircuitBreaker.<String>of("stress-halfopen-to-closed")
         .withSlidingWindowSize(1)
         .withFailureRateThreshold(0.5)
         .withWaitDurationInOpenState(WAIT_DURATION)

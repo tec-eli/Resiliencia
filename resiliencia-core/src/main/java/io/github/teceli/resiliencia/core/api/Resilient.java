@@ -8,14 +8,13 @@ import java.util.concurrent.CompletableFuture;
 /**
  * Base interface for all resilience patterns.
  * Patterns implement this to provide call execution with resilience guarantees.
- * The result type belongs to each call, so one instance can protect operations with different result types.
  */
-public interface Resilient {
+public interface Resilient<T> {
     /**
      * Execute an operation with resilience guarantees.
      * May throw ResilienciaException or a specific pattern exception.
      */
-    <T> T call(Operation<T> operation) throws ResilientException;
+    T call(Operation<T> operation) throws ResilientException;
 
     /**
      * Execute an operation and capture the result or failure as an Outcome.
@@ -24,7 +23,7 @@ public interface Resilient {
      * instead of being captured as a Failure: fatal JVM conditions (e.g. {@code OutOfMemoryError})
      * should not be treated as a recoverable result.
      */
-    <T> Outcome<T> outcome(Operation<T> operation);
+    Outcome<T> outcome(Operation<T> operation);
 
     /**
      * Execute an operation asynchronously on a new virtual thread and return a handle to its
@@ -38,7 +37,7 @@ public interface Resilient {
      * through whichever pattern is currently blocking — a Timeout wait, a Retry backoff, a
      * Bulkhead or RateLimiter permit wait — including across a full Policy chain.
      */
-    default <T> CompletableFuture<T> callAsync(Operation<T> operation) {
+    default CompletableFuture<T> callAsync(Operation<T> operation) {
         Objects.requireNonNull(operation, "operation must not be null");
         var future = new CompletableFuture<T>();
         var worker = Thread.ofVirtual().name(AsyncThreadNaming.next()).start(() -> {

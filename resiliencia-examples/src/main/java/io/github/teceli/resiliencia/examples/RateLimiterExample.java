@@ -29,7 +29,7 @@ public final class RateLimiterExample {
     public static void main(String[] args) {
         log.info("=== RateLimiter ===");
 
-        var limiter = RateLimiter.of("public-api", LIMIT, PERIOD)
+        var limiter = RateLimiter.<String>of("public-api", LIMIT, PERIOD)
                 .withListener(event -> {
                     if (event instanceof RateLimiterEvent.Permitted permitted) {
                         log.info("Permitted, {} permits remaining", permitted.remainingPermits());
@@ -43,7 +43,7 @@ public final class RateLimiterExample {
         exampleOutcome(limiter);
     }
 
-    static void exampleWithinLimit(RateLimiter limiter) {
+    static void exampleWithinLimit(RateLimiter<String> limiter) {
         log.info("Example 1: Calls within the limit");
 
         for (var i = 1; i <= LIMIT; i++) {
@@ -51,7 +51,7 @@ public final class RateLimiterExample {
         }
     }
 
-    static void exampleRejected(RateLimiter limiter) {
+    static void exampleRejected(RateLimiter<String> limiter) {
         log.info("Example 2: Call beyond the limit");
 
         try {
@@ -61,7 +61,7 @@ public final class RateLimiterExample {
         }
     }
 
-    static void exampleOutcome(RateLimiter limiter) {
+    static void exampleOutcome(RateLimiter<String> limiter) {
         log.info("Example 3: Outcome instead of exceptions");
 
         var outcome = limiter.outcome(() -> "never runs");

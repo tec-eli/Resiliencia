@@ -22,7 +22,7 @@ constraint, which breaks the existing separation of concerns between `patterns` 
 This is a legal dependency: `metrics` sits above `compose` in the module layering (`core` →
 `patterns`/`compose` → `metrics` → `micrometer`/`opentelemetry`), and a higher-layer module
 depending on a lower one doesn't introduce a cycle — `compose` still depends only on `core` (via
-`Resilient` and `ResilienceEvent`), never on `patterns` or `metrics`.
+`Resilient<T>` and `ResilienceEvent`), never on `patterns` or `metrics`.
 
 **Rejected alternative:** keep `metrics` dependent only on `patterns`/`core` and surface Policy's
 validation warnings as a `patterns`-level event instead. Rejected — it relocates event ownership
@@ -356,7 +356,7 @@ this observable by `ResilienceMetricsListener`, `Policy` carries:
 
 - A `List<ResilienceEvent.Listener>` field, propagated through `.and(...)` the same way `patterns`
   is already propagated.
-- A `Policy withListener(ResilienceEvent.Listener listener)` wither, mirroring every pattern's
+- A `Policy<T> withListener(ResilienceEvent.Listener listener)` wither, mirroring every pattern's
   own `withListener(...)`.
 - `PolicyValidationWarning(Instant timestamp, PatternKind outer, PatternKind inner, String problem,
   String suggestedFix) implements ResilienceEvent` (`patternName()` returns `"policy"`), emitted to
@@ -543,10 +543,10 @@ All `withListener()` implementations across `patterns` and `Policy` share the id
 plain, append-only `List`, no `equals()`-based check:
 
 ```java
-public Bulkhead withListener(ResilienceEvent.Listener listener) {
+public Bulkhead<T> withListener(ResilienceEvent.Listener listener) {
     var newListeners = new ArrayList<>(listeners);
     newListeners.add(listener);
-    return new Bulkhead(name, maxConcurrentCalls, maxWait, newListeners, clock);
+    return new Bulkhead<>(name, maxConcurrentCalls, maxWait, newListeners, clock);
 }
 ```
 

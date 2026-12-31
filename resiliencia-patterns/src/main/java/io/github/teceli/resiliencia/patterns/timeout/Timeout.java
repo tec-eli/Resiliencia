@@ -32,8 +32,8 @@ import java.util.concurrent.atomic.AtomicReference;
  * Immutable and reusable: each {@code withX} method returns a new, independently usable
  * {@code Timeout} instance rather than mutating this one.
  */
-public record Timeout(String name, Duration timeout, boolean cancelOnTimeout,
-                          List<ResilienceEvent.Listener> listeners, Clock clock) implements Resilient {
+public record Timeout<T>(String name, Duration timeout, boolean cancelOnTimeout,
+                          List<ResilienceEvent.Listener> listeners, Clock clock) implements Resilient<T> {
 
     private static final Logger log = LoggerFactory.getLogger(Timeout.class);
     private static final boolean DEFAULT_CANCEL_ON_TIMEOUT = true;
@@ -56,15 +56,15 @@ public record Timeout(String name, Duration timeout, boolean cancelOnTimeout,
      * @param name identifier used in every {@link TimeoutEvent} emitted by this instance. Not
      *             enforced unique across instances — there is no global registry to check against.
      */
-    public static Timeout of(String name, Duration timeout) {
-        return new Timeout(name, timeout, DEFAULT_CANCEL_ON_TIMEOUT, List.of(), Clock.systemClock());
+    public static <T> Timeout<T> of(String name, Duration timeout) {
+        return new Timeout<>(name, timeout, DEFAULT_CANCEL_ON_TIMEOUT, List.of(), Clock.systemClock());
     }
 
     /**
      * How long the caller waits before the operation is considered timed out. Must be positive.
      */
-    public Timeout withTimeout(Duration timeout) {
-        return new Timeout(name, timeout, cancelOnTimeout, listeners, clock);
+    public Timeout<T> withTimeout(Duration timeout) {
+        return new Timeout<>(name, timeout, cancelOnTimeout, listeners, clock);
     }
 
     /**
@@ -73,26 +73,26 @@ public record Timeout(String name, Duration timeout, boolean cancelOnTimeout,
      * still receives the timeout exception immediately either way — useful when the operation
      * holds resources that must be released cleanly rather than abandoned mid-interruption.
      */
-    public Timeout withCancelOnTimeout(boolean cancelOnTimeout) {
-        return new Timeout(name, timeout, cancelOnTimeout, listeners, clock);
+    public Timeout<T> withCancelOnTimeout(boolean cancelOnTimeout) {
+        return new Timeout<>(name, timeout, cancelOnTimeout, listeners, clock);
     }
 
     /**
      * Add a listener notified of every {@link TimeoutEvent} emitted by this instance. Listener
      * exceptions are logged and otherwise ignored — a broken listener never affects the outcome.
      */
-    public Timeout withListener(ResilienceEvent.Listener listener) {
+    public Timeout<T> withListener(ResilienceEvent.Listener listener) {
         Objects.requireNonNull(listener, "listener must not be null");
         var newListeners = new ArrayList<>(listeners);
         newListeners.add(listener);
-        return new Timeout(name, timeout, cancelOnTimeout, newListeners, clock);
+        return new Timeout<>(name, timeout, cancelOnTimeout, newListeners, clock);
     }
 
     /**
      * Use a custom {@link Clock} instead of the system clock for event timestamps.
      */
-    public Timeout withClock(Clock clock) {
-        return new Timeout(name, timeout, cancelOnTimeout, listeners, clock);
+    public Timeout<T> withClock(Clock clock) {
+        return new Timeout<>(name, timeout, cancelOnTimeout, listeners, clock);
     }
 
     @Override
@@ -106,7 +106,7 @@ public record Timeout(String name, Duration timeout, boolean cancelOnTimeout,
     }
 
     @Override
-    public <T> T call(Operation<T> operation) throws ResilientException {
+    public T call(Operation<T> operation) throws ResilientException {
         return switch (outcome(operation)) {
             case Outcome.Success<T>(T value) -> value;
             case Outcome.TimedOut<T> timedOut -> throw new ResilientTimeoutException(timedOut.timeout());
@@ -117,7 +117,7 @@ public record Timeout(String name, Duration timeout, boolean cancelOnTimeout,
     }
 
     @Override
-    public <T> Outcome<T> outcome(Operation<T> operation) {
+    public Outcome<T> outcome(Operation<T> operation) {
         var startNanos = clock.nanoTime();
         var result = new AtomicReference<Outcome<T>>();
         var error = new AtomicReference<Error>();

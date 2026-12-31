@@ -1,6 +1,6 @@
 # resiliencia-core
 
-Foundational contracts shared by every other module: `Resilient`, `Outcome<T>`, `ResilientException`, and the
+Foundational contracts shared by every other module: `Resilient<T>`, `Outcome<T>`, `ResilientException`, and the
 `ResilienceEvent` SPI.
 
 This module has **no dependencies** beyond the JDK (virtual threads baseline, Java 21+) and defines no
@@ -8,7 +8,7 @@ resilience behavior itself — no Retry, no CircuitBreaker, nothing pattern-spec
 
 ## Scope
 
-- `Resilient` — the functional contract every pattern and `Policy` implement to expose `call()`,
+- `Resilient<T>` — the functional contract every pattern and `Policy` implement to expose `call()`,
   `callAsync()`, `outcome()`.
 - `Outcome<T>` — sealed result type with three variants: `Success`, `Failure`, and `TimedOut`.
 - `ResilientException` — root unchecked exception; every pattern-specific exception extends it.

@@ -21,10 +21,10 @@ class PolicyCancellationTest {
 
     @Test
     void should_keepCircuitClosed_when_callersCancelThroughRetryAndTimeout() throws InterruptedException {
-        var circuitBreaker = CircuitBreaker.of("breaker").withSlidingWindowSize(5);
+        var circuitBreaker = CircuitBreaker.<String>of("breaker").withSlidingWindowSize(5);
         var policy = Policy.compose(circuitBreaker)
-                .and(Retry.create("retry").withShouldRetry(e -> true))
-                .and(Timeout.of("timeout", LONG));
+                .and(Retry.<String>create("retry").withShouldRetry(e -> true))
+                .and(Timeout.<String>of("timeout", LONG));
 
         for (int i = 0; i < 5; i++) {
             cancelWhileRunning(policy);
@@ -36,7 +36,7 @@ class PolicyCancellationTest {
     @Test
     void should_openCircuit_when_outerTimeoutInterruptsAHungCall() throws InterruptedException {
         var opened = new CountDownLatch(1);
-        var policy = Policy.compose(Timeout.of("timeout", SHORT)).and(breakerSignalling(opened));
+        var policy = Policy.compose(Timeout.<String>of("timeout", SHORT)).and(breakerSignalling(opened));
 
         policy.outcome(() -> blockUntilInterrupted(new CountDownLatch(1)));
 
@@ -46,8 +46,8 @@ class PolicyCancellationTest {
     @Test
     void should_openCircuit_when_outerTimeoutExpiresThroughAnInnerTimeout() throws InterruptedException {
         var opened = new CountDownLatch(1);
-        var policy = Policy.compose(Timeout.of("outer", SHORT))
-                .and(Timeout.of("inner", LONG))
+        var policy = Policy.compose(Timeout.<String>of("outer", SHORT))
+                .and(Timeout.<String>of("inner", LONG))
                 .and(breakerSignalling(opened));
 
         policy.outcome(() -> blockUntilInterrupted(new CountDownLatch(1)));
@@ -55,15 +55,15 @@ class PolicyCancellationTest {
         assertThat(opened.await(5, TimeUnit.SECONDS)).isTrue();
     }
 
-    private static CircuitBreaker breakerSignalling(CountDownLatch opened) {
-        return CircuitBreaker.of("breaker").withSlidingWindowSize(1).withListener(event -> {
+    private static CircuitBreaker<String> breakerSignalling(CountDownLatch opened) {
+        return CircuitBreaker.<String>of("breaker").withSlidingWindowSize(1).withListener(event -> {
             if (event instanceof CircuitBreakerEvent.Opened) {
                 opened.countDown();
             }
         });
     }
 
-    private static void cancelWhileRunning(Policy policy) throws InterruptedException {
+    private static void cancelWhileRunning(Policy<String> policy) throws InterruptedException {
         var started = new CountDownLatch(1);
         var caller = Thread.ofVirtual().start(() -> policy.outcome(() -> blockUntilInterrupted(started)));
         assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();

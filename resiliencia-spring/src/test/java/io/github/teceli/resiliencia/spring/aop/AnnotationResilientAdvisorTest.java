@@ -24,7 +24,7 @@ class AnnotationResilientAdvisorTest {
     private BeanFactory beanFactory;
 
     @Mock
-    private Resilient resilient;
+    private Resilient<Object> resilient;
 
     interface Greeter {
         String greet();

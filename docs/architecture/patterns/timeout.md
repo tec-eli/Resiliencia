@@ -70,7 +70,7 @@ instead, and the `Error`'s eventual disposition is only reported best-effort via
   pattern type, independent of instance.
 
 Added for consistency with the other four patterns — see `docs/architecture/metrics/metrics.md`'s "Identity"
-section. This is a breaking change to every existing `Timeout.of(timeout)` call site.
+section. This is a breaking change to every existing `Timeout.<T>of(timeout)` call site.
 
 ---
 

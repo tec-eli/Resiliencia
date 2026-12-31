@@ -42,11 +42,11 @@ public final class PolicyExample {
 
         var attempts = new AtomicInteger();
 
-        var retry = Retry.create("outer-retry")
+        var retry = Retry.<String>create("outer-retry")
                 .withMaxAttempts(MAX_ATTEMPTS)
                 .withInitialDelay(INITIAL_DELAY_MS)
                 .withShouldRetry(error -> true);
-        var timeout = Timeout.of("per-attempt", Duration.ofMillis(100));
+        var timeout = Timeout.<String>of("per-attempt", Duration.ofMillis(100));
 
         // First attempt is too slow and times out; the second one succeeds
         var policy = Policy.compose(retry).and(timeout);
@@ -63,9 +63,9 @@ public final class PolicyExample {
     static void exampleOptimumOrder() {
         log.info("Example 2: useOptimumOrder");
 
-        var retry = Retry.create("retry").withMaxAttempts(MAX_ATTEMPTS).withInitialDelay(INITIAL_DELAY_MS);
-        var timeout = Timeout.of("timeout", Duration.ofSeconds(1));
-        var breaker = CircuitBreaker.of("breaker");
+        var retry = Retry.<String>create("retry").withMaxAttempts(MAX_ATTEMPTS).withInitialDelay(INITIAL_DELAY_MS);
+        var timeout = Timeout.<String>of("timeout", Duration.ofSeconds(1));
+        var breaker = CircuitBreaker.<String>of("breaker");
 
         // Passed in arbitrary order; the policy runs them as CircuitBreaker -> Retry -> Timeout
         var policy = Policy.useOptimumOrder(timeout, retry, breaker);
@@ -76,8 +76,8 @@ public final class PolicyExample {
     static void exampleInvalidOrder() {
         log.info("Example 3: Invalid order is rejected");
 
-        var retry = Retry.create("retry");
-        var breaker = CircuitBreaker.of("breaker");
+        var retry = Retry.<String>create("retry");
+        var breaker = CircuitBreaker.<String>of("breaker");
 
         try {
             Policy.compose(retry).and(breaker);

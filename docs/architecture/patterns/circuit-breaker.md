@@ -156,11 +156,6 @@ predicate never turns a successful call into a reported failure. If the predicat
 logged as a warning. If it throws an `Error`, the call is recorded as successful first and the `Error` then
 propagates.
 
-The result predicate is configured with the result type it applies to,
-`withRecordOnResult(Response.class, r -> r.status() >= 500)`, because one circuit can protect calls with different result
-types. A result of any other type, or `null`, is never tested and counts as successful. Only one predicate is active: a
-later call replaces it.
-
 `Error` is never matched by `recordOn`/`ignoreOn` — it isn't a business failure. A `java.lang.Error` signals a
 condition the JVM itself may not recover from, so it is never wrapped into `Outcome.Failure` or evaluated against
 these filters; it always propagates uncaught on the calling thread (library-wide convention, see "Error handling" in
@@ -189,7 +184,7 @@ transition that call triggers is still evaluated: a HalfOpen test call is never 
 | `maxWaitDurationInHalfOpenState` | no      | Wait for test calls once all permits are issued. Must be > 0, not null. Default: 60s     |
 | `recordOn`                      | no       | Exception types that count as failures. Default: any Exception                           |
 | `ignoreOn`                      | no       | Exception types that are not recorded                                                    |
-| `recordOnResult`                | no       | Result type and predicate — record a failure based on return value                       |
+| `recordOnResult`                | no       | Predicate — record a failure based on return value                                       |
 | `withListener()`                | no       | Subscribe to circuit events (e.g. Opened, Closed, CallRecorded)                          |
 | `withClock()`                   | no       | Use custom Clock instead of system (mainly for testing)                                  |
 | `state()`                       | inspect  | Get current state (Closed/Open/HalfOpen) with remaining wait                             |

@@ -29,7 +29,7 @@ import java.util.stream.Collectors;
  * Example: Policy.compose(circuitBreaker).and(retry).call(op) checks the circuit breaker first;
  * retry sits inside it, closest to the operation.
  */
-public final class Policy implements Resilient {
+public final class Policy<T> implements Resilient<T> {
     private static final Logger log = LoggerFactory.getLogger(Policy.class);
     private static final String PATTERN_MUST_NOT_BE_NULL = "Pattern must not be null";
 
@@ -44,11 +44,11 @@ public final class Policy implements Resilient {
      * code needs to change.
      */
     private record OrderingRule(PatternKind outer, PatternKind inner, Severity severity,
-                                String problem, String suggestedFix, Predicate<Resilient> suppressWhen) {
+                                String problem, String suggestedFix, Predicate<Resilient<?>> suppressWhen) {
         enum Severity { ERROR, WARN }
     }
 
-    private static final Predicate<Resilient> NEVER_SUPPRESS = pattern -> false;
+    private static final Predicate<Resilient<?>> NEVER_SUPPRESS = pattern -> false;
 
     private static final List<OrderingRule> ORDERING_RULES = List.of(
             new OrderingRule(PatternKind.RETRY, PatternKind.CIRCUIT_BREAKER, OrderingRule.Severity.ERROR,
@@ -105,10 +105,10 @@ public final class Policy implements Resilient {
                             + "BulkheadFullException",
                     NEVER_SUPPRESS));
 
-    private final List<Resilient> patterns;
+    private final List<Resilient<T>> patterns;
     private final List<ResilienceEvent.Listener> listeners;
 
-    private Policy(List<Resilient> patterns, List<ResilienceEvent.Listener> listeners) {
+    private Policy(List<Resilient<T>> patterns, List<ResilienceEvent.Listener> listeners) {
         if (patterns.isEmpty()) {
             throw new InvalidPolicyException(
                     "Policy must have at least one pattern",
@@ -121,9 +121,9 @@ public final class Policy implements Resilient {
     /**
      * Create a policy with a single pattern. This pattern becomes the outermost layer.
      */
-    public static Policy compose(Resilient pattern) {
+    public static <T> Policy<T> compose(Resilient<T> pattern) {
         Objects.requireNonNull(pattern, "pattern must not be null");
-        return new Policy(List.of(pattern), List.of());
+        return new Policy<>(List.of(pattern), List.of());
     }
 
     /**
@@ -138,12 +138,12 @@ public final class Policy implements Resilient {
      *
      * @throws InvalidPolicyException if the resulting ordering is known to be broken at runtime
      */
-    public Policy and(Resilient pattern) {
+    public Policy<T> and(Resilient<T> pattern) {
         Objects.requireNonNull(pattern, PATTERN_MUST_NOT_BE_NULL);
         validateOrdering(pattern);
         var newPatterns = new ArrayList<>(patterns);
         newPatterns.add(pattern);
-        return new Policy(newPatterns, listeners);
+        return new Policy<>(newPatterns, listeners);
     }
 
     /**
@@ -154,11 +154,11 @@ public final class Policy implements Resilient {
      * the SLF4J log, which always fires regardless. Listener exceptions are logged and otherwise
      * ignored — a broken listener never affects the outcome.
      */
-    public Policy withListener(ResilienceEvent.Listener listener) {
+    public Policy<T> withListener(ResilienceEvent.Listener listener) {
         Objects.requireNonNull(listener, "listener must not be null");
         var newListeners = new ArrayList<>(listeners);
         newListeners.add(listener);
-        return new Policy(patterns, newListeners);
+        return new Policy<>(patterns, newListeners);
     }
 
     /**
@@ -170,14 +170,15 @@ public final class Policy implements Resilient {
      * {@code compose(...).and(...)} chain produces, and goes through the same ordering guardrail.
      * The sort is stable: patterns of the same kind keep the relative order they were passed in.
      */
-    public static Policy useOptimumOrder(Resilient... patterns) {
+    @SafeVarargs
+    public static <T> Policy<T> useOptimumOrder(Resilient<T>... patterns) {
         Objects.requireNonNull(patterns, PATTERN_MUST_NOT_BE_NULL);
         if (patterns.length == 0) {
             throw new InvalidPolicyException(
                     "Policy must have at least one pattern",
                     "Call Policy.useOptimumOrder(patterns) with at least one Resilient pattern");
         }
-        var sorted = new ArrayList<Resilient>(patterns.length);
+        var sorted = new ArrayList<Resilient<T>>(patterns.length);
         for (var pattern : patterns) {
             sorted.add(Objects.requireNonNull(pattern, PATTERN_MUST_NOT_BE_NULL));
         }
@@ -220,7 +221,7 @@ public final class Policy implements Resilient {
      * {@link PolicyValidationWarning} to the currently-registered listeners, in addition to,
      * not instead of, the SLF4J {@code WARN} log — the log always fires regardless of listeners.
      */
-    private void validateOrdering(Resilient newPattern) {
+    private void validateOrdering(Resilient<T> newPattern) {
         Set<PatternKind> outerKinds = patterns.stream()
                 .flatMap(outer -> flattenKinds(outer).stream())
                 .collect(Collectors.toSet());
@@ -254,8 +255,8 @@ public final class Policy implements Resilient {
      * The set of {@link PatternKind}s a pattern actually contributes to a chain: its own kind, or
      * — if it is itself a nested {@code Policy} — the flattened kinds of everything inside it.
      */
-    private static List<PatternKind> flattenKinds(Resilient pattern) {
-        if (pattern instanceof Policy nested) {
+    private static <T> List<PatternKind> flattenKinds(Resilient<T> pattern) {
+        if (pattern instanceof Policy<T> nested) {
             return nested.patterns.stream()
                     .flatMap(inner -> flattenKinds(inner).stream())
                     .toList();
@@ -285,7 +286,7 @@ public final class Policy implements Resilient {
      * @throws ResilientException if the operation fails after passing through the pattern chain
      */
     @Override
-    public <T> T call(Operation<T> operation) throws ResilientException {
+    public T call(Operation<T> operation) throws ResilientException {
         try {
             return buildChain(operation, 0).execute();
         } catch (RuntimeException e) {
@@ -302,7 +303,7 @@ public final class Policy implements Resilient {
      * failure keeps the exception that {@link #call} would throw.
      */
     @Override
-    public <T> Outcome<T> outcome(Operation<T> operation) {
+    public Outcome<T> outcome(Operation<T> operation) {
         try {
             return new Outcome.Success<>(buildChain(operation, 0).execute());
         } catch (Exception e) {
@@ -326,7 +327,7 @@ public final class Policy implements Resilient {
      * Pattern 0 (the first one composed) is outermost and executes first;
      * the last pattern added wraps the original operation directly.
      */
-    private <T> Operation<T> buildChain(Operation<T> innerOp, int patternIndex) {
+    private Operation<T> buildChain(Operation<T> innerOp, int patternIndex) {
         if (patternIndex == patterns.size()) {
             return innerOp;
         }

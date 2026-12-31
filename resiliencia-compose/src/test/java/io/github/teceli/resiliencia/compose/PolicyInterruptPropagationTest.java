@@ -60,7 +60,7 @@ class PolicyInterruptPropagationTest {
         var abandonedWorkerFailed = new CountDownLatch(1);
         var abandonedCause = new AtomicReference<Throwable>();
 
-        var retry = Retry.create("retry-under-test")
+        var retry = Retry.<String>create("retry-under-test")
                 .withMaxAttempts(3)
                 .withInitialDelay(2_000)
                 .withShouldRetry(e -> true)
@@ -69,7 +69,7 @@ class PolicyInterruptPropagationTest {
                         retryInterrupted.countDown();
                     }
                 });
-        var timeout = Timeout.of("timeout-under-test", SHORT_TIMEOUT)
+        var timeout = Timeout.<String>of("timeout-under-test", SHORT_TIMEOUT)
                 .withListener(event -> {
                     if (event instanceof TimeoutEvent.AbandonedWorkerFailed abandoned) {
                         abandonedCause.set(abandoned.cause());
@@ -112,7 +112,7 @@ class PolicyInterruptPropagationTest {
         var abandonedCause = new AtomicReference<Throwable>();
         var innerOperationRan = new AtomicBoolean(false);
 
-        var bulkhead = Bulkhead.of("policy-interrupt-propagation-test", 1)
+        var bulkhead = Bulkhead.<String>of("policy-interrupt-propagation-test", 1)
                 .withMaxWait(Duration.ofSeconds(5))
                 .withListener(event -> {
                     if (event instanceof BulkheadEvent.Permitted) {
@@ -129,7 +129,7 @@ class PolicyInterruptPropagationTest {
         try {
             assertThat(awaitLatch(permitHeld)).as("holder must acquire the sole permit first").isTrue();
 
-            var timeout = Timeout.of("timeout-under-test", SHORT_TIMEOUT)
+            var timeout = Timeout.<String>of("timeout-under-test", SHORT_TIMEOUT)
                     .withListener(event -> {
                         if (event instanceof TimeoutEvent.AbandonedWorkerFailed abandoned) {
                             abandonedCause.set(abandoned.cause());
@@ -177,14 +177,14 @@ class PolicyInterruptPropagationTest {
         var abandonedCause = new AtomicReference<Throwable>();
         var innerOperationRan = new AtomicBoolean(false);
 
-        var rateLimiter = RateLimiter.of("policy-interrupt-propagation-test", 1, Duration.ofSeconds(2))
+        var rateLimiter = RateLimiter.<String>of("policy-interrupt-propagation-test", 1, Duration.ofSeconds(2))
                 .withMaxWait(Duration.ofSeconds(5));
 
         // Consume the single permit for the current window up front, so the Policy-driven calls
         // below find none left and must wait for the next window to open.
         rateLimiter.call(() -> "priming call");
 
-        var timeout = Timeout.of("timeout-under-test", SHORT_TIMEOUT)
+        var timeout = Timeout.<String>of("timeout-under-test", SHORT_TIMEOUT)
                 .withListener(event -> {
                     if (event instanceof TimeoutEvent.AbandonedWorkerFailed abandoned) {
                         abandonedCause.set(abandoned.cause());

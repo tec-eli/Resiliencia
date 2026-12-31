@@ -27,7 +27,7 @@ import java.util.concurrent.TimeUnit;
  * one instance across all callers that must compete for the same permits. Each {@code withX}
  * method returns a new, independent Bulkhead with a fresh, unused set of permits.
  */
-public final class Bulkhead implements Resilient {
+public final class Bulkhead<T> implements Resilient<T> {
 
     private static final Logger log = LoggerFactory.getLogger(Bulkhead.class);
 
@@ -62,43 +62,43 @@ public final class Bulkhead implements Resilient {
      * calls immediately ({@code maxWait} zero). Refine via {@code withX} methods, e.g.
      * {@link #withMaxWait} to let excess calls wait for a permit instead.
      */
-    public static Bulkhead of(String name, int maxConcurrentCalls) {
-        return new Bulkhead(name, maxConcurrentCalls, Duration.ZERO, List.of(),
+    public static <T> Bulkhead<T> of(String name, int maxConcurrentCalls) {
+        return new Bulkhead<>(name, maxConcurrentCalls, Duration.ZERO, List.of(),
                 Clock.systemClock());
     }
 
     /**
      * Maximum number of calls allowed to execute concurrently. Must be at least 1.
      */
-    public Bulkhead withMaxConcurrentCalls(int maxConcurrentCalls) {
-        return new Bulkhead(name, maxConcurrentCalls, maxWait, listeners, clock);
+    public Bulkhead<T> withMaxConcurrentCalls(int maxConcurrentCalls) {
+        return new Bulkhead<>(name, maxConcurrentCalls, maxWait, listeners, clock);
     }
 
     /**
      * How long an excess call may wait for a permit before being rejected.
      * Zero (the default) rejects immediately.
      */
-    public Bulkhead withMaxWait(Duration maxWait) {
-        return new Bulkhead(name, maxConcurrentCalls, maxWait, listeners, clock);
+    public Bulkhead<T> withMaxWait(Duration maxWait) {
+        return new Bulkhead<>(name, maxConcurrentCalls, maxWait, listeners, clock);
     }
 
     /**
      * Add a listener notified of every {@link BulkheadEvent} emitted by this instance. Listener
      * exceptions are logged and otherwise ignored — a broken listener never affects the outcome.
      */
-    public Bulkhead withListener(ResilienceEvent.Listener listener) {
+    public Bulkhead<T> withListener(ResilienceEvent.Listener listener) {
         Objects.requireNonNull(listener, "listener must not be null");
         var newListeners = new ArrayList<>(listeners);
         newListeners.add(listener);
-        return new Bulkhead(name, maxConcurrentCalls, maxWait, newListeners, clock);
+        return new Bulkhead<>(name, maxConcurrentCalls, maxWait, newListeners, clock);
     }
 
     /**
      * Use a custom {@link Clock} instead of the system clock for event timestamps.
      * The permit wait is enforced against real elapsed time.
      */
-    public Bulkhead withClock(Clock clock) {
-        return new Bulkhead(name, maxConcurrentCalls, maxWait, listeners, clock);
+    public Bulkhead<T> withClock(Clock clock) {
+        return new Bulkhead<>(name, maxConcurrentCalls, maxWait, listeners, clock);
     }
 
     /**
@@ -133,7 +133,7 @@ public final class Bulkhead implements Resilient {
     }
 
     @Override
-    public <T> T call(Operation<T> operation) throws ResilientException {
+    public T call(Operation<T> operation) throws ResilientException {
         return switch (outcome(operation)) {
             case Outcome.Success<T>(T value) -> value;
             // outcome() never produces TimedOut; the case exists only for exhaustiveness
@@ -146,7 +146,7 @@ public final class Bulkhead implements Resilient {
     }
 
     @Override
-    public <T> Outcome<T> outcome(Operation<T> operation) {
+    public Outcome<T> outcome(Operation<T> operation) {
         boolean acquired;
         try {
             acquired = permits.tryAcquire(maxWaitNanos(), TimeUnit.NANOSECONDS);

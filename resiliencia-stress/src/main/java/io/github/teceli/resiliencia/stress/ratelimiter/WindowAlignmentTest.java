@@ -35,7 +35,7 @@ public class WindowAlignmentTest {
     private final AtomicInteger window2AdmittedCount = new AtomicInteger(0);
     private final ManualClock clock = ManualClock.create();
 
-    private final RateLimiter limiter = RateLimiter.of("stress-window-alignment", LIMIT, PERIOD)
+    private final RateLimiter<String> limiter = RateLimiter.<String>of("stress-window-alignment", LIMIT, PERIOD)
             .withClock(clock)
             .withMaxWait(Duration.ZERO);
 

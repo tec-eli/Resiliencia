@@ -30,7 +30,7 @@ class ResilientMethodInterceptorTest {
     private MethodInvocation invocation;
 
     @Mock
-    private Resilient resilient;
+    private Resilient<Object> resilient;
 
     private ResilientMethodInterceptor interceptor;
 

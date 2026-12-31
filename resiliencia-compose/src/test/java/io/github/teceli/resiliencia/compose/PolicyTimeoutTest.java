@@ -28,7 +28,7 @@ class PolicyTimeoutTest {
 
     @Test
     void should_throwResilienciaTimeoutException_when_composedOperationExceedsTimeout() {
-        var policy = Policy.compose(Timeout.of("timeout-under-test", Duration.ofMillis(50)));
+        var policy = Policy.compose(Timeout.<String>of("timeout-under-test", Duration.ofMillis(50)));
 
         assertThrows(ResilientTimeoutException.class, () ->
             policy.call(PolicyTimeoutTest::blockUntilInterrupted));
@@ -36,7 +36,7 @@ class PolicyTimeoutTest {
 
     @Test
     void should_returnTimedOutOutcome_when_composedOperationExceedsTimeout() {
-        var policy = Policy.compose(Timeout.of("timeout-under-test", Duration.ofMillis(50)));
+        var policy = Policy.compose(Timeout.<String>of("timeout-under-test", Duration.ofMillis(50)));
 
         var outcome = policy.outcome(PolicyTimeoutTest::blockUntilInterrupted);
 
@@ -49,8 +49,8 @@ class PolicyTimeoutTest {
     void should_retryAfterPerAttemptTimeout_when_retryWrapsTimeout() {
         var attempts = new AtomicInteger(0);
 
-        var retry = Retry.create("retry-under-test").withMaxAttempts(3).withInitialDelay(10).withShouldRetry(e -> true);
-        var timeout = Timeout.of("timeout-under-test", Duration.ofMillis(100));
+        var retry = Retry.<String>create("retry-under-test").withMaxAttempts(3).withInitialDelay(10).withShouldRetry(e -> true);
+        var timeout = Timeout.<String>of("timeout-under-test", Duration.ofMillis(100));
         var policy = Policy.compose(retry).and(timeout);
 
         var result = policy.call(() -> {
@@ -68,8 +68,8 @@ class PolicyTimeoutTest {
     void should_exhaustRetries_when_everyAttemptTimesOut() {
         var attempts = new AtomicInteger(0);
 
-        var retry = Retry.create("retry-under-test").withMaxAttempts(2).withInitialDelay(10).withShouldRetry(e -> true);
-        var timeout = Timeout.of("timeout-under-test", Duration.ofMillis(50));
+        var retry = Retry.<String>create("retry-under-test").withMaxAttempts(2).withInitialDelay(10).withShouldRetry(e -> true);
+        var timeout = Timeout.<String>of("timeout-under-test", Duration.ofMillis(50));
         var policy = Policy.compose(retry).and(timeout);
 
         var exception = assertThrows(RetryExhaustedException.class, () -> policy.call(() -> {
@@ -84,7 +84,7 @@ class PolicyTimeoutTest {
 
     @Test
     void should_returnTimedOut_when_retryRejectsTheTimeout() {
-        var policy = Policy.compose(Retry.create("retry-under-test")).and(shortTimeout());
+        var policy = Policy.compose(Retry.<String>create("retry-under-test")).and(shortTimeout());
 
         var outcome = policy.outcome(PolicyTimeoutTest::blockUntilInterrupted);
 
@@ -102,8 +102,8 @@ class PolicyTimeoutTest {
 
     @Test
     void should_returnTimedOut_when_retryAndTimeoutAreInNestedPolicy() {
-        var nested = Policy.compose(Retry.create("retry-under-test")).and(shortTimeout());
-        var policy = Policy.compose(CircuitBreaker.of("breaker-under-test")).and(nested);
+        var nested = Policy.compose(Retry.<String>create("retry-under-test")).and(shortTimeout());
+        var policy = Policy.compose(CircuitBreaker.<String>of("breaker-under-test")).and(nested);
 
         var outcome = policy.outcome(PolicyTimeoutTest::blockUntilInterrupted);
 
@@ -142,7 +142,7 @@ class PolicyTimeoutTest {
 
     @Test
     void should_keepRetryException_when_callTimesOutInsideRetry() {
-        var policy = Policy.compose(Retry.create("retry-under-test")).and(shortTimeout());
+        var policy = Policy.compose(Retry.<String>create("retry-under-test")).and(shortTimeout());
 
         var exception = assertThrows(RetryRejectedException.class, () ->
                 policy.call(PolicyTimeoutTest::blockUntilInterrupted));
@@ -155,8 +155,8 @@ class PolicyTimeoutTest {
     void should_interruptOperationThroughChain_when_asyncCallCancelled() throws Exception {
         var operationStarted = new CountDownLatch(1);
         var operationInterrupted = new CountDownLatch(1);
-        var retry = Retry.create("retry-under-test").withMaxAttempts(3).withInitialDelay(10).withShouldRetry(e -> true);
-        var timeout = Timeout.of("timeout-under-test", Duration.ofSeconds(30));
+        var retry = Retry.<String>create("retry-under-test").withMaxAttempts(3).withInitialDelay(10).withShouldRetry(e -> true);
+        var timeout = Timeout.<String>of("timeout-under-test", Duration.ofSeconds(30));
         var policy = Policy.compose(retry).and(timeout);
 
         var future = policy.callAsync(() -> {
@@ -180,12 +180,12 @@ class PolicyTimeoutTest {
         assertThat(future.isCancelled()).isTrue();
     }
 
-    private static Timeout shortTimeout() {
-        return Timeout.of("timeout-under-test", Duration.ofMillis(50));
+    private static Timeout<String> shortTimeout() {
+        return Timeout.<String>of("timeout-under-test", Duration.ofMillis(50));
     }
 
-    private static Retry retryOnAnything() {
-        return Retry.create("retry-under-test").withMaxAttempts(2).withInitialDelay(0).withShouldRetry(e -> true);
+    private static Retry<String> retryOnAnything() {
+        return Retry.<String>create("retry-under-test").withMaxAttempts(2).withInitialDelay(0).withShouldRetry(e -> true);
     }
 
     /**

@@ -43,17 +43,17 @@ RateLimiter (see `policy.md`'s "Optimum order") does **not** automatically retry
 `shouldRetry` must be extended explicitly to cover the relevant exception type(s); the default is deliberately
 narrow and does not widen itself based on what it's composed with.
 
-Retry is configured via `Retry.create(name)` followed by `withX` copy methods (each returns a new, independently
+Retry is configured via `Retry.<T>create(name)` followed by `withX` copy methods (each returns a new, independently
 usable `Retry` instance rather than mutating the receiver):
 
 ```java
-var retry = Retry.create("payment-retry")
+var retry = Retry.<String>create("payment-retry")
     .withMaxAttempts(3)
     .withInitialDelay(100)
     .withBackoffMultiplier(2.0);
 // Uses default: retries only IOException and UncheckedIOException
 
-var customRetry = Retry.create("payment-retry")
+var customRetry = Retry.<String>create("payment-retry")
     .withMaxAttempts(3)
     .withShouldRetry(e -> e instanceof IOException
         || e instanceof UncheckedIOException
@@ -122,7 +122,7 @@ still letting callers distinguish "interrupted" (e.g. graceful shutdown, cancell
 Added for consistency with the other four patterns, closing a prior asymmetry where `Retry` (and `Timeout`) had no
 instance identity while `CircuitBreaker`/`Bulkhead`/`RateLimiter` did — see `docs/architecture/metrics/metrics.md`'s
 "Identity" section for why this mattered concretely for metrics tagging. This is a breaking change to every existing
-`Retry.create()` call site.
+`Retry.<T>create()` call site.
 
 ---
 

@@ -26,22 +26,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class BulkheadPatternTest {
 
     @Test
-    void should_shareOnePermitLimit_when_usedAcrossResultTypes() {
-        var bulkhead = Bulkhead.of("bulkhead", 1);
-
-        String result = bulkhead.call(() -> {
-            Outcome<Integer> nested = bulkhead.outcome(() -> 1);
-            assertThat(nested).isInstanceOfSatisfying(Outcome.Failure.class, failure ->
-                    assertThat(failure.cause()).isInstanceOf(BulkheadFullException.class));
-            return "held";
-        });
-
-        assertThat(result).isEqualTo("held");
-    }
-
-    @Test
     void should_returnValue_when_underConcurrencyLimit() {
-        var bulkhead = Bulkhead.of("bulkhead",2);
+        var bulkhead = Bulkhead.<String>of("bulkhead",2);
 
         var result = bulkhead.call(() -> "done");
 
@@ -50,7 +36,7 @@ class BulkheadPatternTest {
 
     @Test
     void should_throwBulkheadFullException_when_allPermitsInUse() throws Exception {
-        var bulkhead = Bulkhead.of("bulkhead",1);
+        var bulkhead = Bulkhead.<String>of("bulkhead",1);
 
         withPermitHeld(bulkhead, () -> {
             var exception = assertThrows(BulkheadFullException.class, () ->
@@ -62,7 +48,7 @@ class BulkheadPatternTest {
 
     @Test
     void should_returnFailureWithBulkheadFullException_when_usingOutcomeMethod() throws Exception {
-        var bulkhead = Bulkhead.of("bulkhead",1);
+        var bulkhead = Bulkhead.<String>of("bulkhead",1);
 
         withPermitHeld(bulkhead, () -> {
             var outcome = bulkhead.outcome(() -> "rejected");
@@ -75,7 +61,7 @@ class BulkheadPatternTest {
 
     @Test
     void should_waitForPermit_when_maxWaitConfigured() throws Exception {
-        var bulkhead = Bulkhead.of("bulkhead",1).withMaxWait(Duration.ofSeconds(5));
+        var bulkhead = Bulkhead.<String>of("bulkhead",1).withMaxWait(Duration.ofSeconds(5));
         var holderInside = new CountDownLatch(1);
         var releaseHolder = new CountDownLatch(1);
 
@@ -102,7 +88,7 @@ class BulkheadPatternTest {
     @Test
     void should_waitFullMaxWait_when_maxWaitIsBelowOneMillisecond() throws Exception {
         var maxWait = Duration.ofNanos(500_000);
-        var bulkhead = Bulkhead.of("bulkhead", 1).withMaxWait(maxWait);
+        var bulkhead = Bulkhead.<String>of("bulkhead", 1).withMaxWait(maxWait);
         var holderInside = new CountDownLatch(1);
         var releaseHolder = new CountDownLatch(1);
 
@@ -125,7 +111,7 @@ class BulkheadPatternTest {
 
     @Test
     void should_rejectCall_when_maxWaitExpiresWithoutPermitBecomingAvailable() throws Exception {
-        var bulkhead = Bulkhead.of("bulkhead",1).withMaxWait(Duration.ofMillis(100));
+        var bulkhead = Bulkhead.<String>of("bulkhead",1).withMaxWait(Duration.ofMillis(100));
         var holderInside = new CountDownLatch(1);
         var releaseHolder = new CountDownLatch(1);
 
@@ -149,7 +135,7 @@ class BulkheadPatternTest {
     @Test
     void should_returnFailureWithInterruptFlag_when_threadInterruptedWhileWaitingForPermit()
             throws Exception {
-        var bulkhead = Bulkhead.of("bulkhead",1).withMaxWait(Duration.ofSeconds(10));
+        var bulkhead = Bulkhead.<String>of("bulkhead",1).withMaxWait(Duration.ofSeconds(10));
         var holderInside = new CountDownLatch(1);
         var releaseHolder = new CountDownLatch(1);
 
@@ -187,7 +173,7 @@ class BulkheadPatternTest {
 
     @Test
     void should_releasePermit_when_operationFails() {
-        var bulkhead = Bulkhead.of("bulkhead",1);
+        var bulkhead = Bulkhead.<String>of("bulkhead",1);
 
         assertThrows(IllegalStateException.class, () -> bulkhead.call(() -> {
             throw new IllegalStateException("boom");
@@ -198,7 +184,7 @@ class BulkheadPatternTest {
 
     @Test
     void should_releasePermitOnError_when_operationThrowsError() {
-        var bulkhead = Bulkhead.of("bulkhead",1);
+        var bulkhead = Bulkhead.<String>of("bulkhead",1);
         var events = new ArrayList<BulkheadEvent>();
         var bulkheadWithListener = bulkhead.withListener(event -> events.add((BulkheadEvent) event));
 
@@ -222,7 +208,7 @@ class BulkheadPatternTest {
 
     @Test
     void should_rethrowOriginalException_when_operationFails() {
-        var bulkhead = Bulkhead.of("bulkhead",1);
+        var bulkhead = Bulkhead.<String>of("bulkhead",1);
         var boom = new IllegalStateException("boom");
 
         var exception = assertThrows(IllegalStateException.class, () ->
@@ -234,7 +220,7 @@ class BulkheadPatternTest {
 
     @Test
     void should_neverExceedConcurrencyLimit_when_calledFromManyThreads() throws Exception {
-        var bulkhead = Bulkhead.of("bulkhead",2).withMaxWait(Duration.ofSeconds(10));
+        var bulkhead = Bulkhead.<String>of("bulkhead",2).withMaxWait(Duration.ofSeconds(10));
         var inFlight = new AtomicInteger(0);
         var maxObserved = new AtomicInteger(0);
         // Rendezvous the first two permit holders so the overlap is guaranteed rather than
@@ -265,7 +251,7 @@ class BulkheadPatternTest {
     @Test
     void should_emitPermittedAndFinishedEvents_when_callSucceeds() {
         var events = new ArrayList<BulkheadEvent>();
-        var bulkhead = Bulkhead.of("bulkhead",1)
+        var bulkhead = Bulkhead.<String>of("bulkhead",1)
                 .withListener(event -> events.add((BulkheadEvent) event));
 
         bulkhead.call(() -> "done");
@@ -280,7 +266,7 @@ class BulkheadPatternTest {
     @Test
     void should_reportActiveCallCount_when_secondCallOverlapsFirst() throws Exception {
         var events = new ArrayList<BulkheadEvent>();
-        var bulkhead = Bulkhead.of("bulkhead",2)
+        var bulkhead = Bulkhead.<String>of("bulkhead",2)
                 .withListener(event -> events.add((BulkheadEvent) event));
         var firstInside = new CountDownLatch(1);
         var releaseFirst = new CountDownLatch(1);
@@ -309,7 +295,7 @@ class BulkheadPatternTest {
     @Test
     void should_emitRejectedEvent_when_bulkheadIsFull() throws Exception {
         var events = new ArrayList<BulkheadEvent>();
-        var bulkhead = Bulkhead.of("bulkhead",1)
+        var bulkhead = Bulkhead.<String>of("bulkhead",1)
                 .withListener(event -> events.add((BulkheadEvent) event));
 
         withPermitHeld(bulkhead, () -> {
@@ -322,7 +308,7 @@ class BulkheadPatternTest {
 
     @Test
     void should_returnOperationResult_when_listenerThrowsException() {
-        var bulkhead = Bulkhead.of("bulkhead",1)
+        var bulkhead = Bulkhead.<String>of("bulkhead",1)
                 .withListener(event -> {
                     throw new IllegalStateException("listener boom");
                 });
@@ -334,7 +320,7 @@ class BulkheadPatternTest {
     void should_notOverflow_when_maxWaitExceedsMaxMillisDuration() throws Exception {
         // Duration.toMillis() would throw ArithmeticException for a duration this large
         // Bulkhead must clamp it to Long.MAX_VALUE instead of letting that escape.
-        var bulkhead = Bulkhead.of("bulkhead", 1).withMaxWait(Duration.ofMillis(Long.MAX_VALUE).plusDays(1));
+        var bulkhead = Bulkhead.<String>of("bulkhead", 1).withMaxWait(Duration.ofMillis(Long.MAX_VALUE).plusDays(1));
         var holderInside = new CountDownLatch(1);
         var releaseHolder = new CountDownLatch(1);
 
@@ -359,21 +345,21 @@ class BulkheadPatternTest {
     @Test
     void should_throwNullPointerException_when_listenerIsNull() {
         assertThatNullPointerException()
-            .isThrownBy(() -> Bulkhead.of("bulkhead", 1).withListener(null));
+            .isThrownBy(() -> Bulkhead.<String>of("bulkhead", 1).withListener(null));
     }
 
     @Test
     void should_reportBulkheadKind_when_patternKindQueried() {
-        assertThat(Bulkhead.of("bulkhead",1).patternKind()).isEqualTo(PatternKind.BULKHEAD);
-        assertThat(Bulkhead.of("bulkhead",1).patternName()).isEqualTo("bulkhead");
+        assertThat(Bulkhead.<String>of("bulkhead",1).patternKind()).isEqualTo(PatternKind.BULKHEAD);
+        assertThat(Bulkhead.<String>of("bulkhead",1).patternName()).isEqualTo("bulkhead");
     }
 
     @Test
     void should_throwIllegalArgumentException_when_configurationInvalid() {
         assertThatIllegalArgumentException()
-            .isThrownBy(() -> Bulkhead.of("bulkhead",0));
+            .isThrownBy(() -> Bulkhead.<String>of("bulkhead",0));
 
-        var bulkhead = Bulkhead.of("bulkhead",1);
+        var bulkhead = Bulkhead.<String>of("bulkhead",1);
 
         assertThatIllegalArgumentException()
             .isThrownBy(() -> bulkhead.withMaxWait(Duration.ofMillis(-1)));
@@ -383,7 +369,7 @@ class BulkheadPatternTest {
 
     @Test
     void should_createIndependentInstanceWithFreshPermits_when_witherCalled() throws Exception {
-        var original = Bulkhead.of("bulkhead",1);
+        var original = Bulkhead.<String>of("bulkhead",1);
 
         var reconfigured = original.withMaxWait(Duration.ofMillis(5));
 
@@ -397,7 +383,7 @@ class BulkheadPatternTest {
      * Runs the assertion while another virtual thread holds one of the bulkhead's permits,
      * then releases the holder and waits for it to finish.
      */
-    private static void withPermitHeld(Bulkhead bulkhead, Runnable assertion) throws InterruptedException {
+    private static void withPermitHeld(Bulkhead<String> bulkhead, Runnable assertion) throws InterruptedException {
         var holderInside = new CountDownLatch(1);
         var releaseHolder = new CountDownLatch(1);
         var holder = Thread.ofVirtual().start(() -> bulkhead.call(() -> {
@@ -442,7 +428,7 @@ class BulkheadPatternTest {
     @Test
     void should_releasePermit_when_listenerThrowsErrorOnPermitted() {
         var firstEvent = new AtomicBoolean(true);
-        var bulkhead = Bulkhead.of("test", 1)
+        var bulkhead = Bulkhead.<String>of("test", 1)
                 .withListener(event -> {
                     if (event instanceof BulkheadEvent.Permitted && firstEvent.getAndSet(false)) {
                         throw new AssertionError("listener failure");

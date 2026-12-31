@@ -54,7 +54,7 @@ Every pattern that accepts a `Clock` exposes it via `withClock(...)`:
 
 ```java
 var attempts = new AtomicInteger(0);
-var retry = Retry.create("retry-under-test")
+var retry = Retry.<String>create("retry-under-test")
         .withMaxAttempts(3)
         .withInitialDelay(60_000)
         .withShouldRetry(e -> true)
@@ -85,7 +85,7 @@ Not every wait is triggered by the pattern itself — sometimes the test needs t
 between two calls, e.g. to cross a `RateLimiter`'s refresh period. Use `advance(Duration)`:
 
 ```java
-var limiter = RateLimiter.of("limiter", 1, Duration.ofSeconds(1)).withClock(clock);
+var limiter = RateLimiter.<String>of("limiter", 1, Duration.ofSeconds(1)).withClock(clock);
 
 limiter.call(() -> "first call");           // consumes the only permit in this period
 clock.advance(Duration.ofSeconds(1));       // move past the period boundary

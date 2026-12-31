@@ -16,21 +16,13 @@ operation must support:
 Any single pattern and any composed Policy are interchangeable as a Resilient — callers do not need to know which they
 hold.
 
-The result type belongs to each call (`<T> T call(Operation<T>)`), not to the instance. One CircuitBreaker, Bulkhead or
-RateLimiter can therefore protect every operation of a service, whatever each one returns, and keep a single shared
-state.
-
-**Rejected alternative:** a type parameter on the instance (`Resilient<T>`). It forced a stateful pattern to be
-duplicated per result type, which splits its failure counts and multiplies its limits, or to be declared as
-`Resilient<Object>` with casts at every call.
-
-`Resilient` also exposes `PatternKind patternKind()`, defaulting to `CUSTOM`. This is a closed enum
+`Resilient<T>` also exposes `PatternKind patternKind()`, defaulting to `CUSTOM`. This is a closed enum
 (`RETRY, TIMEOUT, CIRCUIT_BREAKER, BULKHEAD, RATE_LIMITER, CUSTOM`) used internally by `Policy` to validate
 composition order at construction time (see `policy.md`). It is distinct from the observability-facing
 `ResilienceEvent.patternName(): String` — `patternKind()` exists for compile-time-safe internal control flow, not
 for external reporting.
 
-`Resilient` also exposes `boolean hasOwnDeadline()`, defaulting to `false`. It tells `Policy` whether this
+`Resilient<T>` also exposes `boolean hasOwnDeadline()`, defaulting to `false`. It tells `Policy` whether this
 pattern instance already enforces its own upper bound on total duration, independent of any outer `Timeout` —
 `Retry` overrides it to report whether an overall deadline has been configured (see `retry.md`). Like
 `patternKind()`, this exists for internal ordering-validation control flow, not for external reporting.

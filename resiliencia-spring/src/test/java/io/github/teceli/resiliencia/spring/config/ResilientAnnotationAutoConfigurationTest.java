@@ -37,15 +37,15 @@ class ResilientAnnotationAutoConfigurationTest {
         }
 
         @Bean
-        Resilient orderRetry() {
-            return new Resilient() {
+        Resilient<Object> orderRetry() {
+            return new Resilient<>() {
                 @Override
-                public <T> T call(Operation<T> operation) {
+                public Object call(Operation<Object> operation) {
                     return operation.execute();
                 }
 
                 @Override
-                public <T> Outcome<T> outcome(Operation<T> operation) {
+                public Outcome<Object> outcome(Operation<Object> operation) {
                     throw new UnsupportedOperationException("not used by this test");
                 }
             };
