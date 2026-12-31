@@ -87,11 +87,11 @@ public final class Policy implements Resilient {
                             + "of the whole call being gated once, outermost. Legitimate when the limiter exists "
                             + "to bound the rate of outbound calls per attempt. Note: Retry's default "
                             + "shouldRetry only matches IOException and UncheckedIOException — it will not retry a "
-                            + "RateLimiterException unless shouldRetry is extended to cover it",
+                            + "RateLimitExceededException unless shouldRetry is extended to cover it",
                     "If the limiter is meant to gate the whole call once, prefer composing RateLimiter before "
                             + "Retry, e.g. Policy.compose(rateLimiter).and(retry), or use "
                             + "Policy.useOptimumOrder(...). If this per-attempt ordering is intended, extend "
-                            + "shouldRetry to also match RateLimiterException",
+                            + "shouldRetry to also match RateLimitExceededException",
                     NEVER_SUPPRESS),
             new OrderingRule(PatternKind.RETRY, PatternKind.BULKHEAD, OrderingRule.Severity.WARN,
                     "Retry wraps Bulkhead: the permit is re-acquired per attempt instead of held for the whole "

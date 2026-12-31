@@ -2,7 +2,7 @@ package io.github.teceli.resiliencia.stress.ratelimiter;
 
 import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiter;
 import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiterConfig;
-import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiterException;
+import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimitExceededException;
 import io.github.teceli.resiliencia.stress.support.ManualClock;
 import org.openjdk.jcstress.annotations.Actor;
 import org.openjdk.jcstress.annotations.Arbiter;
@@ -35,7 +35,7 @@ public class PermitLimitTest {
         try {
             limiter.call(() -> "ok");
             admittedCount.incrementAndGet();
-        } catch (RateLimiterException rejected) {
+        } catch (RateLimitExceededException rejected) {
             rejectedCount.incrementAndGet();
         }
     }

@@ -23,7 +23,7 @@ not depended on.
 | `TimeoutExample`        | Within deadline, `ResilientTimeoutException`, `outcome()`                |
 | `CircuitBreakerExample` | Closed → Open → HalfOpen → Closed, rejection while open                  |
 | `BulkheadExample`       | Concurrent-call cap, `BulkheadFullException`, permit release             |
-| `RateLimiterExample`    | Calls per period, `RateLimiterException`, `outcome()`                    |
+| `RateLimiterExample`    | Calls per period, `RateLimitExceededException`, `outcome()`                    |
 | `PolicyExample`         | Retry + Timeout composition, `useOptimumOrder`, invalid order rejection  |
 
 ## Running

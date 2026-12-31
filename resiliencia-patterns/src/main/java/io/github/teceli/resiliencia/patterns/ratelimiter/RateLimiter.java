@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * {@code limit} calls per {@code period}). Windows are aligned to the instant the limiter was
  * created and advance in whole periods, as measured by the {@link Clock}.
  *
- * Callers over the limit either fail fast with {@link RateLimiterException} (default,
+ * Callers over the limit either fail fast with {@link RateLimitExceededException} (default,
  * {@code maxWait} zero) or wait via {@link Clock#sleep} for up to {@code maxWait} until the
  * next window opens; blocking a virtual thread is cheap.
  *
@@ -141,7 +141,8 @@ public final class RateLimiter implements Resilient {
 
         if (!acquireOutcome.acquired()) {
             events.emit(new RateLimiterEvent.Rejected(clock.instant(), name, acquireOutcome.estimatedWait()));
-            return new Outcome.Failure<>(new RateLimiterException(name, limit, config.period(), config.maxWait()));
+            return new Outcome.Failure<>(
+                    new RateLimitExceededException(name, limit, config.period(), config.maxWait()));
         }
 
         events.emit(new RateLimiterEvent.Permitted(clock.instant(), name, acquireOutcome.remainingPermits()));

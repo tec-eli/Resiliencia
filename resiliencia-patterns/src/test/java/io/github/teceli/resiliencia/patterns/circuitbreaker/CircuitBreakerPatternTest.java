@@ -6,7 +6,7 @@ import io.github.teceli.resiliencia.core.api.Outcome;
 import io.github.teceli.resiliencia.core.api.PatternKind;
 import io.github.teceli.resiliencia.core.spi.Clock;
 import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadFullException;
-import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiterException;
+import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimitExceededException;
 import io.github.teceli.resiliencia.patterns.retry.Retry;
 import io.github.teceli.resiliencia.patterns.retry.RetryConfig;
 import org.junit.jupiter.api.DisplayName;
@@ -1563,7 +1563,7 @@ class CircuitBreakerPatternTest {
     }
 
     private static String rateLimited() {
-        throw new RateLimiterException("limiter", 1, Duration.ofSeconds(1), Duration.ZERO);
+        throw new RateLimitExceededException("limiter", 1, Duration.ofSeconds(1), Duration.ZERO);
     }
 
     private static final class TestError extends Error {}

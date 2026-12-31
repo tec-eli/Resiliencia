@@ -12,6 +12,7 @@ resilience behavior itself — no Retry, no CircuitBreaker, nothing pattern-spec
   `callAsync()`, `outcome()`.
 - `Outcome<T>` — sealed result type with three variants: `Success`, `Failure`, and `TimedOut`.
 - `ResilientException` — root unchecked exception; every pattern-specific exception extends it.
+- `RejectedException` — base of the exceptions that mean that the operation never ran.
 - `ResilienceEvent` — the SPI (marker interface + `Listener`) that patterns implement their typed event
   hierarchies against. No logging or metrics backend lives here — only the contract.
 - `module-info.java` — no dependencies exported beyond `java.base`.

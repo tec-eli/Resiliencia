@@ -3,7 +3,7 @@ package io.github.teceli.resiliencia.examples;
 import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiter;
 import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiterConfig;
 import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiterEvent;
-import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiterException;
+import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimitExceededException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -14,7 +14,7 @@ import java.time.Duration;
  *
  * <ol>
  *   <li>Calls within the limit are permitted</li>
- *   <li>Calls beyond the limit are rejected with {@link RateLimiterException}</li>
+ *   <li>Calls beyond the limit are rejected with {@link RateLimitExceededException}</li>
  *   <li>The same rejection without exceptions, via {@code outcome()}</li>
  * </ol>
  */
@@ -57,7 +57,7 @@ public final class RateLimiterExample {
 
         try {
             limiter.call(() -> "never runs");
-        } catch (RateLimiterException e) {
+        } catch (RateLimitExceededException e) {
             log.warn("Rejected: {}", e.getMessage());
         }
     }

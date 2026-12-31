@@ -11,7 +11,7 @@ import io.github.teceli.resiliencia.core.spi.EventStream;
 import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadFullException;
 import io.github.teceli.resiliencia.patterns.internal.DeadlineScope;
 import io.github.teceli.resiliencia.patterns.internal.EventEmitter;
-import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiterException;
+import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimitExceededException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -35,7 +35,7 @@ public final class CircuitBreaker implements Resilient {
     private static final Logger log = LoggerFactory.getLogger(CircuitBreaker.class);
 
     private static final List<Class<? extends Throwable>> CAPACITY_REJECTIONS =
-        List.of(BulkheadFullException.class, RateLimiterException.class);
+        List.of(BulkheadFullException.class, RateLimitExceededException.class);
 
     private final String name;
     private final CircuitBreakerConfig config;

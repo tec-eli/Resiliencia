@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- `RejectedException`, the base of `CircuitBreakerOpenException`, `BulkheadFullException` and
+  `RateLimitExceededException`, so one `catch` covers every call that was rejected
 - `RetryException`, the common base of `RetryExhaustedException`, `RetryRejectedException` and
   `RetryInterruptedException`, so one `catch` covers them all
 - `CircuitBreaker.failureRate()`, `Bulkhead.activeCalls()` and `RateLimiter.remainingPermits()`
@@ -16,6 +18,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `CircuitBreakerConfig`, `BulkheadConfig` or `RateLimiterConfig`, and you create the pattern with
   `of(name, config)`: `Bulkhead.of("db", BulkheadConfig.of(10).withMaxWait(maxWait))`. A pattern no longer has `withX`
   methods, which silently returned a copy with its own state. The configured values are read from `config()`
+- **Breaking:** `RateLimiterException` is now `RateLimitExceededException`
+- **Breaking:** `InvalidPolicyException` no longer extends `ResilientException`, because it reports a mistake in the
+  code and not the result of a call. It extends `RuntimeException`
 - **Breaking:** `Retry.create(name)` is now `Retry.of(name)`, like the other patterns
 - **Breaking:** `withListener` is replaced in the patterns by `events().subscribe(listener)`, which can be called while
   the pattern is in use. Closing the returned `Subscription` stops the delivery
@@ -33,7 +38,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 - `FakeResilient.outcome()` now returns `TimedOut` when the operation throws `ResilientTimeoutException`, like
   `Policy` does
-- `CircuitBreaker` no longer counts `BulkheadFullException` or `RateLimiterException` as failures, even when
+- `CircuitBreaker` no longer counts `BulkheadFullException` or `RateLimitExceededException` as failures, even when
   `withRecordOn` covers them, so a local traffic spike cannot open the circuit
 - `CircuitBreaker` no longer stays HalfOpen forever when a test call never returns. It now reopens 60 seconds after
   the last permit was issued, configurable with
@@ -49,6 +54,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [1.0.0-beta.2] - 2026-12-27
 
 ### Added
+- `RejectedException`, the base of `CircuitBreakerOpenException`, `BulkheadFullException` and
+  `RateLimitExceededException`, so one `catch` covers every call that was rejected
 - Spring Boot (early preview): a `@Retry("beanName")` annotation that applies a `Retry` bean to a method.
   `resiliencia-spring` is not published yet
 - Usage examples for each pattern in `resiliencia-examples`
@@ -91,6 +98,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [1.0.0-beta.1] - 2026-08-23
 
 ### Added
+- `RejectedException`, the base of `CircuitBreakerOpenException`, `BulkheadFullException` and
+  `RateLimitExceededException`, so one `catch` covers every call that was rejected
 - Five resilience patterns: Retry, Circuit Breaker, Timeout, Bulkhead, and Rate Limiter, built on virtual threads
 - `Policy`: fluent composition of multiple patterns into a single, explicitly ordered execution chain
 - Pattern ordering validation, rejecting unsafe compositions (e.g. Retry wrapping CircuitBreaker) at construction time

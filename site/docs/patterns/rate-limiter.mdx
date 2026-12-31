@@ -120,7 +120,7 @@ configuration can be shared by several instances. Each instance keeps its own st
   estimated wait until the next permit is likely available.
 
 <div style={{marginTop: '1rem'}}>
-  Throws <code>RateLimiterException</code> when a call is rejected because no permit became available
+  Throws <code>RateLimitExceededException</code> when a call is rejected because no permit became available
   within <code>maxWait</code>. Fields: name, limit, period, max wait. The <code>name</code> carried
   here must be a static, compile-time-known string, since it is used as a cardinality-bounded key in
   metrics and logging.

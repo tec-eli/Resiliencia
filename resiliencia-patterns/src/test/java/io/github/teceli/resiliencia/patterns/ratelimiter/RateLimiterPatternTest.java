@@ -41,7 +41,7 @@ class RateLimiterPatternTest {
         assertThat(text).isEqualTo("a");
         assertThat(number).isEqualTo(1);
         assertThat(rejected).isInstanceOfSatisfying(Outcome.Failure.class, failure ->
-                assertThat(failure.cause()).isInstanceOf(RateLimiterException.class));
+                assertThat(failure.cause()).isInstanceOf(RateLimitExceededException.class));
     }
 
     @Test
@@ -119,11 +119,11 @@ class RateLimiterPatternTest {
     }
 
     @Test
-    void should_throwRateLimiterException_when_limitExceededWithinWindow() {
+    void should_throwRateLimitExceededException_when_limitExceededWithinWindow() {
         var limiter = RateLimiter.of("rate-limiter", RateLimiterConfig.of(1, PERIOD).withClock(new ManualClock()));
         limiter.call(() -> "first");
 
-        var exception = assertThrows(RateLimiterException.class, () ->
+        var exception = assertThrows(RateLimitExceededException.class, () ->
             limiter.call(() -> "rejected"));
         assertThat(exception.limit()).isEqualTo(1);
         assertThat(exception.period()).isEqualTo(PERIOD);
@@ -131,7 +131,7 @@ class RateLimiterPatternTest {
     }
 
     @Test
-    void should_returnFailureWithRateLimiterException_when_usingOutcomeMethod() {
+    void should_returnFailureWithRateLimitExceededException_when_usingOutcomeMethod() {
         var limiter = RateLimiter.of("rate-limiter", RateLimiterConfig.of(1, PERIOD).withClock(new ManualClock()));
         limiter.call(() -> "first");
 
@@ -139,7 +139,7 @@ class RateLimiterPatternTest {
 
         assertThat(outcome)
                 .isInstanceOfSatisfying(Outcome.Failure.class, f ->
-                        assertThat(f.cause()).isInstanceOf(RateLimiterException.class));
+                        assertThat(f.cause()).isInstanceOf(RateLimitExceededException.class));
     }
 
     @Test
@@ -175,7 +175,7 @@ class RateLimiterPatternTest {
         manualClock.advance(PERIOD.multipliedBy(1000).plus(PERIOD.dividedBy(2)));
 
         assertThat(limiter.call(() -> "after idle")).isEqualTo("after idle");
-        assertThrows(RateLimiterException.class, () ->
+        assertThrows(RateLimitExceededException.class, () ->
             limiter.call(() -> "rejected"));
     }
 
@@ -196,7 +196,7 @@ class RateLimiterPatternTest {
         assertThat(outcome)
                 .as("outcome() never throws, even when the next window's start overflows Instant")
                 .isInstanceOfSatisfying(Outcome.Failure.class, f ->
-                        assertThat(f.cause()).isInstanceOf(RateLimiterException.class));
+                        assertThat(f.cause()).isInstanceOf(RateLimitExceededException.class));
     }
 
     @Test
@@ -238,7 +238,7 @@ class RateLimiterPatternTest {
         limiter.call(() -> "first");
         var before = manualClock.instant();
 
-        assertThrows(RateLimiterException.class, () ->
+        assertThrows(RateLimitExceededException.class, () ->
             limiter.call(() -> "rejected"));
 
         assertThat(manualClock.instant())
@@ -267,7 +267,7 @@ class RateLimiterPatternTest {
                 throw new IllegalStateException("boom");
             }));
 
-        assertThrows(RateLimiterException.class, () ->
+        assertThrows(RateLimitExceededException.class, () ->
             limiter.call(() -> "rejected"));
     }
 
@@ -504,7 +504,7 @@ class RateLimiterPatternTest {
                     start.await();
                     limiter.call(() -> 1);
                     granted.incrementAndGet();
-                } catch (RateLimiterException e) {
+                } catch (RateLimitExceededException e) {
                     rejected.incrementAndGet();
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
