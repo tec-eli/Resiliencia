@@ -4,9 +4,6 @@ Cross-cutting decisions that don't belong to a single pattern spec. This is a li
 decisions change, not superseded by new files. Pattern-specific behavior and rationale live in
 `docs/architecture/patterns/`.
 
-The specs describe the redesigned API that follows `1.0.0-beta.2`. The code moves towards it in small steps, so until a
-step lands, the code can still behave as in that version. Where they differ, the spec is the target.
-
 ---
 
 ## Virtual threads as the implementation foundation

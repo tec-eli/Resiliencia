@@ -4,7 +4,9 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [Released]
+
+## [1.0.0-beta.2] - 2026-12-31
 
 ### Added
 - `RejectedException`, the base of `CircuitBreakerOpenException`, `BulkheadFullException` and
@@ -14,6 +16,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `CancelledException`, thrown when the thread is interrupted during a call
 - `ComposedOperation`, which a pattern receives from a `Policy` instead of the operation when another pattern is inside
 - `CircuitBreaker.failureRate()`, `Bulkhead.activeCalls()` and `RateLimiter.remainingPermits()`
+- Spring Boot (early preview): a `@Retry("beanName")` annotation that applies a `Retry` bean to a method.
+  `resiliencia-spring` is not published yet
+- Usage examples for each pattern in `resiliencia-examples`
 
 ### Changed
 - **Breaking:** if the operation fails, its exception now reaches the caller unchanged. `Retry` throws the failure of
@@ -87,39 +92,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `withRecordOnResult(Response.class, r -> r.status() >= 500)`. Results of other types and `null` are not tested, and
   count as successful. `recordOnResult()` returns an `Optional`, empty if no predicate is set
 - `resiliencia-test` no longer brings JUnit to your project. If you relied on that, declare your own JUnit dependency
-
-### Fixed
-- Gauges now exist as soon as a pattern is bound and always report its current value
-- Module path users of `resiliencia-micrometer`, `resiliencia-opentelemetry` or `resiliencia-test` no longer need to add
-  `requires` for the modules that appear in their public API
-- The limit of 10,000 combinations of metric and tags now covers counters and timers too, so pattern names that are not
-  static cannot exhaust the memory of the metrics backend
-- `CircuitBreaker` no longer counts `BulkheadFullException`, `RateLimitExceededException` or the `RejectedException` of
-  your own pattern as failures, even when `withRecordOn` covers them, so a local traffic spike cannot open the circuit.
-  An open circuit inside another one still counts
-- `CircuitBreaker` no longer stays HalfOpen forever when a test call never returns. It now reopens 60 seconds after
-  the last permit was issued, configurable with
-  `CircuitBreakerConfig.withMaxWaitDurationInHalfOpenState`
-- `CircuitBreaker` now reopens from HalfOpen if the test calls succeed but their slow-call rate reaches
-  `slowCallRateThreshold`. Before, a circuit opened by slow calls closed again while the downstream was still slow
-- `CircuitBreaker` no longer counts calls cancelled by the caller as failures. Calls interrupted by an outer `Timeout`
-  still count, unless they were waiting for their first permit
-- `Timeout` logs an `Error`, such as `OutOfMemoryError`, that the operation throws after the limit has passed. Before, it
-  was lost unless you subscribed to the events
-- `RateLimiter` can now wait less than a millisecond
-- `Retry` keeps spreading out the waits with jitter once the delay reaches `maxDelay`. Before, half of them were exactly
-  `maxDelay`, so clients that failed together retried together
-
-## [Released]
-
-## [1.0.0-beta.2] - 2026-12-27
-
-### Added
-- Spring Boot (early preview): a `@Retry("beanName")` annotation that applies a `Retry` bean to a method.
-  `resiliencia-spring` is not published yet
-- Usage examples for each pattern in `resiliencia-examples`
-
-### Changed
 - **Breaking for custom clocks:** the `Clock` SPI has a new `nanoTime()` method, used to measure elapsed time.
   If you implement `Clock` yourself, you need to add it
 - **Breaking for tests:** `ManualClock.sleep` now behaves like `Thread.sleep`: it rejects a negative duration and
@@ -129,24 +101,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 - `Retry`:
   - By default, it now retries `UncheckedIOException` as well as `IOException`
+  - Jitter keeps spreading out the waits once the delay reaches `maxDelay`. Before, half of them were exactly
+    `maxDelay`, so clients that failed together retried together
   - It no longer waits for a next attempt that could not start before the overall deadline
   - A very large overall deadline no longer makes `outcome()` throw
   - A `NaN` backoff multiplier or jitter factor is now rejected
-- `Timeout` no longer drops the abandoned-worker event when the operation finishes right at the deadline
-- Module path users no longer need to add `requires` for modules that appear in another module's public API
 - `CircuitBreaker`:
+  - It no longer counts `BulkheadFullException`, `RateLimitExceededException` or the `RejectedException` of your own
+    pattern as failures, even when `withRecordOn` covers them, so a local traffic spike cannot open the circuit. An open
+    circuit inside another one still counts
+  - It no longer stays HalfOpen forever when a test call never returns. It now reopens 60 seconds after the last permit
+    was issued, configurable with `CircuitBreakerConfig.withMaxWaitDurationInHalfOpenState`
+  - It now reopens from HalfOpen if the test calls succeed but their slow-call rate reaches `slowCallRateThreshold`.
+    Before, a circuit opened by slow calls closed again while the downstream was still slow
+  - It no longer counts calls cancelled by the caller as failures. Calls interrupted by an outer `Timeout` still count,
+    unless they were waiting for their first permit
   - `ignoreOn` and `recordOn` now apply when the breaker wraps a `Retry`
-  - A failure recorded right after the circuit closes is no longer lost
-  - A `NaN` rate threshold is now rejected
   - Exceptions listed in `ignoreOn` are no longer counted as successful calls
+  - A failure recorded right after the circuit closes is no longer lost
   - A slow call that finishes after the circuit has changed state no longer closes or reopens it
   - A listener or `recordOnResult` predicate that throws an `Error` no longer records a call twice or leaves the
-    circuit stuck in half-open
+    circuit stuck in HalfOpen
+  - A `NaN` rate threshold is now rejected
+- `Timeout`:
+  - It logs an `Error`, such as `OutOfMemoryError`, that the operation throws after the limit has passed. Before, it was
+    lost unless you subscribed to the events
+  - It no longer drops the abandoned-worker event when the operation finishes right at the limit
 - `Bulkhead`:
   - A listener that throws no longer leaks a permit
   - A `maxWait` shorter than one millisecond is now respected
-- `RateLimiter` no longer rejects callers that could still get a permit in the next window
+- `RateLimiter`:
+  - It no longer rejects callers that could still get a permit in the next window
+  - A `maxWait` shorter than one millisecond is now respected
+- Metrics:
+  - Gauges now exist as soon as a pattern is bound and always report its current value
+  - The limit of 10,000 combinations of metric and tags now covers counters and timers too, so pattern names that are
+    not static cannot exhaust the memory of the metrics backend
 - Changing the system clock (for example, an NTP adjustment) no longer distorts timeouts, waits or measured durations
+- Module path users no longer need to add `requires` for modules that appear in another module's public API
 - `resiliencia-micronaut` now uses Micronaut 4.10.38, because Micronaut 5 requires Java 25.
   `resiliencia-micronaut` is not published yet
 
