@@ -19,8 +19,8 @@ class CapturingListenerTest {
         var first = new TestEventA(Instant.parse("2026-01-01T00:00:00Z"));
         var second = new TestEventB(Instant.parse("2026-01-01T00:00:01Z"));
 
-        listener.onEvent(first);
-        listener.onEvent(second);
+        listener.accept(first);
+        listener.accept(second);
 
         assertThat(listener.events()).containsExactly(first, second);
         assertThat(listener.count()).isEqualTo(2);
@@ -32,8 +32,8 @@ class CapturingListenerTest {
         var eventA = new TestEventA(Instant.now());
         var eventB = new TestEventB(Instant.now());
 
-        listener.onEvent(eventA);
-        listener.onEvent(eventB);
+        listener.accept(eventA);
+        listener.accept(eventB);
 
         assertThat(listener.eventsOfType(TestEventA.class)).containsExactly(eventA);
         assertThat(listener.eventsOfType(TestEventB.class)).containsExactly(eventB);
@@ -42,10 +42,10 @@ class CapturingListenerTest {
     @Test
     void should_returnSnapshot_when_eventsCalledAfterFurtherEmission() {
         var listener = new CapturingListener();
-        listener.onEvent(new TestEventA(Instant.now()));
+        listener.accept(new TestEventA(Instant.now()));
 
         var snapshot = listener.events();
-        listener.onEvent(new TestEventA(Instant.now()));
+        listener.accept(new TestEventA(Instant.now()));
 
         assertThat(snapshot).hasSize(1);
         assertThat(listener.events()).hasSize(2);
@@ -64,7 +64,7 @@ class CapturingListenerTest {
             ready.countDown();
             try {
                 start.await();
-                listener.onEvent(new TestEventA(Instant.now()));
+                listener.accept(new TestEventA(Instant.now()));
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 errors.incrementAndGet();

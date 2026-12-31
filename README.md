@@ -130,21 +130,23 @@ are rejected at construction with `InvalidPolicyException`. Others are valid but
 
 ## Metrics
 
-Patterns and `Policy` emit sealed events (`Snapshot`, `Counters`) for every state change — `resiliencia-metrics`
-turns those into counter/gauge/timer calls through one small, backend-neutral contract (`ResilienceMetrics`), without
-depending on any specific metrics library itself. `resiliencia-micrometer` and `resiliencia-opentelemetry` implement
-that contract against Micrometer's `MeterRegistry` and the OpenTelemetry SDK, respectively — pick a backend, or stay
-on the built-in `NoOpMetrics` and consume the events yourself.
+`resiliencia-metrics` maps every pattern to counters, timers and gauges, without depending on any metrics library.
+`ResilienceMetrics` does the mapping once and writes to a `MetricSink`, which each backend implements:
+`resiliencia-micrometer` and `resiliencia-opentelemetry`. Without metrics there is nothing to configure.
+
+```java
+var metrics = new ResilienceMetrics(new MicrometerMetricSink(meterRegistry));
+metrics.bind(circuitBreaker);
+metrics.bind(retry);
+```
 
 ---
 
 ## Micrometer
 
-`resiliencia-micrometer` implements `ResilienceMetrics` on top of a Micrometer `MeterRegistry` — every event becomes
-a counter, gauge, or timer tagged with the pattern instance's `name`. Timers never opt into percentile histograms or
-SLO buckets, and the gauge cache is bounded, so a misbehaving caller can't grow metrics cardinality without limit.
-Drop the module on the classpath and wire the resulting `ResilienceMetrics` into your patterns; `resiliencia-opentelemetry`
-covers the same contract for the OpenTelemetry SDK.
+`MicrometerMetricSink` records in a Micrometer `MeterRegistry`, with the `name` of the pattern instance as a tag. Its
+timers never opt into percentile histograms or SLO buckets. `OpenTelemetryMetricSink` does the same for the
+OpenTelemetry API.
 
 ---
 

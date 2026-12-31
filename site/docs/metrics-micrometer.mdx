@@ -1,17 +1,16 @@
 ---
 sidebar_position: 4
 title: Metrics with Micrometer
-description: Wire pattern and Policy events into Micrometer counters, gauges and timers.
+description: Report what your patterns do as Micrometer counters, gauges and timers.
 ---
 
-Wire pattern and Policy events into Micrometer counters, gauges and timers with
+Report what your patterns do as Micrometer counters, gauges and timers with
 `resiliencia-metrics` and `resiliencia-micrometer`.
 
 <div className="section-lede">
-  Patterns already emit typed events for every call outcome and state transition — metrics are
-  just another listener on that same event stream. <code>resiliencia-metrics</code> defines a
-  backend-neutral contract; <code>resiliencia-micrometer</code> implements it against a Micrometer{' '}
-  <code>MeterRegistry</code>. Neither is required — by default, nothing is recorded.
+  <code>resiliencia-metrics</code> knows which metrics each pattern has;{' '}
+  <code>resiliencia-micrometer</code> records them in a Micrometer <code>MeterRegistry</code>. Neither is
+  required — by default, nothing is recorded.
 </div>
 
 <div className="detail-block">
@@ -31,29 +30,27 @@ Wire pattern and Policy events into Micrometer counters, gauges and timers with
 </dependency>
 ```
 
-`resiliencia-metrics` has no dependency on Micrometer itself — it's the neutral contract.
+`resiliencia-metrics` has no dependency on Micrometer itself — it maps the patterns to metrics.
 `resiliencia-micrometer` is the module that actually depends on `micrometer-core`.
 
 </div>
 
 <div className="detail-block">
 
-## The `ResilienceMetrics` contract
+## Two pieces
 
-Two methods, not one per pattern:
+`ResilienceMetrics` maps patterns to metrics, and writes them to a `MetricSink`. A sink only receives names, tags
+and values, so it knows nothing about patterns:
 
 ```java
-public interface ResilienceMetrics {
-    void observe(Snapshot snapshot);
-    void observe(Counters counters);
+public interface MetricSink {
+    void count(String metric, Map<String, String> tags, long amount);
+    void time(String metric, Map<String, String> tags, Duration elapsed);
+    void gauge(String metric, Map<String, String> tags, DoubleSupplier value);
 }
 ```
 
-`Snapshot` (gauge-like, current-state values — circuit state, active bulkhead calls, remaining
-rate-limiter permits) and `Counters` (event-like — a retry attempt failed, a call was rejected)
-are both sealed hierarchies, one variant per thing a pattern can report. When no backend is
-configured, patterns use `NoOpMetrics.INSTANCE`, which discards everything — you don't need to
-null-check or wire up a backend you don't want.
+Implement it to record in another backend. `MicrometerMetricSink` implements it over a `MeterRegistry`.
 
 </div>
 
@@ -61,22 +58,25 @@ null-check or wire up a backend you don't want.
 
 ## Wire it up
 
-`MicrometerResilienceMetrics` adapts the contract onto a `MeterRegistry`.
-`ResilienceMetricsListener` translates pattern events into calls against it, and attaches like any other
-listener, through `events().subscribe(...)`:
+Create one `ResilienceMetrics` and bind each pattern once, right after creating it:
 
 ```java
-import io.github.teceli.resiliencia.metrics.ResilienceMetricsListener;
-import io.github.teceli.resiliencia.micrometer.MicrometerResilienceMetrics;
+import io.github.teceli.resiliencia.metrics.ResilienceMetrics;
+import io.github.teceli.resiliencia.micrometer.MicrometerMetricSink;
 
-var metrics = new MicrometerResilienceMetrics(meterRegistry);
-var listener = new ResilienceMetricsListener(metrics);
+var metrics = new ResilienceMetrics(new MicrometerMetricSink(meterRegistry));
 
 var circuitBreaker = CircuitBreaker.of("orders-api");
-circuitBreaker.events().subscribe(listener::onEvent);
+metrics.bind(circuitBreaker);
+metrics.bind(retry);
+metrics.bind(Policy.compose(retry).and(circuitBreaker));
 ```
 
-Attach the same listener to every pattern, also when they are combined in a `Policy`.
+Binding a `Policy` only counts its warnings: bind the patterns inside it too, once each. Binding the same instance
+twice counts everything twice.
+
+Gauges read the pattern whenever Micrometer asks, so they exist as soon as the pattern is bound and are never
+stale.
 
 Every metric is tagged with the pattern's `name`, so name each instance something you'd
 recognize on a dashboard — and keep names static and reused across calls (patterns are
@@ -109,7 +109,7 @@ OTel already use natively. A few examples:
 </table>
 </div>
 
-A broken backend never breaks the call it's observing — a failure inside `observe(...)` is caught,
+A broken backend never breaks the call it's observing — a failure inside the sink is caught,
 logged at `WARN`, and the protected call proceeds unaffected.
 
 </div>

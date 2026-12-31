@@ -1,15 +1,14 @@
 # resiliencia-micrometer
 
-Micrometer backend implementation of the `resiliencia-metrics` neutral interfaces.
+Micrometer backend for `resiliencia-metrics`: an implementation of `MetricSink`.
 
 Depends on `resiliencia-metrics`.
 
 ## Scope
 
-- Binds `resiliencia-metrics` snapshots/counters/aggregates to Micrometer `Meter` types
-  (`Counter`, `Gauge`, `Timer`, `DistributionSummary` as appropriate per pattern).
-- Naming/tagging conventions for exposed meters, documented per pattern.
-- `MicrometerResilienceMetrics`: construct directly with your own `MeterRegistry` (framework
+- Records counts, durations and gauges as Micrometer `Counter`, `Timer` and `Gauge`. The names and tags come from
+  `resiliencia-metrics`.
+- `MicrometerMetricSink`: construct directly with your own `MeterRegistry` (framework
   autoconfiguration lives in the `resiliencia-spring`/`resiliencia-quarkus`/`resiliencia-micronaut`
   modules, not here — this module has no auto-binding helper of its own yet).
 

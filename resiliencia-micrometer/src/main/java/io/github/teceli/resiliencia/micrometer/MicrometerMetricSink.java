@@ -1,0 +1,53 @@
+package io.github.teceli.resiliencia.micrometer;
+
+import io.github.teceli.resiliencia.metrics.MetricSink;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Tag;
+import io.micrometer.core.instrument.Tags;
+
+import java.time.Duration;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.DoubleSupplier;
+
+/**
+ * Records metrics in a Micrometer {@link MeterRegistry}.
+ *
+ * <p>Its timers never enable percentile histograms or service level objectives, because Micrometer
+ * then takes a lock that can pin a virtual thread. An application that needs them can enable them
+ * with a {@code MeterFilter}.
+ */
+public final class MicrometerMetricSink implements MetricSink {
+
+    private final MeterRegistry registry;
+
+    public MicrometerMetricSink(MeterRegistry registry) {
+        this.registry = Objects.requireNonNull(registry, "registry must not be null");
+    }
+
+    @Override
+    public void count(String metric, Map<String, String> tags, long amount) {
+        registry.counter(metric, tagsOf(tags)).increment(amount);
+    }
+
+    @Override
+    public void time(String metric, Map<String, String> tags, Duration elapsed) {
+        registry.timer(metric, tagsOf(tags)).record(elapsed);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>The registry keeps a strong reference to what the gauge reads. If it already has a gauge with
+     * the same name and tags, it keeps that one.
+     */
+    @Override
+    public void gauge(String metric, Map<String, String> tags, DoubleSupplier value) {
+        Gauge.builder(metric, value::getAsDouble).tags(tagsOf(tags)).register(registry);
+    }
+
+    private static Tags tagsOf(Map<String, String> tags) {
+        return Tags.of(tags.entrySet().stream().map(tag -> Tag.of(tag.getKey(), tag.getValue())).toList());
+    }
+}

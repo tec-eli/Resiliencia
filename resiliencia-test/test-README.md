@@ -11,9 +11,10 @@ Depends on `resiliencia-core`, `resiliencia-patterns` and `resiliencia-metrics`.
   pattern behavior (deadlines, windows, backoff) without real sleeps.
 - Fakes/stubs for `Resilient` and related contracts, letting consumers isolate their own code from real
   pattern behavior in unit tests.
-- `CapturingListener` — a thread-safe `ResilienceEvent.Listener` that records every event it receives, in
-  arrival order, for assertion in tests (e.g. verifying `events().subscribe(listener::onEvent)`
+- `CapturingListener` — a thread-safe listener that records every event it receives, in
+  arrival order, for assertion in tests (e.g. verifying `events().subscribe(listener)`
   emits the expected events).
+- `FakeMetricSink` — an in-memory `MetricSink`, to assert which metrics were recorded.
 - Assertion helpers for common scenarios (e.g. asserting an operation was retried N times), where useful
   and genuinely reusable.
 

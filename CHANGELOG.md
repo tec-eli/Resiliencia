@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 - `RejectedException`, the base of `CircuitBreakerOpenException`, `BulkheadFullException` and
   `RateLimitExceededException`, so one `catch` covers every call that was rejected
+- `MetricSink`, the interface to implement for another metrics backend, and `FakeMetricSink` to test your metrics
 - `Policy.warnings()`, with the orders that are valid but often a mistake
 - `CancelledException`, thrown when the thread is interrupted during a call
 - `CircuitBreaker.failureRate()`, `Bulkhead.activeCalls()` and `RateLimiter.remainingPermits()`
@@ -36,6 +37,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `CircuitBreaker` or `RateLimiter` is only a warning
 - **Breaking:** `Policy.withListener` is gone: read `warnings()` instead. `PolicyValidationWarning` is a final class
   and no longer an event
+- **Breaking:** metrics are connected with `new ResilienceMetrics(sink).bind(pattern)`, where the sink is a
+  `MicrometerMetricSink` or an `OpenTelemetryMetricSink`. They replace `ResilienceMetricsListener`,
+  `MicrometerResilienceMetrics`, `OpenTelemetryResilienceMetrics`, `NoOpMetrics`, `Snapshot` and `Counters`. The names
+  and tags of the metrics are the same
+- **Breaking:** `FakeResilienceMetrics` is replaced by `FakeMetricSink`
+- **Breaking:** `ResilienceEvent.Listener` is gone: a listener is a `Consumer`. `CapturingListener` is one too, so you
+  can pass it to `subscribe` directly
 - **Breaking:** the options of each pattern moved to an immutable `RetryConfig`, `TimeoutConfig`,
   `CircuitBreakerConfig`, `BulkheadConfig` or `RateLimiterConfig`, and you create the pattern with
   `of(name, config)`: `Bulkhead.of("db", BulkheadConfig.of(10).withMaxWait(maxWait))`. A pattern no longer has `withX`
@@ -58,6 +66,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `resiliencia-test` no longer brings JUnit to your project. If you relied on that, declare your own JUnit dependency
 
 ### Fixed
+- Gauges now exist as soon as a pattern is bound and always report its current value
 - `CircuitBreaker` no longer counts `BulkheadFullException` or `RateLimitExceededException` as failures, even when
   `withRecordOn` covers them, so a local traffic spike cannot open the circuit
 - `CircuitBreaker` no longer stays HalfOpen forever when a test call never returns. It now reopens 60 seconds after
@@ -86,6 +95,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `CircuitBreaker` now rejects a null or negative `waitDurationInOpenState` or `slowCallDurationThreshold`
 
 ### Fixed
+- Gauges now exist as soon as a pattern is bound and always report its current value
 - `Retry`:
   - By default, it now retries `UncheckedIOException` as well as `IOException`
   - It no longer waits for a next attempt that could not start before the overall deadline
