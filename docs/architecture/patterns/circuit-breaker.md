@@ -185,7 +185,8 @@ propagates.
 
 The result predicate is configured with the result type it applies to, `withRecordOnResult(Response.class, r ->
 r.status() >= 500)`, because one circuit can protect calls with different result types. A result of any other type, or
-`null`, is never tested and counts as successful. Only one predicate is active: a later call replaces it.
+`null`, is never tested and counts as successful. A primitive type such as `int.class` works as its wrapper, because
+results are always objects. Only one predicate is active: a later call replaces it.
 
 `Error` is never matched by `recordOn`/`ignoreOn` — it isn't a business failure. A `java.lang.Error` signals a
 condition the JVM itself may not recover from, so it is never wrapped into `Outcome.Failure` or evaluated against

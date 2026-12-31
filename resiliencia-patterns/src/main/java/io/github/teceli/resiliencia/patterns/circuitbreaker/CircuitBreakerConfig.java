@@ -2,6 +2,7 @@ package io.github.teceli.resiliencia.patterns.circuitbreaker;
 
 import io.github.teceli.resiliencia.core.spi.Clock;
 
+import java.lang.invoke.MethodType;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
@@ -126,15 +127,23 @@ public final class CircuitBreakerConfig {
     /**
      * Records a call that returned a value as a failure if the predicate says so, for example an HTTP
      * response with an error status. Only values of {@code resultType} are tested; any other value,
-     * or {@code null}, counts as successful. If the predicate throws an {@code Exception}, that is
+     * or {@code null}, counts as successful. A primitive type such as {@code int.class} is the same as
+     * its wrapper. If the predicate throws an {@code Exception}, that is
      * logged and the call counts as successful. A later call replaces the predicate. Default: none.
      */
     public <R> CircuitBreakerConfig withRecordOnResult(Class<R> resultType, Predicate<? super R> recordOnResult) {
         Objects.requireNonNull(resultType, "resultType must not be null");
         Objects.requireNonNull(recordOnResult, "recordOnResult must not be null");
+        var boxedType = boxed(resultType);
         Predicate<Object> typedPredicate = result ->
-                resultType.isInstance(result) && recordOnResult.test(resultType.cast(result));
+                boxedType.isInstance(result) && recordOnResult.test(boxedType.cast(result));
         return with(changed -> changed.recordOnResult = typedPredicate);
+    }
+
+    /** A result is always an object, so no result is ever an instance of a primitive type. */
+    @SuppressWarnings("unchecked") // int.class and Integer.class are both a Class<Integer>
+    private static <R> Class<R> boxed(Class<R> type) {
+        return (Class<R>) MethodType.methodType(type).wrap().returnType();
     }
 
     /**

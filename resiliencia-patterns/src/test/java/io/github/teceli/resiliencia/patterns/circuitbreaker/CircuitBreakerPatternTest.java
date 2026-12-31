@@ -477,6 +477,19 @@ class CircuitBreakerPatternTest {
     }
 
     @Test
+    void should_open_when_recordOnResultTypeIsPrimitive() {
+        var circuitBreaker = CircuitBreaker.of("test", CircuitBreakerConfig.defaults()
+                .withSlidingWindowSize(1)
+                .withRecordOnResult(int.class, status -> status >= 500));
+
+        circuitBreaker.call(() -> 200);
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Closed.class);
+        circuitBreaker.call(() -> 503);
+
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Open.class);
+    }
+
+    @Test
     void should_recordAsSuccess_when_resultIsNotOfRecordOnResultType() {
         var circuitBreaker = CircuitBreaker.of("test", CircuitBreakerConfig.defaults()
                 .withSlidingWindowSize(1)
