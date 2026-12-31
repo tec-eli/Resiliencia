@@ -56,9 +56,10 @@ jobs:
 
       # Runs the full reactor: modules flagged maven.deploy.skip=true (spring, quarkus,
       # micronaut, stress, examples) build and test but are not uploaded. -P release activates
-      # GPG signing. central-publishing-maven-plugin stages the bundle in the Central Publisher
-      # Portal; autoPublish=false means it still needs a manual "Publish" click there.
-      - name: Build, sign and stage on Central
+      # GPG signing. central-publishing-maven-plugin uploads the bundle and publishes it once Central
+      # validates it. The step waits for that, so it only passes if the artifacts are published. If it
+      # fails after the upload, check the deployment in the Central Portal before running it again.
+      - name: Build, sign and publish to Central
         env:
           MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
           MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}

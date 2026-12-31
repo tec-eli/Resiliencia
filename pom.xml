@@ -159,9 +159,11 @@
                 replaces is sunset). extensions=true makes it the deployment mechanism for `mvn deploy`.
                 maven.deploy.skip has no effect on this plugin (a known gap: it aggregates the whole
                 reactor into one bundle regardless of that flag), so modules that aren't ready to
-                publish are excluded explicitly via excludeArtifacts instead. autoPublish is
-                deliberately false: a deployment lands as a staged, reviewable bundle in the Portal and
-                must be published manually, since Central artifacts are immutable once released.
+                publish are excluded explicitly via excludeArtifacts instead. autoPublish releases the
+                bundle as soon as Central validates it, with no manual step in the Portal. This cannot be
+                undone, since Central artifacts are immutable. waitUntil=published makes the build
+                succeed only once they are really published, and it can take longer than the default
+                limit of 30 minutes.
             -->
             <plugin>
                 <groupId>org.sonatype.central</groupId>
@@ -170,7 +172,9 @@
                 <extensions>true</extensions>
                 <configuration>
                     <publishingServerId>central</publishingServerId>
-                    <autoPublish>false</autoPublish>
+                    <autoPublish>true</autoPublish>
+                    <waitUntil>published</waitUntil>
+                    <waitMaxTime>3600</waitMaxTime>
                     <excludeArtifacts>
                         <excludeArtifact>resiliencia-spring</excludeArtifact>
                         <excludeArtifact>resiliencia-quarkus</excludeArtifact>
