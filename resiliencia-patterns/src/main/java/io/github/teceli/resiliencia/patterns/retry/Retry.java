@@ -115,19 +115,22 @@ public final class Retry extends Resilient {
         Exception reported = null;
 
         for (int attempt = 1; ; attempt++) {
-            T result;
+            T result = null;
+            Exception failure = null;
             try {
                 result = operation.execute();
             } catch (Exception e) {
-                reported = failureToReport(reported, e);
-                if (!waitToRetry(e, reported, attempt, startNanos, delayNanos)) {
-                    throw Failures.<X>asDeclared(reported);
-                }
-                delayNanos = Math.min((long) (delayNanos * config.backoffMultiplier()), maxDelayNanos);
-                continue;
+                failure = e;
             }
-            events.emit(new RetryEvent.Succeeded(clock.instant(), name, attempt));
-            return result;
+            if (failure == null) {
+                events.emit(new RetryEvent.Succeeded(clock.instant(), name, attempt));
+                return result;
+            }
+            reported = failureToReport(reported, failure);
+            if (!waitToRetry(failure, reported, attempt, startNanos, delayNanos)) {
+                throw Failures.<X>asDeclared(reported);
+            }
+            delayNanos = Math.min((long) (delayNanos * config.backoffMultiplier()), maxDelayNanos);
         }
     }
 
