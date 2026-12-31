@@ -28,6 +28,7 @@ public abstract class Resilient {
      * @throws RejectedException    if the call was rejected, so the operation never ran
      * @throws CancelledException   if the thread is interrupted before or during the call. The
      *                              interrupt flag is left set
+     * @throws NullPointerException if the operation is null, before the pattern does anything
      */
     public abstract <T, X extends Exception> T call(Operation<T, X> operation) throws X;
 
@@ -37,8 +38,12 @@ public abstract class Resilient {
      *
      * <p>An {@code Error} thrown by the operation is not captured: a fatal condition of the JVM is
      * not a result that the caller can recover from.
+     *
+     * @throws NullPointerException if the operation is null, which is a mistake in the code and not a
+     *                              failure of the operation
      */
     public final <T, X extends Exception> Outcome<T> outcome(Operation<T, X> operation) {
+        Objects.requireNonNull(operation, "operation must not be null");
         try {
             return new Outcome.Success<>(call(operation));
         } catch (Exception e) {

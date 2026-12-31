@@ -46,11 +46,9 @@ class FailureContractTest {
             EnumSet.of(PatternKind.RETRY, PatternKind.BULKHEAD, PatternKind.RATE_LIMITER);
 
     private static final Set<Mode> EVERY_MODE = EnumSet.allOf(Mode.class);
-    private static final Set<Mode> RETURNED = EnumSet.of(Mode.OUTCOME);
     private static final Predicate<Shape> EVERY_SHAPE = shape -> true;
 
     private static final List<KnownViolation> KNOWN_VIOLATIONS = List.of(
-            new KnownViolation(Law.NULL_OPERATION_IS_THROWN, RETURNED, EVERY_SHAPE),
             new KnownViolation(Law.FULL_BULKHEAD_IS_REPORTED_WHEN_TIMEOUT_EXPIRES_WAITING, EVERY_MODE, EVERY_SHAPE));
 
     @ParameterizedTest

@@ -7,6 +7,7 @@ import java.time.Duration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 class ResilientOutcomeTest {
 
@@ -42,6 +43,11 @@ class ResilientOutcomeTest {
         });
 
         assertThat(outcome).isEqualTo(new Outcome.Failure<>(expired));
+    }
+
+    @Test
+    void should_throwNullPointerException_when_operationIsNull() {
+        assertThatNullPointerException().isThrownBy(() -> passthrough.outcome(null));
     }
 
     @Test

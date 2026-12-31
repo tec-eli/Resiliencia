@@ -29,6 +29,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `case Outcome.Failure<String>(ResilientTimeoutException e)`
 - **Breaking:** `Resilient` is now an abstract class. Your own pattern extends it and only implements `call`;
   `outcome` and `callAsync` are final and always report the same failure as `call`
+- **Breaking:** a `null` operation always throws `NullPointerException`, also from `outcome`, and before the pattern
+  counts or records anything. Before, it could open a circuit
 - **Breaking:** `Policy.useOptimumOrder` has a new order, for outgoing calls: `Retry`, `CircuitBreaker`,
   `RateLimiter`, `Timeout`, `Bulkhead`. Each retry is now counted by the `CircuitBreaker` and uses up quota. It no
   longer accepts a `Policy`, which already has an order

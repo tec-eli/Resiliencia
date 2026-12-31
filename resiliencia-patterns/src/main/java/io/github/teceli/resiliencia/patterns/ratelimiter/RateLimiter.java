@@ -121,6 +121,7 @@ public final class RateLimiter extends Resilient {
      */
     @Override
     public <T, X extends Exception> T call(Operation<T, X> operation) throws X {
+        Objects.requireNonNull(operation, "operation must not be null");
         Failures.throwIfInterrupted();
         AcquireOutcome acquireOutcome;
         try {

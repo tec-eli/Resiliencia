@@ -5,7 +5,9 @@ import io.github.teceli.resiliencia.patterns.bulkhead.Bulkhead;
 import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadConfig;
 import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadEvent;
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreaker;
+import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreakerConfig;
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreakerEvent;
+import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitState;
 import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiter;
 import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiterConfig;
 import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiterEvent;
@@ -25,6 +27,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 class PatternEventsTest {
 
@@ -72,5 +75,28 @@ class PatternEventsTest {
                     assertThat(exhausted.attempt()).isEqualTo(2);
                     assertThat(exhausted.failure()).isSameAs(failure);
                 });
+    }
+
+    @Test
+    void should_throwWithoutCountingAnything_when_operationIsNull() {
+        var retry = Retry.of("retry-1", RetryConfig.defaults().withShouldRetry(e -> true));
+        var timeout = Timeout.of("timeout-1", TimeoutConfig.of(Duration.ofSeconds(30)));
+        var circuitBreaker = CircuitBreaker.of("breaker-1", CircuitBreakerConfig.defaults().withSlidingWindowSize(1));
+        var bulkhead = Bulkhead.of("bulkhead-1", BulkheadConfig.of(1));
+        var rateLimiter = RateLimiter.of("limiter-1", RateLimiterConfig.of(5, Duration.ofMinutes(1)));
+        retry.events().subscribe(events::add);
+        timeout.events().subscribe(events::add);
+        circuitBreaker.events().subscribe(events::add);
+        bulkhead.events().subscribe(events::add);
+        rateLimiter.events().subscribe(events::add);
+
+        assertThat(List.of(retry, timeout, circuitBreaker, bulkhead, rateLimiter)).allSatisfy(pattern -> {
+            assertThatNullPointerException().isThrownBy(() -> pattern.call(null)).withMessageContaining("operation");
+            assertThatNullPointerException().isThrownBy(() -> pattern.outcome(null)).withMessageContaining("operation");
+        });
+
+        assertThat(events).isEmpty();
+        assertThat(rateLimiter.remainingPermits()).isEqualTo(5);
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Closed.class);
     }
 }
