@@ -97,7 +97,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the last permit was issued, configurable with
   `CircuitBreakerConfig.withMaxWaitDurationInHalfOpenState`
 - `CircuitBreaker` no longer counts calls cancelled by the caller as failures. Calls interrupted by an outer `Timeout`
-  still count
+  still count, unless they were waiting for their first permit
 - `RateLimiter` can now wait less than a millisecond
 
 ## [Released]

@@ -2,6 +2,7 @@ package io.github.teceli.resiliencia.patterns.timeout;
 
 import io.github.teceli.resiliencia.core.api.CancelledException;
 import io.github.teceli.resiliencia.core.api.PatternKind;
+import io.github.teceli.resiliencia.core.api.RejectedException;
 import io.github.teceli.resiliencia.core.api.Resilient;
 import io.github.teceli.resiliencia.core.api.ResilientTimeoutException;
 import io.github.teceli.resiliencia.core.spi.EventStream;
@@ -106,6 +107,13 @@ public final class Timeout extends Resilient {
             finished = worker.join(config.timeout());
         } catch (InterruptedException e) {
             worker.interrupt();
+            var rejection = execution.deadline.rejection();
+            if (rejection.isPresent()) {
+                // A deadline further out passed while the call waited for its first permit. The layers in
+                // between must see a call that never ran, and not one that was too slow.
+                Thread.currentThread().interrupt();
+                throw rejected(rejection.get());
+            }
             throw Failures.cancelledWhileWaiting("the operation to finish");
         }
 
@@ -117,13 +125,17 @@ public final class Timeout extends Resilient {
                 worker.interrupt();
             }
             if (rejection.isPresent()) {
-                events.emit(new TimeoutEvent.Failed(config.clock().instant(), name, rejection.get()));
-                throw rejection.get();
+                throw rejected(rejection.get());
             }
             events.emit(new TimeoutEvent.TimedOut(config.clock().instant(), name, config.timeout()));
             throw new ResilientTimeoutException(config.timeout());
         }
         return resultOf(execution, startNanos);
+    }
+
+    private RejectedException rejected(RejectedException rejection) {
+        events.emit(new TimeoutEvent.Failed(config.clock().instant(), name, rejection));
+        return rejection;
     }
 
     private <T, X extends Exception> T resultOf(Execution<T, X> execution, long startNanos) throws X {
@@ -182,7 +194,7 @@ public final class Timeout extends Resilient {
                 // Rethrown on the thread of the caller, or reported as abandoned below.
                 error = e;
             }
-            if (!settle() && !deadline.isRejected()) {
+            if (!settle() && deadline.rejection().isEmpty()) {
                 reportAbandoned();
             }
         }

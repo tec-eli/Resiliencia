@@ -40,7 +40,7 @@ public final class DeadlineScope {
 
     // Guarded by the lock.
     private boolean started;
-    private boolean rejected;
+    private RejectedException rejection;
     private PermitWait wait;
 
     private DeadlineScope(DeadlineScope parent, boolean operation) {
@@ -73,25 +73,37 @@ public final class DeadlineScope {
         lock.lock();
         try {
             expired = true;
-            if (wait == null) {
-                return Optional.empty();
+            if (wait != null) {
+                wait.end();
+                rejectUnstarted(wait);
             }
-            wait.end();
-            if (started) {
-                return Optional.empty();
-            }
-            rejected = true;
-            return Optional.of(wait.rejection.get());
+            return Optional.ofNullable(rejection);
         } finally {
             lock.unlock();
         }
     }
 
-    /** Whether the deadline passed before the operation got a permit, so it was reported as rejected. */
-    public boolean isRejected() {
+    /**
+     * Records the rejection in this scope and in the ones inside it, unless the operation ran in them.
+     * The deadlines further in have not passed, but their call ends for the same reason.
+     */
+    private void rejectUnstarted(PermitWait ended) {
+        var reported = ended.rejection.get();
+        for (var scope = ended.scope; scope != parent; scope = scope.parent) {
+            if (!scope.started) {
+                scope.rejection = reported;
+            }
+        }
+    }
+
+    /**
+     * The rejection to report if this deadline, or one further out, passed before the operation got a
+     * permit.
+     */
+    public Optional<RejectedException> rejection() {
         lock.lock();
         try {
-            return rejected;
+            return Optional.ofNullable(rejection);
         } finally {
             lock.unlock();
         }

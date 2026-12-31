@@ -1,6 +1,7 @@
 package io.github.teceli.resiliencia.compose;
 
 import io.github.teceli.resiliencia.core.api.Outcome;
+import io.github.teceli.resiliencia.core.api.Resilient;
 import io.github.teceli.resiliencia.core.api.ResilientTimeoutException;
 import io.github.teceli.resiliencia.core.spi.ResilienceEvent;
 import io.github.teceli.resiliencia.patterns.bulkhead.Bulkhead;
@@ -134,6 +135,46 @@ class PolicyPermitWaitTest {
         assertFailedWith(outcome, BulkheadFullException.class);
         awaitBulkheadRejection();
         assertThat(runs).hasValue(0);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void should_keepCircuitClosed_when_aTimeoutOutsideTheCircuitExpiresWaitingForAPermit(boolean cancelOnTimeout)
+            throws Exception {
+        fillBulkhead();
+        var circuitBreaker = CircuitBreaker.of("breaker", CircuitBreakerConfig.defaults().withSlidingWindowSize(1));
+        var attempt = Timeout.of("attempt", TimeoutConfig.of(LONG));
+        attempt.events().subscribe(events::add);
+        var returned = new CountDownLatch(1);
+        var policy = Policy.compose(timeout(cancelOnTimeout)).and(new SignalWhenDone(returned))
+                .and(circuitBreaker).and(attempt).and(bulkhead);
+
+        var outcome = policy.outcome(runs::incrementAndGet);
+
+        assertFailedWith(outcome, BulkheadFullException.class);
+        assertThat(returned.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Closed.class);
+        assertThat(circuitBreaker.failureRate()).isZero();
+        assertThat(runs).hasValue(0);
+        assertThat(events).singleElement().isInstanceOfSatisfying(TimeoutEvent.Failed.class,
+                failed -> assertThat(failed.failure()).isInstanceOf(BulkheadFullException.class));
+    }
+
+    @Test
+    void should_openTheCircuit_when_aTimeoutOutsideItExpiresWhileTheOperationRuns() throws Exception {
+        var circuitBreaker = CircuitBreaker.of("breaker", CircuitBreakerConfig.defaults().withSlidingWindowSize(1));
+        var returned = new CountDownLatch(1);
+        var policy = Policy.compose(timeout(true)).and(new SignalWhenDone(returned))
+                .and(circuitBreaker).and(Timeout.of("attempt", TimeoutConfig.of(LONG))).and(bulkhead);
+
+        var outcome = policy.outcome(() -> {
+            released.await();
+            return "too slow";
+        });
+
+        assertFailedWith(outcome, ResilientTimeoutException.class);
+        assertThat(returned.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Open.class);
     }
 
     @Test
@@ -287,6 +328,24 @@ class PolicyPermitWaitTest {
         assertFailedWith(outcome, ResilientTimeoutException.class);
         assertThat(exhausted.await(5, TimeUnit.SECONDS)).isTrue();
         assertThat(runs).hasValue(1);
+    }
+
+    private static final class SignalWhenDone extends Resilient {
+
+        private final CountDownLatch done;
+
+        private SignalWhenDone(CountDownLatch done) {
+            this.done = done;
+        }
+
+        @Override
+        public <T, X extends Exception> T call(Operation<T, X> operation) throws X {
+            try {
+                return operation.execute();
+            } finally {
+                done.countDown();
+            }
+        }
     }
 
     private static Timeout timeout(boolean cancelOnTimeout) {

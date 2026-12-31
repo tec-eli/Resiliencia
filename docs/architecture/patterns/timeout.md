@@ -61,6 +61,8 @@ A rejection would say that nothing happened downstream, and repeating the call c
   reached the Bulkhead, so the result is a timeout. A Bulkhead used inside the operation of a Policy is the same case.
 - The last permit the call needs counts as the start of the operation, for every enclosing Timeout and not only the
   nearest one.
+- With nested Timeouts, the outer one can expire while the call waits inside the inner one. The inner one then also
+  reports the rejection, so a CircuitBreaker between them ignores the call.
 - If the limit passes between two waits, the caller gets the timeout and the call does not go on.
 - The wait ends on expiry even with `cancelOnTimeout` set to false, since there is no operation to finish cleanly.
 - No further attempt starts once the limit has passed.

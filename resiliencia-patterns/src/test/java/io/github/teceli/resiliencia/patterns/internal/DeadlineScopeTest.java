@@ -41,7 +41,7 @@ class DeadlineScopeTest {
             worker.join();
             releaser.join();
             assertThat(started.get()).isNotEqualTo(rejected);
-            assertThat(scope.isRejected()).isEqualTo(rejected);
+            assertThat(scope.rejection().isPresent()).isEqualTo(rejected);
             assertThat(interrupted).isFalse();
             (rejected ? rejections : starts).incrementAndGet();
         }
@@ -95,7 +95,7 @@ class DeadlineScopeTest {
         var scope = DeadlineScope.create();
 
         assertThat(scope.expire()).isEmpty();
-        assertThat(scope.isRejected()).isFalse();
+        assertThat(scope.rejection()).isEmpty();
     }
 
     private static boolean waitForPermit(Semaphore permits, Semaphore waiting) {

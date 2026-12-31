@@ -160,7 +160,8 @@ A call that fails after its caller cancelled it is ignored, in the same way as a
 `CancelledException`. A call whose thread was already interrupted is not admitted and never takes a test-call permit.
 
 - A Timeout outside the breaker also interrupts the call when its deadline passes. That is recorded as a failure,
-  because the downstream was too slow. Ignoring it would keep the circuit closed in front of a hung service.
+  because the downstream was too slow. Ignoring it would keep the circuit closed in front of a hung service. If the call
+  was still waiting for its first permit, it never ran, so it ends as a rejection and is ignored.
 - An operation that throws `InterruptedException` counts as cancelled. One that catches it and throws something else
   without restoring the interrupt flag hides the cancellation, so the call is recorded as a failure.
 - A caller that enforces its own deadline by cancelling is indistinguishable from any other cancellation. Use a Timeout
