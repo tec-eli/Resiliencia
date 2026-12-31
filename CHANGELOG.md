@@ -11,6 +11,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `RetryInterruptedException`, so one `catch` covers them all
 
 ### Changed
+- **Breaking:** `Retry` and `Timeout` are now final classes instead of records, so options can be added without
+  breaking your code
 - **Breaking:** the result type now belongs to each call instead of the pattern, so one `CircuitBreaker`, `Bulkhead` or
   `RateLimiter` can protect calls that return different types
 - **Breaking:** `CircuitBreaker.withRecordOnResult` also takes the result type:
