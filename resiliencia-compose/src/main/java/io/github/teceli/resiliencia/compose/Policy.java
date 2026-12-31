@@ -2,6 +2,7 @@ package io.github.teceli.resiliencia.compose;
 
 import io.github.teceli.resiliencia.core.api.PatternKind;
 import io.github.teceli.resiliencia.core.api.Resilient;
+import io.github.teceli.resiliencia.core.spi.ComposedOperation;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -230,6 +231,22 @@ public final class Policy extends Resilient {
         }
         var pattern = patterns.get(patternIndex);
         var next = buildChain(operation, patternIndex + 1);
-        return () -> pattern.call(next);
+        return new Layer<>(pattern, next);
+    }
+
+    /** One pattern of the chain and what it runs: the next pattern, or the operation itself. */
+    private record Layer<T, X extends Exception>(Resilient pattern, Operation<T, X> next)
+            implements ComposedOperation<T, X> {
+
+        @Override
+        public T execute() throws X {
+            return pattern.call(next);
+        }
+
+        @Override
+        public boolean goesThrough(PatternKind kind) {
+            return pattern.patternKind() == kind
+                    || next instanceof ComposedOperation<T, X> composed && composed.goesThrough(kind);
+        }
     }
 }

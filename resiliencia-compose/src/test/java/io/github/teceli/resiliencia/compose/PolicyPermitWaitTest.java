@@ -168,6 +168,55 @@ class PolicyPermitWaitTest {
         assertThat(finished.get(5, TimeUnit.SECONDS)).isEqualTo("cleaned up");
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void should_reportTheTimeout_when_theOperationUsesABulkheadByHand(boolean cancelOnTimeout) throws Exception {
+        fillBulkhead();
+        var timeout = timeout(cancelOnTimeout);
+
+        var outcome = timeout.outcome(() -> {
+            runs.incrementAndGet();
+            return bulkhead.call(() -> "never in time");
+        });
+
+        assertFailedWith(outcome, ResilientTimeoutException.class);
+        assertThat(runs).hasValue(1);
+    }
+
+    @Test
+    void should_reportTheTimeout_when_theOperationOfAPolicyUsesABulkheadByHand() throws Exception {
+        fillBulkhead();
+        var policy = Policy.compose(timeout(true)).and(CircuitBreaker.of("breaker"));
+
+        var outcome = policy.outcome(() -> {
+            runs.incrementAndGet();
+            return bulkhead.call(() -> "never in time");
+        });
+
+        assertFailedWith(outcome, ResilientTimeoutException.class);
+        assertThat(runs).hasValue(1);
+    }
+
+    @Test
+    void should_rejectAndKeepTheInterruption_when_timeoutInterruptsAWaitInsideTheOperation() throws Exception {
+        fillBulkhead();
+        var circuitBreaker = CircuitBreaker.of("breaker", CircuitBreakerConfig.defaults().withSlidingWindowSize(1));
+        var stillInterrupted = new CompletableFuture<Boolean>();
+
+        var outcome = timeout(true).outcome(() -> circuitBreaker.call(() -> {
+            try {
+                return bulkhead.call(() -> "never in time");
+            } finally {
+                stillInterrupted.complete(Thread.currentThread().isInterrupted());
+            }
+        }));
+
+        assertFailedWith(outcome, ResilientTimeoutException.class);
+        awaitBulkheadRejection();
+        assertThat(stillInterrupted.get(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(circuitBreaker.failureRate()).isZero();
+    }
+
     @Test
     void should_startNoMoreAttempts_when_timeoutExpiresWithoutCancellation() throws Exception {
         var exhausted = new CountDownLatch(1);

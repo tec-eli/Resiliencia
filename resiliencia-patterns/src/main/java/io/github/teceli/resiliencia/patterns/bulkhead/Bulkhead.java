@@ -92,8 +92,8 @@ public final class Bulkhead extends Resilient {
     /**
      * {@inheritDoc}
      *
-     * @throws BulkheadFullException if no permit became available within the maximum wait, or before an
-     *                               enclosing timeout expired
+     * @throws BulkheadFullException if no permit became available within the maximum wait, or before a
+     *                               timeout composed around this bulkhead expired
      */
     @Override
     public <T, X extends Exception> T call(Operation<T, X> operation) throws X {
@@ -101,7 +101,7 @@ public final class Bulkhead extends Resilient {
         Failures.throwIfInterrupted();
         boolean acquired;
         try {
-            acquired = acquirePermit();
+            acquired = acquirePermit(operation);
         } catch (InterruptedException e) {
             throw Failures.cancelledWhileWaiting("a bulkhead permit");
         }
@@ -113,7 +113,7 @@ public final class Bulkhead extends Resilient {
         }
         try {
             events.emit(new BulkheadEvent.Permitted(clock.instant(), name, activeCalls()));
-            return DeadlineScope.runWithPermit(operation);
+            return DeadlineScope.run(operation);
         } catch (Exception e) {
             Failures.throwIfInterruption(e);
             throw e;
@@ -129,9 +129,9 @@ public final class Bulkhead extends Resilient {
      *
      * @return whether the operation can run
      */
-    private boolean acquirePermit() throws InterruptedException {
+    private boolean acquirePermit(Operation<?, ?> operation) throws InterruptedException {
         if (permits.tryAcquire()) {
-            var started = DeadlineScope.tryStart();
+            var started = DeadlineScope.tryStart(operation);
             if (!started) {
                 permits.release();
             }
@@ -141,7 +141,7 @@ public final class Bulkhead extends Resilient {
             return false;
         }
 
-        var wait = DeadlineScope.startWaiting(this::rejection);
+        var wait = DeadlineScope.startWaiting(operation, this::rejection);
         var acquired = false;
         InterruptedException interruption = null;
         try {
@@ -153,10 +153,16 @@ public final class Bulkhead extends Resilient {
         if (acquired && !started) {
             permits.release();
         }
-        if (interruption != null && !wait.endedByDeadline()) {
+        if (interruption == null || wait.endedByDeadline()) {
+            return started;
+        }
+        if (!DeadlineScope.isExpired()) {
             throw interruption;
         }
-        return started;
+        // A deadline interrupted the operation this wait is part of. Nobody cancelled the call, so it is
+        // a rejection, but the rest of that operation must still see the interruption.
+        Thread.currentThread().interrupt();
+        return false;
     }
 
     private BulkheadFullException rejection() {

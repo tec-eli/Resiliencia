@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `MetricSink`, the interface to implement for another metrics backend, and `FakeMetricSink` to test your metrics
 - `Policy.warnings()`, with the orders that are valid but often a mistake
 - `CancelledException`, thrown when the thread is interrupted during a call
+- `ComposedOperation`, which a pattern receives from a `Policy` instead of the operation when another pattern is inside
 - `CircuitBreaker.failureRate()`, `Bulkhead.activeCalls()` and `RateLimiter.remainingPermits()`
 
 ### Changed
@@ -39,7 +40,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `CircuitBreaker` or `RateLimiter` is only a warning
 - **Breaking:** if a `Timeout` expires while the call still waits for its first `Bulkhead` permit, the caller gets
   `BulkheadFullException` instead of `ResilientTimeoutException`, and the operation never runs. A `CircuitBreaker`
-  outside no longer counts it as a failure. If an earlier attempt ran, it is still a timeout
+  outside no longer counts it as a failure. If an earlier attempt ran, it is still a timeout. This needs a `Policy`: for
+  patterns nested by hand, it is always a timeout
 - **Breaking:** a `Timeout` with `cancelOnTimeout` set to `false` also ends a wait for a permit, and a `Retry` inside it
   starts no more attempts once it expires
 - **Breaking:** `Policy.withListener` is gone: read `warnings()` instead. `PolicyValidationWarning` is a final class

@@ -214,6 +214,24 @@ events or their enums needs a `default` branch to keep compiling.
 
 ---
 
+## Composed operations
+
+```java
+public interface ComposedOperation<T, X extends Exception> extends Resilient.Operation<T, X> {
+    boolean goesThrough(PatternKind kind);
+}
+```
+
+Whatever composes patterns, such as `Policy`, passes a `ComposedOperation` to each pattern that has another one inside.
+The innermost pattern receives the operation itself. `goesThrough` says whether a pattern of that kind is still ahead.
+
+Without it, a pattern cannot tell running the next pattern, which has no effects by itself, from running code of the
+user, which may have them. Timeout needs to know before it can say that an operation never ran.
+
+It is in the `spi` package because `Policy` and the patterns are in modules that do not depend on each other.
+
+---
+
 ## Design rationale
 
 **Typed checked exceptions.** Plain I/O code throws checked exceptions, and Retry retries `IOException` by default, so

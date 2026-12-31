@@ -59,6 +59,9 @@ If the deadline passes while the call still waits for its first Bulkhead permit,
 Bulkhead is what failed. The caller gets `BulkheadFullException` instead of a timeout, the event is `Failed`, and the
 operation never starts later. If an earlier attempt already ran, the caller gets the timeout.
 
+This needs the patterns to be combined with `Policy`. In `timeout.call(() -> bulkhead.call(...))` the lambda is your own
+code, which may have done something before it reached the Bulkhead, so the caller gets the timeout.
+
 When `cancelOnTimeout` is `false`, the worker is left to run to completion in the background instead
 of being interrupted — the caller still gets the `ResilientTimeoutException` immediately, only the worker's fate changes. In both cases, a worker that is still running when the
 deadline passes is "abandoned": its eventual result can no longer reach the caller (who already

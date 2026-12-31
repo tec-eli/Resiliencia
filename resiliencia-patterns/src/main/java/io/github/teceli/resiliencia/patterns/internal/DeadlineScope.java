@@ -1,7 +1,9 @@
 package io.github.teceli.resiliencia.patterns.internal;
 
+import io.github.teceli.resiliencia.core.api.PatternKind;
 import io.github.teceli.resiliencia.core.api.RejectedException;
 import io.github.teceli.resiliencia.core.api.Resilient.Operation;
+import io.github.teceli.resiliencia.core.spi.ComposedOperation;
 
 import java.util.Optional;
 import java.util.concurrent.locks.ReentrantLock;
@@ -15,7 +17,9 @@ import java.util.function.Supplier;
  * the health of the operation.
  *
  * It also decides whether a deadline expired before the operation got a permit to run. Taking the
- * permit and expiring exclude each other, so an operation reported as rejected never runs later.
+ * permit and expiring exclude each other, so an operation reported as rejected never runs later. That
+ * is only known for composed patterns. Any other operation is code of the user, which may already have
+ * done something before it waits for a permit, so it counts as started from the beginning.
  *
  * Each scope keeps the one it was created in as its parent, so an outer deadline is still visible from
  * a thread started by an inner one.
@@ -26,8 +30,8 @@ public final class DeadlineScope {
 
     private final DeadlineScope parent;
     /**
-     * Whether this scope is an operation that holds a permit, and not a deadline. A wait inside it is
-     * part of that operation, so the deadlines further out do not end it.
+     * Whether this scope is an operation in progress, and not a deadline. A wait inside it is part of
+     * that operation, so the deadlines further out do not end it.
      */
     private final boolean operation;
     /** Shared by nested scopes, because one permit counts for all of them at once. */
@@ -107,18 +111,19 @@ public final class DeadlineScope {
     }
 
     /**
-     * Records that the operation got a permit without waiting.
+     * Records that a call got a permit without waiting.
      *
+     * @param operation what the permit is for
      * @return whether it can run. If not, the permit must be given back
      */
-    public static boolean tryStart() {
+    public static boolean tryStart(Operation<?, ?> operation) {
         var scope = CURRENT.get();
         if (scope == null) {
             return true;
         }
         scope.lock.lock();
         try {
-            return scope.start();
+            return scope.start(operation);
         } finally {
             scope.lock.unlock();
         }
@@ -127,11 +132,12 @@ public final class DeadlineScope {
     /**
      * Announces that the calling thread is about to wait for a permit, until {@link PermitWait#finish}.
      *
+     * @param operation what the permit is for
      * @param rejection what to report if a deadline passes during the wait
      */
-    public static PermitWait startWaiting(Supplier<? extends RejectedException> rejection) {
+    public static PermitWait startWaiting(Operation<?, ?> operation, Supplier<? extends RejectedException> rejection) {
         var scope = CURRENT.get();
-        var wait = new PermitWait(scope, rejection);
+        var wait = new PermitWait(scope, operation, rejection);
         if (scope != null) {
             scope.lock.lock();
             try {
@@ -144,13 +150,15 @@ public final class DeadlineScope {
     }
 
     /**
-     * Runs an operation that holds a permit, so the waits inside it belong to an operation in progress.
+     * Runs an operation. Unless it still needs a permit, it counts as started, and the waits inside it
+     * belong to an operation in progress.
      */
-    public static <T, X extends Exception> T runWithPermit(Operation<T, X> operation) throws X {
+    public static <T, X extends Exception> T run(Operation<T, X> operation) throws X {
         var scope = CURRENT.get();
-        if (scope == null) {
+        if (scope == null || needsPermit(operation)) {
             return operation.execute();
         }
+        scope.markStarted();
         CURRENT.set(new DeadlineScope(scope, true));
         try {
             return operation.execute();
@@ -159,17 +167,38 @@ public final class DeadlineScope {
         }
     }
 
-    /** Whether the operation can run. If so, it counts as started for every deadline around it. */
-    private boolean start() {
+    /**
+     * Whether a pattern further in still has to grant a permit before the code to protect runs.
+     */
+    private static boolean needsPermit(Operation<?, ?> operation) {
+        return operation instanceof ComposedOperation<?, ?> composed && composed.goesThrough(PatternKind.BULKHEAD);
+    }
+
+    /**
+     * Whether a call that got a permit can go on. If it was the last permit it needs, it counts as
+     * started for every deadline around it.
+     */
+    private boolean start(Operation<?, ?> operation) {
         for (var scope = this; scope != null && !scope.operation; scope = scope.parent) {
             if (scope.rejected) {
                 return false;
             }
         }
-        for (var scope = this; scope != null && !scope.operation; scope = scope.parent) {
-            scope.started = true;
+        if (!needsPermit(operation)) {
+            markStarted();
         }
         return true;
+    }
+
+    private void markStarted() {
+        lock.lock();
+        try {
+            for (var scope = this; scope != null && !scope.operation; scope = scope.parent) {
+                scope.started = true;
+            }
+        } finally {
+            lock.unlock();
+        }
     }
 
     private void replaceWait(PermitWait expected, PermitWait replacement) {
@@ -184,12 +213,15 @@ public final class DeadlineScope {
     public static final class PermitWait {
 
         private final DeadlineScope scope;
+        private final Operation<?, ?> operation;
         private final Supplier<? extends RejectedException> rejection;
         private final Thread thread = Thread.currentThread();
         private boolean ended;
 
-        private PermitWait(DeadlineScope scope, Supplier<? extends RejectedException> rejection) {
+        private PermitWait(DeadlineScope scope, Operation<?, ?> operation,
+                           Supplier<? extends RejectedException> rejection) {
             this.scope = scope;
+            this.operation = operation;
             this.rejection = rejection;
         }
 
@@ -211,7 +243,7 @@ public final class DeadlineScope {
                     Thread.interrupted();
                     return false;
                 }
-                return acquired && scope.start();
+                return acquired && scope.start(operation);
             } finally {
                 scope.lock.unlock();
             }

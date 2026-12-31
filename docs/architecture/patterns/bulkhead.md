@@ -27,8 +27,8 @@ the permit when the operation really ends.
 With a Retry outside, each attempt takes its own permit, and none is held during the backoff.
 
 If an outer Timeout expires while the call waits for a permit, the wait ends and `Rejected` is emitted. The caller
-gets `BulkheadFullException`, unless a Retry in between had already run an attempt, in which case it gets
-`ResilientTimeoutException`.
+gets `BulkheadFullException`, unless a Retry in between had already run an attempt or the patterns were nested by hand
+instead of with `Policy`. In both cases it gets `ResilientTimeoutException`.
 
 ### Cancellation
 

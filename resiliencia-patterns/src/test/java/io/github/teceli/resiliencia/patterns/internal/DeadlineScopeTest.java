@@ -1,5 +1,6 @@
 package io.github.teceli.resiliencia.patterns.internal;
 
+import io.github.teceli.resiliencia.core.api.Resilient.Operation;
 import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadFullException;
 import org.junit.jupiter.api.Test;
 
@@ -14,6 +15,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class DeadlineScopeTest {
 
     private static final int ROUNDS = 20_000;
+    private static final Operation<String, RuntimeException> OPERATION = () -> "done";
 
     @Test
     void should_neverBothRejectAndStart_when_permitArrivesAsTheDeadlineExpires() throws InterruptedException {
@@ -55,7 +57,7 @@ class DeadlineScopeTest {
         var worker = Thread.ofVirtual().start(() -> {
             scope.enter();
             waitForPermit(new Semaphore(0), waiting);
-            secondStarted.set(DeadlineScope.tryStart());
+            secondStarted.set(DeadlineScope.tryStart(OPERATION));
         });
         waiting.acquire();
 
@@ -75,7 +77,8 @@ class DeadlineScopeTest {
     }
 
     private static boolean waitForPermit(Semaphore permits, Semaphore waiting) {
-        var wait = DeadlineScope.startWaiting(() -> new BulkheadFullException("bulkhead", 1, Duration.ofMinutes(1)));
+        var wait = DeadlineScope.startWaiting(OPERATION,
+                () -> new BulkheadFullException("bulkhead", 1, Duration.ofMinutes(1)));
         waiting.release();
         var acquired = false;
         try {

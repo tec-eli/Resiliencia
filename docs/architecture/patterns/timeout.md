@@ -53,11 +53,15 @@ With a Retry in between, an earlier attempt may already have run. The caller the
 - Getting the permit and the deadline passing are decided against each other exactly once. An operation reported as
   rejected never starts later.
 - When in doubt about whether the operation ran, the result is a timeout.
+- This only applies to patterns combined with `Policy`. For patterns nested by hand, as in
+  `timeout.call(() -> bulkhead.call(...))`, the lambda is the user's own code and may have done something before it
+  reached the Bulkhead, so the result is a timeout. A Bulkhead used inside the operation of a Policy is the same case.
 - The permit counts as the start of the operation for every enclosing Timeout, not only the nearest one.
 - The wait ends on expiry even with `cancelOnTimeout` set to false, since there is no operation to finish cleanly.
 - No further attempt starts once the limit has passed.
 
-The two patterns coordinate through the same internal mark described above. It is not public API.
+The two patterns coordinate through the same internal mark described above, which is not public API. They know that they
+are combined because `Policy` passes each pattern a `ComposedOperation` (see `core.md`).
 
 ### Error handling
 

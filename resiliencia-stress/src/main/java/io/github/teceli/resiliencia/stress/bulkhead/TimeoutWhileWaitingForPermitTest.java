@@ -2,6 +2,8 @@ package io.github.teceli.resiliencia.stress.bulkhead;
 
 import io.github.teceli.resiliencia.core.api.Outcome.Failure;
 import io.github.teceli.resiliencia.core.api.Outcome.Success;
+import io.github.teceli.resiliencia.core.api.PatternKind;
+import io.github.teceli.resiliencia.core.spi.ComposedOperation;
 import io.github.teceli.resiliencia.patterns.bulkhead.Bulkhead;
 import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadConfig;
 import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadEvent;
@@ -57,10 +59,22 @@ public class TimeoutWhileWaitingForPermitTest {
         }
     }
 
+    private final class BulkheadCall implements ComposedOperation<Integer, RuntimeException> {
+        @Override
+        public Integer execute() {
+            return bulkhead.call(runs::incrementAndGet);
+        }
+
+        @Override
+        public boolean goesThrough(PatternKind kind) {
+            return kind == PatternKind.BULKHEAD;
+        }
+    }
+
     @Actor
     public void timedCall() {
         awaitOtherActor();
-        result = switch (timeout.outcome(() -> bulkhead.call(runs::incrementAndGet))) {
+        result = switch (timeout.outcome(new BulkheadCall())) {
             case Success<Integer> success -> "success";
             case Failure<Integer>(BulkheadFullException rejection) -> "rejected";
             case Failure<Integer> failure -> "timeout";

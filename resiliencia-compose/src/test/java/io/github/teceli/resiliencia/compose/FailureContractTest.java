@@ -179,15 +179,14 @@ class FailureContractTest {
                 }),
 
         FULL_BULKHEAD_IS_REPORTED_WHEN_TIMEOUT_EXPIRES_WAITING(
-                shape -> shape.kinds().equals(List.of(PatternKind.TIMEOUT, PatternKind.BULKHEAD)),
-                EnumSet.allOf(Mode.class), (shape, mode) -> {
-                    var settings = Settings.healthy().withTimeout(SHORT).withPermitWait(PatternChain.LONG);
-                    try (var chain = shape.build(settings)) {
-                        chain.useUpInnermost();
+                shape -> shape.policy() && isTimeoutAroundBulkhead(shape),
+                EnumSet.allOf(Mode.class), (shape, mode) ->
+                        assertExpiresWaitingForPermit(shape, mode, BulkheadFullException.class)),
 
-                        assertRejectedWithoutRunning(chain, PatternKind.BULKHEAD, mode);
-                    }
-                }),
+        TIMEOUT_IS_REPORTED_WHEN_IT_EXPIRES_WAITING_IN_PATTERNS_NESTED_BY_HAND(
+                shape -> !shape.policy() && isTimeoutAroundBulkhead(shape),
+                EnumSet.allOf(Mode.class), (shape, mode) ->
+                        assertExpiresWaitingForPermit(shape, mode, ResilientTimeoutException.class)),
 
         REJECTION_AFTER_A_REAL_ATTEMPT_REPORTS_THAT_ATTEMPT(
                 shape -> shape.kinds().size() == 2 && shape.outermost() == PatternKind.RETRY
@@ -268,13 +267,31 @@ class FailureContractTest {
         assertThat(result.thrown()).isEqualTo(mode.throwsFailures());
     }
 
+    private static boolean isTimeoutAroundBulkhead(Shape shape) {
+        return shape.kinds().equals(List.of(PatternKind.TIMEOUT, PatternKind.BULKHEAD));
+    }
+
+    private static void assertExpiresWaitingForPermit(Shape shape, Mode mode, Class<? extends Exception> expected)
+            throws InterruptedException {
+        var settings = Settings.healthy().withTimeout(SHORT).withPermitWait(PatternChain.LONG);
+        try (var chain = shape.build(settings)) {
+            chain.useUpInnermost();
+
+            assertFailsWithoutRunning(chain, expected, mode);
+        }
+    }
+
     private static void assertRejectedWithoutRunning(PatternChain chain, PatternKind rejecting, Mode mode) {
+        assertFailsWithoutRunning(chain, rejectionOf(rejecting), mode);
+    }
+
+    private static void assertFailsWithoutRunning(PatternChain chain, Class<? extends Exception> expected, Mode mode) {
         var runs = new AtomicInteger();
 
         var result = mode.run(chain.entryPoint(), runs::incrementAndGet);
 
         assertThat(runs).hasValue(0);
-        assertThat(result.failure()).isInstanceOf(rejectionOf(rejecting));
+        assertThat(result.failure()).isInstanceOf(expected);
         assertThat(result.thrown()).isEqualTo(mode.throwsFailures());
     }
 

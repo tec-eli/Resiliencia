@@ -27,6 +27,8 @@ Retry → CircuitBreaker → Timeout → operation
 `and` returns a new Policy and never changes the receiver. The patterns themselves are shared, so a CircuitBreaker used
 in two policies keeps a single state.
 
+Each pattern receives the next one as a `ComposedOperation`, so it can tell it apart from the operation of the user.
+
 Each layer sees exactly what a caller of the layer inside it would see: a value, the operation's own exception, or a
 library exception when the inner layer made the decision. Policy never wraps, unwraps or translates failures (see
 "Failure contract" in `core.md`).

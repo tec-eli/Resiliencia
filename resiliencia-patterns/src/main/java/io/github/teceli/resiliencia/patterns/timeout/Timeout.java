@@ -86,9 +86,10 @@ public final class Timeout extends Resilient {
     /**
      * {@inheritDoc}
      *
-     * <p>If the limit passes while the operation still waits for its first bulkhead permit, the
-     * bulkhead is what failed, so the rejection of the bulkhead is thrown instead of a timeout and the
-     * operation never runs.
+     * <p>In a composition of patterns, if the limit passes while the call still waits for its first
+     * bulkhead permit, the bulkhead is what failed. Its rejection is thrown instead of a timeout and the
+     * operation never runs. A bulkhead used inside the operation itself does not count, because the
+     * operation is already running.
      *
      * @throws ResilientTimeoutException if the limit passes first. The operation may still be running
      */
@@ -174,7 +175,7 @@ public final class Timeout extends Resilient {
         public void run() {
             deadline.enter();
             try {
-                value = operation.execute();
+                value = DeadlineScope.run(operation);
             } catch (Exception e) {
                 failure = Failures.isInterruption(e) && !DeadlineScope.isExpired() ? Failures.cancelled(e) : e;
             } catch (Error e) {
