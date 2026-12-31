@@ -91,8 +91,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [1.0.0-beta.2] - 2026-12-27
 
 ### Added
-- `RejectedException`, the base of `CircuitBreakerOpenException`, `BulkheadFullException` and
-  `RateLimitExceededException`, so one `catch` covers every call that was rejected
 - Spring Boot (early preview): a `@Retry("beanName")` annotation that applies a `Retry` bean to a method.
   `resiliencia-spring` is not published yet
 - Usage examples for each pattern in `resiliencia-examples`
@@ -105,7 +103,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `CircuitBreaker` now rejects a null or negative `waitDurationInOpenState` or `slowCallDurationThreshold`
 
 ### Fixed
-- Gauges now exist as soon as a pattern is bound and always report its current value
 - `Retry`:
   - By default, it now retries `UncheckedIOException` as well as `IOException`
   - It no longer waits for a next attempt that could not start before the overall deadline
@@ -136,8 +133,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [1.0.0-beta.1] - 2026-08-23
 
 ### Added
-- `RejectedException`, the base of `CircuitBreakerOpenException`, `BulkheadFullException` and
-  `RateLimitExceededException`, so one `catch` covers every call that was rejected
 - Five resilience patterns: Retry, Circuit Breaker, Timeout, Bulkhead, and Rate Limiter, built on virtual threads
 - `Policy`: fluent composition of multiple patterns into a single, explicitly ordered execution chain
 - Pattern ordering validation, rejecting unsafe compositions (e.g. Retry wrapping CircuitBreaker) at construction time
