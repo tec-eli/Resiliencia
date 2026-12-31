@@ -55,12 +55,12 @@ Three outcomes are possible once the worker finishes or the deadline passes:
   `call()` rethrows the original exception unchanged, checked or not. An `Error` thrown by the
   operation is stored on the worker and rethrown as-is on the caller's thread once `join()` confirms the worker has finished.
 
-If the deadline passes while the call still waits for its first Bulkhead permit, the operation never ran and the
-Bulkhead is what failed. The caller gets `BulkheadFullException` instead of a timeout, the event is `Failed`, and the
-operation never starts later. If an earlier attempt already ran, the caller gets the timeout.
+If the deadline passes while the call still waits for its first Bulkhead or RateLimiter permit, the operation never ran
+and that pattern is what failed. The caller gets `BulkheadFullException` or `RateLimitExceededException` instead of a
+timeout, the event is `Failed`, and the operation never starts later. If an earlier attempt already ran, the caller gets the timeout.
 
 This needs the patterns to be combined with `Policy`. In `timeout.call(() -> bulkhead.call(...))` the lambda is your own
-code, which may have done something before it reached the Bulkhead, so the caller gets the timeout.
+code, which may have done something before it waited for the permit, so the caller gets the timeout.
 
 When `cancelOnTimeout` is `false`, the worker is left to run to completion in the background instead
 of being interrupted — the caller still gets the `ResilientTimeoutException` immediately, only the worker's fate changes. In both cases, a worker that is still running when the
@@ -93,7 +93,7 @@ configuration can be shared by several instances. Each instance keeps its own st
     <tr><td>name</td><td>yes</td><td>Identifier used in every event, first argument of <code>Timeout.of(name, config)</code></td></tr>
     <tr><td>timeout</td><td>yes</td><td>Maximum time the caller waits before the operation is considered timed out, set via <code>TimeoutConfig.of(timeout)</code>. Must be positive; no default</td></tr>
     <tr><td>withTimeout()</td><td>no</td><td>A copy of the configuration with another timeout. Must be positive</td></tr>
-    <tr><td>cancelOnTimeout</td><td>no</td><td>Interrupt the worker thread when the deadline passes. If false, a running operation finishes on its own, but a wait for a Bulkhead permit still ends and no more retries start. Default: true</td></tr>
+    <tr><td>cancelOnTimeout</td><td>no</td><td>Interrupt the worker thread when the deadline passes. If false, a running operation finishes on its own, but a wait for a Bulkhead or RateLimiter permit still ends and no more retries start. Default: true</td></tr>
     <tr><td>withClock()</td><td>no</td><td>Custom Clock for event timestamps only — does not affect the deadline, which is enforced against real elapsed time. Default: system clock</td></tr>
     <tr><td>name() / config()</td><td>inspect</td><td>The name and the <code>TimeoutConfig</code> of the instance</td></tr>
     <tr><td>events()</td><td>inspect</td><td>Subscribe to timeout events (e.g. Succeeded, TimedOut, Failed). Closing the returned subscription stops the delivery</td></tr>
@@ -110,7 +110,7 @@ configuration can be shared by several instances. Each instance keeps its own st
 ## Events & failure
 
 - **Succeeded** — the operation completed within the deadline. Carries: timestamp, name, `elapsed`.
-- **Failed** — the operation threw before the deadline elapsed, or the deadline elapsed while it waited for its first Bulkhead permit. Carries: timestamp, name, `failure`.
+- **Failed** — the operation threw before the deadline elapsed, or the deadline elapsed while it waited for its first Bulkhead or RateLimiter permit. Carries: timestamp, name, `failure`.
 - **TimedOut** — the deadline elapsed before the operation finished. Carries: timestamp, name, the configured timeout.
 - **AbandonedWorkerSucceeded** — a worker abandoned after `TimedOut` eventually succeeded anyway. Observability only; the caller already received the timeout. Carries: timestamp, name.
 - **AbandonedWorkerFailed** — a worker abandoned after `TimedOut` eventually threw. Observability only. Carries: timestamp, name, `failure`.

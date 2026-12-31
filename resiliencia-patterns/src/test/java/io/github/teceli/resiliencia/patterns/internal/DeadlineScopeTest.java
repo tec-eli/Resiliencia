@@ -69,6 +69,28 @@ class DeadlineScopeTest {
     }
 
     @Test
+    void should_refuseToStart_when_theDeadlinePassedBetweenTwoWaits() throws InterruptedException {
+        var scope = DeadlineScope.create();
+        var started = new AtomicBoolean(true);
+        var waited = new AtomicBoolean(true);
+        var interrupted = new AtomicBoolean(true);
+
+        var rejection = scope.expire();
+
+        var worker = Thread.ofVirtual().start(() -> {
+            scope.enter();
+            started.set(DeadlineScope.tryStart(OPERATION));
+            waited.set(waitForPermit(new Semaphore(0), new Semaphore(0)));
+            interrupted.set(Thread.currentThread().isInterrupted());
+        });
+        assertThat(worker.join(Duration.ofSeconds(5))).isTrue();
+        assertThat(rejection).isEmpty();
+        assertThat(started).isFalse();
+        assertThat(waited).isFalse();
+        assertThat(interrupted).isFalse();
+    }
+
+    @Test
     void should_reportNoRejection_when_nothingWaitsForAPermit() {
         var scope = DeadlineScope.create();
 

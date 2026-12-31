@@ -10,6 +10,9 @@ import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadFullException;
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreaker;
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreakerConfig;
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitState;
+import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimitExceededException;
+import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiter;
+import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiterConfig;
 import io.github.teceli.resiliencia.patterns.retry.Retry;
 import io.github.teceli.resiliencia.patterns.retry.RetryConfig;
 import io.github.teceli.resiliencia.patterns.retry.RetryEvent;
@@ -170,6 +173,52 @@ class PolicyPermitWaitTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
+    void should_keepCircuitClosedAndNeverRun_when_timeoutExpiresWaitingForQuota(boolean cancelOnTimeout)
+            throws Exception {
+        var rateLimiter = spentRateLimiter(Duration.ofMillis(300));
+        var rejected = new CountDownLatch(1);
+        rateLimiter.events().subscribe(event -> rejected.countDown());
+        var circuitBreaker = CircuitBreaker.of("breaker", CircuitBreakerConfig.defaults().withSlidingWindowSize(1));
+        var policy = Policy.compose(circuitBreaker).and(timeout(cancelOnTimeout)).and(rateLimiter);
+
+        var outcome = policy.outcome(runs::incrementAndGet);
+
+        assertFailedWith(outcome, RateLimitExceededException.class);
+        assertThat(circuitBreaker.failureRate()).isZero();
+        assertThat(rejected.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(rateLimiter.call(() -> "next window")).isEqualTo("next window");
+        assertThat(runs).hasValue(0);
+    }
+
+    @Test
+    void should_reportTheTimeout_when_anEarlierAttemptRanBeforeWaitingForQuota() {
+        var rateLimiter = RateLimiter.of("limiter", RateLimiterConfig.of(1, LONG).withMaxWait(LONG));
+        var policy = Policy.compose(timeout(true)).and(retryOnAnything()).and(rateLimiter);
+
+        var outcome = policy.outcome(() -> {
+            runs.incrementAndGet();
+            throw new IOException("down");
+        });
+
+        assertFailedWith(outcome, ResilientTimeoutException.class);
+        assertThat(runs).hasValue(1);
+    }
+
+    @Test
+    void should_reportTheFullBulkhead_when_theRateLimiterOutsideItLetTheCallThrough() throws Exception {
+        fillBulkhead();
+        var rateLimiter = RateLimiter.of("limiter", RateLimiterConfig.of(5, LONG));
+        var policy = Policy.compose(timeout(false)).and(rateLimiter).and(bulkhead);
+
+        var outcome = policy.outcome(runs::incrementAndGet);
+
+        assertFailedWith(outcome, BulkheadFullException.class);
+        awaitBulkheadRejection();
+        assertThat(runs).hasValue(0);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
     void should_reportTheTimeout_when_theOperationUsesABulkheadByHand(boolean cancelOnTimeout) throws Exception {
         fillBulkhead();
         var timeout = timeout(cancelOnTimeout);
@@ -246,6 +295,12 @@ class PolicyPermitWaitTest {
 
     private static Retry retryOnAnything() {
         return Retry.of("retry", RetryConfig.defaults().withInitialDelay(Duration.ZERO).withShouldRetry(e -> true));
+    }
+
+    private static RateLimiter spentRateLimiter(Duration period) {
+        var rateLimiter = RateLimiter.of("limiter", RateLimiterConfig.of(1, period).withMaxWait(LONG));
+        rateLimiter.call(() -> "uses the only permit");
+        return rateLimiter;
     }
 
     private static void assertFailedWith(Outcome<?> outcome, Class<? extends Exception> type) {

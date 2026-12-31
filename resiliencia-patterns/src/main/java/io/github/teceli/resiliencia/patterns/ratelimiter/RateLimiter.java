@@ -4,6 +4,7 @@ import io.github.teceli.resiliencia.core.api.PatternKind;
 import io.github.teceli.resiliencia.core.api.Resilient;
 import io.github.teceli.resiliencia.core.spi.Clock;
 import io.github.teceli.resiliencia.core.spi.EventStream;
+import io.github.teceli.resiliencia.patterns.internal.DeadlineScope;
 import io.github.teceli.resiliencia.patterns.internal.EventEmitter;
 import io.github.teceli.resiliencia.patterns.internal.Failures;
 import org.slf4j.Logger;
@@ -31,7 +32,7 @@ public final class RateLimiter extends Resilient {
     private static final Logger log = LoggerFactory.getLogger(RateLimiter.class);
 
     /**
-     * Number of consecutive CAS failures in {@link #tryAcquire()} that back off with
+     * Number of consecutive CAS failures in {@link #tryAcquire} that back off with
      * {@link Thread#onSpinWait()} before escalating to {@link Thread#yield()}. Bounds CPU burn
      * from tight CAS retries under heavy contention, ahead of the {@code maxWait}-based blocking
      * fallback for a full window.
@@ -117,7 +118,8 @@ public final class RateLimiter extends Resilient {
      * {@inheritDoc}
      *
      * @throws RateLimitExceededException if the limit was reached and the next window does not open
-     *                                    within the maximum wait
+     *                                    within the maximum wait, or before a timeout composed around
+     *                                    this rate limiter expired
      */
     @Override
     public <T, X extends Exception> T call(Operation<T, X> operation) throws X {
@@ -125,19 +127,25 @@ public final class RateLimiter extends Resilient {
         Failures.throwIfInterrupted();
         AcquireOutcome acquireOutcome;
         try {
-            acquireOutcome = tryAcquire();
+            acquireOutcome = acquirePermit(operation);
         } catch (InterruptedException e) {
-            throw Failures.cancelledWhileWaiting("a rate limiter permit");
+            if (!DeadlineScope.isExpired()) {
+                throw Failures.cancelledWhileWaiting("a rate limiter permit");
+            }
+            // A deadline interrupted the operation this wait is part of. Nobody cancelled the call, so it
+            // is a rejection, but the rest of that operation must still see the interruption.
+            Thread.currentThread().interrupt();
+            acquireOutcome = rejectedNow();
         }
 
         if (!acquireOutcome.acquired()) {
             events.emit(new RateLimiterEvent.Rejected(clock.instant(), name, acquireOutcome.estimatedWait()));
-            throw new RateLimitExceededException(name, limit, config.period(), config.maxWait());
+            throw rejection();
         }
 
         events.emit(new RateLimiterEvent.Permitted(clock.instant(), name, acquireOutcome.remainingPermits()));
         try {
-            return operation.execute();
+            return DeadlineScope.run(operation);
         } catch (Exception e) {
             Failures.throwIfInterruption(e);
             throw e;
@@ -145,13 +153,51 @@ public final class RateLimiter extends Resilient {
     }
 
     /**
+     * Takes a permit, waiting for it if needed and allowed. An enclosing timeout that expires meanwhile
+     * ends the wait. A permit that arrives at that same moment is not given back: it only counts until
+     * its window ends.
+     */
+    private AcquireOutcome acquirePermit(Operation<?, ?> operation) throws InterruptedException {
+        var startNanos = clock.nanoTime();
+        var immediate = tryAcquire(startNanos, 0);
+        if (immediate.acquired()) {
+            return DeadlineScope.tryStart(operation) ? immediate : rejectedNow();
+        }
+        if (config.maxWait().isZero()) {
+            return immediate;
+        }
+
+        var wait = DeadlineScope.startWaiting(operation, this::rejection);
+        AcquireOutcome outcome = null;
+        InterruptedException interruption = null;
+        try {
+            outcome = tryAcquire(startNanos, saturatedNanos(config.maxWait()));
+        } catch (InterruptedException e) {
+            interruption = e;
+        }
+        var started = wait.finish(outcome != null && outcome.acquired());
+        if (interruption != null && !wait.endedByDeadline()) {
+            throw interruption;
+        }
+        return started || (outcome != null && !outcome.acquired()) ? outcome : rejectedNow();
+    }
+
+    /** A rejection because a deadline passed, and not because the next window is too far away. */
+    private AcquireOutcome rejectedNow() {
+        var now = clock.nanoTime();
+        return AcquireOutcome.rejected(Duration.ofNanos(untilNextWindow(advanceWindow(state.get(), now), now)));
+    }
+
+    private RateLimitExceededException rejection() {
+        return new RateLimitExceededException(name, limit, config.period(), config.maxWait());
+    }
+
+    /**
      * Take a permit from the current window, waiting for later windows while the deadline
      * allows. Waiters race for the next window's permits; a loser keeps waiting until its
      * deadline can no longer be met.
      */
-    private AcquireOutcome tryAcquire() throws InterruptedException {
-        var startNanos = clock.nanoTime();
-        var maxWaitNanos = saturatedNanos(config.maxWait());
+    private AcquireOutcome tryAcquire(long startNanos, long maxWaitNanos) throws InterruptedException {
         var casRetries = 0;
         while (true) {
             var now = clock.nanoTime();
@@ -217,7 +263,7 @@ public final class RateLimiter extends Resilient {
      */
     private Optional<AcquireOutcome> awaitNextWindow(long startNanos, long now, WindowState advanced,
                                                      long maxWaitNanos) throws InterruptedException {
-        var untilNextWindow = saturatedAdd(periodNanos, advanced.windowStartNanos - now);
+        var untilNextWindow = untilNextWindow(advanced, now);
         var nextWindowFromStart = saturatedAdd(untilNextWindow, now - startNanos);
 
         if (nextWindowFromStart > maxWaitNanos) {
@@ -226,6 +272,10 @@ public final class RateLimiter extends Resilient {
         var remaining = nextWindowFromStart - (clock.nanoTime() - startNanos);
         clock.sleep(Duration.ofNanos(Math.max(0, remaining)));
         return Optional.empty();
+    }
+
+    private long untilNextWindow(WindowState advanced, long now) {
+        return saturatedAdd(periodNanos, advanced.windowStartNanos - now);
     }
 
     /**

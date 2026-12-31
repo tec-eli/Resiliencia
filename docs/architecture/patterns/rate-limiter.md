@@ -28,6 +28,10 @@ In the recommended order, RateLimiter sits inside Retry and CircuitBreaker:
 
 This assumes outgoing calls. To limit **incoming** calls, put the RateLimiter outermost by hand with `Policy.compose`.
 
+- If a Timeout outside expires while the call waits for a permit, the wait ends and `Rejected` is emitted. The caller gets
+  `RateLimitExceededException`, unless an earlier attempt already ran or the patterns were nested by hand instead of
+  with `Policy`. In both cases it gets `ResilientTimeoutException`.
+
 ### Cancellation
 
 If the thread is interrupted while waiting for a permit, `CancelledException` is thrown and no event is emitted. If it
@@ -77,5 +81,5 @@ Every `RateLimiterEvent` carries the timestamp and `name()`.
 
 ## Failure
 
-Throws `RateLimitExceededException` when no permit is available within `maxWait`. Fields: name, limit, period, max wait.
+Throws `RateLimitExceededException` when no permit is available in time. Fields: name, limit, period, max wait.
 The operation was not executed.

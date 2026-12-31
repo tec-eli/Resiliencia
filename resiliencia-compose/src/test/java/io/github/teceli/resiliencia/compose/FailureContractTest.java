@@ -178,13 +178,13 @@ class FailureContractTest {
                     }
                 }),
 
-        FULL_BULKHEAD_IS_REPORTED_WHEN_TIMEOUT_EXPIRES_WAITING(
-                shape -> shape.policy() && isTimeoutAroundBulkhead(shape),
+        REJECTION_IS_REPORTED_WHEN_TIMEOUT_EXPIRES_WAITING(
+                shape -> shape.policy() && isTimeoutAroundPermits(shape),
                 EnumSet.allOf(Mode.class), (shape, mode) ->
-                        assertExpiresWaitingForPermit(shape, mode, BulkheadFullException.class)),
+                        assertExpiresWaitingForPermit(shape, mode, rejectionOf(shape.innermost()))),
 
         TIMEOUT_IS_REPORTED_WHEN_IT_EXPIRES_WAITING_IN_PATTERNS_NESTED_BY_HAND(
-                shape -> !shape.policy() && isTimeoutAroundBulkhead(shape),
+                shape -> !shape.policy() && isTimeoutAroundPermits(shape),
                 EnumSet.allOf(Mode.class), (shape, mode) ->
                         assertExpiresWaitingForPermit(shape, mode, ResilientTimeoutException.class)),
 
@@ -267,8 +267,9 @@ class FailureContractTest {
         assertThat(result.thrown()).isEqualTo(mode.throwsFailures());
     }
 
-    private static boolean isTimeoutAroundBulkhead(Shape shape) {
-        return shape.kinds().equals(List.of(PatternKind.TIMEOUT, PatternKind.BULKHEAD));
+    private static boolean isTimeoutAroundPermits(Shape shape) {
+        return shape.kinds().equals(List.of(PatternKind.TIMEOUT, PatternKind.BULKHEAD))
+                || shape.kinds().equals(List.of(PatternKind.TIMEOUT, PatternKind.RATE_LIMITER));
     }
 
     private static void assertExpiresWaitingForPermit(Shape shape, Mode mode, Class<? extends Exception> expected)

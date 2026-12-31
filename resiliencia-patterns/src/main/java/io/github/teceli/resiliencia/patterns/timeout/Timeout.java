@@ -87,9 +87,9 @@ public final class Timeout extends Resilient {
      * {@inheritDoc}
      *
      * <p>In a composition of patterns, if the limit passes while the call still waits for its first
-     * bulkhead permit, the bulkhead is what failed. Its rejection is thrown instead of a timeout and the
-     * operation never runs. A bulkhead used inside the operation itself does not count, because the
-     * operation is already running.
+     * permit, from a bulkhead or a rate limiter, that pattern is what failed. Its rejection is thrown
+     * instead of a timeout and the operation never runs. A pattern used inside the operation itself does
+     * not count, because the operation is already running.
      *
      * @throws ResilientTimeoutException if the limit passes first. The operation may still be running
      */

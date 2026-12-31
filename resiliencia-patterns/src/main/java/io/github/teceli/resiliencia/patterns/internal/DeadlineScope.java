@@ -76,10 +76,7 @@ public final class DeadlineScope {
             if (wait == null) {
                 return Optional.empty();
             }
-            if (!wait.ended) {
-                wait.ended = true;
-                wait.thread.interrupt();
-            }
+            wait.end();
             if (started) {
                 return Optional.empty();
             }
@@ -141,6 +138,10 @@ public final class DeadlineScope {
         if (scope != null) {
             scope.lock.lock();
             try {
+                if (scope.isExpiredBeforeStart()) {
+                    // The deadline passed between two waits, so it could not end this one.
+                    wait.end();
+                }
                 scope.replaceWait(null, wait);
             } finally {
                 scope.lock.unlock();
@@ -171,7 +172,8 @@ public final class DeadlineScope {
      * Whether a pattern further in still has to grant a permit before the code to protect runs.
      */
     private static boolean needsPermit(Operation<?, ?> operation) {
-        return operation instanceof ComposedOperation<?, ?> composed && composed.goesThrough(PatternKind.BULKHEAD);
+        return operation instanceof ComposedOperation<?, ?> composed
+                && (composed.goesThrough(PatternKind.BULKHEAD) || composed.goesThrough(PatternKind.RATE_LIMITER));
     }
 
     /**
@@ -179,15 +181,23 @@ public final class DeadlineScope {
      * started for every deadline around it.
      */
     private boolean start(Operation<?, ?> operation) {
-        for (var scope = this; scope != null && !scope.operation; scope = scope.parent) {
-            if (scope.rejected) {
-                return false;
-            }
+        if (isExpiredBeforeStart()) {
+            return false;
         }
         if (!needsPermit(operation)) {
             markStarted();
         }
         return true;
+    }
+
+    /** Whether a deadline passed around a call that still needs a permit, so it must not go on. */
+    private boolean isExpiredBeforeStart() {
+        for (var scope = this; scope != null && !scope.operation; scope = scope.parent) {
+            if (scope.expired) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void markStarted() {
@@ -223,6 +233,13 @@ public final class DeadlineScope {
             this.scope = scope;
             this.operation = operation;
             this.rejection = rejection;
+        }
+
+        private void end() {
+            if (!ended) {
+                ended = true;
+                thread.interrupt();
+            }
         }
 
         /**

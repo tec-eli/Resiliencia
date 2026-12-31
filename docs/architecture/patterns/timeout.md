@@ -36,19 +36,22 @@ set to false, because a Retry inside uses it to stop.
 Layers inside an expired Timeout can therefore throw `CancelledException` on the operation's thread. Nobody outside sees
 it: the caller already got `ResilientTimeoutException`.
 
-### Waiting for a Bulkhead permit
+### Waiting for a permit
 
 In the recommended order, Bulkhead sits inside Timeout, so waiting for a permit uses up Timeout's limit. If the limit
 passes during that wait and the operation never ran, the cause is a full Bulkhead rather than a slow downstream.
 The caller gets `BulkheadFullException`, which a CircuitBreaker outside ignores.
 
-With a Retry in between, an earlier attempt may already have run. The caller then gets `ResilientTimeoutException`:
-`BulkheadFullException` would say that nothing happened downstream, and repeating the call could duplicate its effects.
+A RateLimiter inside a Timeout works in the same way, with `RateLimitExceededException`. If the call needs several
+permits, it gets the rejection of the pattern it was waiting for. Below, "rejection" is either of the two.
 
-| When the limit passes while waiting for a permit | The caller gets             | Timeout emits                              | Bulkhead emits |
-|--------------------------------------------------|-----------------------------|--------------------------------------------|----------------|
-| The operation never ran                          | `BulkheadFullException`     | `Failed` with it, and no abandoned event   | `Rejected`     |
-| An earlier attempt ran                           | `ResilientTimeoutException` | `TimedOut`                                 | `Rejected`     |
+With a Retry in between, an earlier attempt may already have run. The caller then gets `ResilientTimeoutException`:
+A rejection would say that nothing happened downstream, and repeating the call could duplicate its effects.
+
+| When the limit passes while waiting for a permit | The caller gets             | Timeout emits                              | The inner pattern emits |
+|--------------------------------------------------|-----------------------------|--------------------------------------------|-------------------------|
+| The operation never ran                          | The rejection               | `Failed` with it, and no abandoned event   | `Rejected`              |
+| An earlier attempt ran                           | `ResilientTimeoutException` | `TimedOut`                                 | `Rejected`              |
 
 - Getting the permit and the deadline passing are decided against each other exactly once. An operation reported as
   rejected never starts later.
@@ -56,7 +59,9 @@ With a Retry in between, an earlier attempt may already have run. The caller the
 - This only applies to patterns combined with `Policy`. For patterns nested by hand, as in
   `timeout.call(() -> bulkhead.call(...))`, the lambda is the user's own code and may have done something before it
   reached the Bulkhead, so the result is a timeout. A Bulkhead used inside the operation of a Policy is the same case.
-- The permit counts as the start of the operation for every enclosing Timeout, not only the nearest one.
+- The last permit the call needs counts as the start of the operation, for every enclosing Timeout and not only the
+  nearest one.
+- If the limit passes between two waits, the caller gets the timeout and the call does not go on.
 - The wait ends on expiry even with `cancelOnTimeout` set to false, since there is no operation to finish cleanly.
 - No further attempt starts once the limit has passed.
 

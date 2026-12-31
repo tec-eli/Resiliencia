@@ -1,14 +1,15 @@
 package io.github.teceli.resiliencia.compose;
 
-import io.github.teceli.resiliencia.core.api.CancelledException;
 import io.github.teceli.resiliencia.core.api.Outcome;
 import io.github.teceli.resiliencia.core.api.ResilientTimeoutException;
 import io.github.teceli.resiliencia.patterns.bulkhead.Bulkhead;
 import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadConfig;
 import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadEvent;
 import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadFullException;
+import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimitExceededException;
 import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiter;
 import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiterConfig;
+import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiterEvent;
 import io.github.teceli.resiliencia.patterns.retry.Retry;
 import io.github.teceli.resiliencia.patterns.retry.RetryConfig;
 import io.github.teceli.resiliencia.patterns.retry.RetryEvent;
@@ -28,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * An expired outer Timeout must interrupt whatever wait the inner pattern is blocked on. The caller
- * gets the timeout, or the rejection of the Bulkhead if the operation never got its first permit.
+ * gets the timeout, or a rejection if the operation never got its first permit.
  */
 class PolicyInterruptPropagationTest {
 
@@ -151,9 +152,9 @@ class PolicyInterruptPropagationTest {
     }
 
     @Test
-    void should_interruptRateLimiterWindowWaitAndSurfaceTimeoutToCaller_when_timeoutWrapsRateLimiter() {
-        var abandonedWorkerFailed = new CountDownLatch(1);
-        var abandonedCause = new AtomicReference<Throwable>();
+    void should_interruptRateLimiterWindowWaitAndRejectTheCall_when_timeoutWrapsRateLimiter() {
+        var waitsEnded = new CountDownLatch(2);
+        var workerAbandoned = new AtomicBoolean(false);
         var innerOperationRan = new AtomicBoolean(false);
 
         var rateLimiter = RateLimiter.of(
@@ -163,12 +164,16 @@ class PolicyInterruptPropagationTest {
         // Consume the single permit for the current window up front, so the Policy-driven calls
         // below find none left and must wait for the next window to open.
         rateLimiter.call(() -> "priming call");
+        rateLimiter.events().subscribe(event -> {
+            if (event instanceof RateLimiterEvent.Rejected) {
+                waitsEnded.countDown();
+            }
+        });
 
         var timeout = Timeout.of("timeout-under-test", TimeoutConfig.of(SHORT_TIMEOUT));
         timeout.events().subscribe(event -> {
-            if (event instanceof TimeoutEvent.AbandonedWorkerFailed abandoned) {
-                abandonedCause.set(abandoned.failure());
-                abandonedWorkerFailed.countDown();
+            if (event instanceof TimeoutEvent.AbandonedWorkerFailed) {
+                workerAbandoned.set(true);
             }
         });
         var policy = Policy.compose(timeout).and(rateLimiter);
@@ -179,25 +184,21 @@ class PolicyInterruptPropagationTest {
         });
 
         assertThat(outcome).isInstanceOfSatisfying(Outcome.Failure.class, failure ->
-                assertThat(failure.cause()).isInstanceOfSatisfying(ResilientTimeoutException.class,
-                        expired -> assertThat(expired.timeout()).isEqualTo(SHORT_TIMEOUT)));
+                assertThat(failure.cause()).isInstanceOf(RateLimitExceededException.class));
 
-        var exception = assertThrows(ResilientTimeoutException.class, () -> policy.call(() -> {
+        assertThrows(RateLimitExceededException.class, () -> policy.call(() -> {
             innerOperationRan.set(true);
             return "never";
         }));
-        assertThat(exception.timeout()).isEqualTo(SHORT_TIMEOUT);
 
         assertThat(innerOperationRan.get())
                 .as("the operation must never run: it is the window wait itself that gets interrupted")
                 .isFalse();
 
-        assertThat(awaitLatch(abandonedWorkerFailed))
-                .as("the abandoned worker blocked on the rate limiter window must report the interrupt")
+        assertThat(awaitLatch(waitsEnded))
+                .as("both waits for the next window must end when the timeout expires")
                 .isTrue();
-        assertThat(abandonedCause.get())
-                .isInstanceOf(CancelledException.class)
-                .hasMessageContaining("rate limiter");
+        assertThat(workerAbandoned).isFalse();
     }
 
     private static boolean awaitLatch(CountDownLatch latch) {

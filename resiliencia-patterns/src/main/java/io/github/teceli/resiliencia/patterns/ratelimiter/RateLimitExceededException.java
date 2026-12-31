@@ -8,7 +8,8 @@ import java.util.Objects;
 
 /**
  * Thrown when a RateLimiter rejects a call because the current window's permits are used up
- * and no permit would become available within the configured maximum wait time.
+ * and no permit became available within the configured maximum wait time, or before an enclosing
+ * timeout expired.
  *
  * <p>The {@code name} carried by this exception is the rate limiter's own name, which must be a
  * static, compile-time-known string — never request-derived or tenant-derived. It is used as a
@@ -28,7 +29,7 @@ public final class RateLimitExceededException extends RejectedException {
         super(name, "Rate limiter '" + Objects.requireNonNull(name, "name must not be null") + "' exceeded: "
                 + limit + " calls per " + Objects.requireNonNull(period, "period must not be null")
                 + (Objects.requireNonNull(maxWait, "maxWait must not be null").isZero()
-                        ? "" : ", no permit would become available within " + maxWait));
+                        ? "" : ", no permit became available (maximum wait " + maxWait + ")"));
         this.limit = limit;
         this.period = period;
         this.maxWait = maxWait;
@@ -50,7 +51,7 @@ public final class RateLimitExceededException extends RejectedException {
 
     /**
      * How long the call was allowed to wait for a permit before being rejected
-     * (zero means fail-fast).
+     * (zero means fail-fast). The wait can be shorter if an enclosing timeout expired first.
      */
     public Duration maxWait() {
         return maxWait;

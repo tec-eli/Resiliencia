@@ -57,6 +57,9 @@ never executes the operation. Interruption while waiting is treated as a cancell
 status is restored and the call fails with a `CancelledException`,
 never a silent retry.
 
+A Timeout around the RateLimiter that expires during the wait ends it, and the operation never runs. With `Policy`, the
+caller gets `RateLimitExceededException` instead of a timeout, unless an earlier attempt already ran.
+
 </div>
 
 <div className="detail-block">
@@ -116,7 +119,7 @@ configuration can be shared by several instances. Each instance keeps its own st
 
 - **Permitted** — a permit was granted and the call will proceed. Carries: timestamp, name, remaining
   permits in the current window.
-- **Rejected** — no permit was available within the configured wait. Carries: timestamp, name,
+- **Rejected** — no permit was available within the configured wait, or before a Timeout around the RateLimiter expired. Carries: timestamp, name,
   estimated wait until the next permit is likely available.
 
 <div style={{marginTop: '1rem'}}>
