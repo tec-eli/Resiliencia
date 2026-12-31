@@ -23,7 +23,7 @@ public class MaxConcurrentCallsLimitTest {
     private final AtomicInteger inFlight = new AtomicInteger(0);
     private final AtomicInteger maxObserved = new AtomicInteger(0);
 
-    private final Bulkhead<String> bulkhead = Bulkhead.<String>of(
+    private final Bulkhead bulkhead = Bulkhead.of(
         "stress-max-concurrent-limit", MAX_CONCURRENT);
 
     private void attemptCall() {

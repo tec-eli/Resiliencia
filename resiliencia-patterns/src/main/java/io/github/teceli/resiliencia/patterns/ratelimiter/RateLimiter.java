@@ -30,7 +30,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * thread-safe by design — share one instance across all callers that must compete for the same
  * budget. Each {@code withX} method returns a new, independent RateLimiter with a fresh window.
  */
-public final class RateLimiter<T> implements Resilient<T> {
+public final class RateLimiter implements Resilient {
 
     private static final Logger log = LoggerFactory.getLogger(RateLimiter.class);
     private static final long NANOS_PER_MILLI = 1_000_000L;
@@ -90,31 +90,31 @@ public final class RateLimiter<T> implements Resilient<T> {
      * calls immediately ({@code maxWait} zero). Refine via {@code withX} methods, e.g.
      * {@link #withMaxWait} to let excess calls wait for the next window instead.
      */
-    public static <T> RateLimiter<T> of(String name, int limit, Duration period) {
-        return new RateLimiter<>(name, limit, period, Duration.ZERO, List.of(),
+    public static RateLimiter of(String name, int limit, Duration period) {
+        return new RateLimiter(name, limit, period, Duration.ZERO, List.of(),
                 Clock.systemClock());
     }
 
     /**
      * Maximum number of calls allowed per {@code period}. Must be at least 1.
      */
-    public RateLimiter<T> withLimit(int limit) {
-        return new RateLimiter<>(name, limit, period, maxWait, listeners, clock);
+    public RateLimiter withLimit(int limit) {
+        return new RateLimiter(name, limit, period, maxWait, listeners, clock);
     }
 
     /**
      * Length of the fixed window over which {@code limit} calls are allowed. Must be positive.
      */
-    public RateLimiter<T> withPeriod(Duration period) {
-        return new RateLimiter<>(name, limit, period, maxWait, listeners, clock);
+    public RateLimiter withPeriod(Duration period) {
+        return new RateLimiter(name, limit, period, maxWait, listeners, clock);
     }
 
     /**
      * How long an excess call may wait for the next window before being rejected.
      * Zero (the default) rejects immediately.
      */
-    public RateLimiter<T> withMaxWait(Duration maxWait) {
-        return new RateLimiter<>(name, limit, period, maxWait, listeners, clock);
+    public RateLimiter withMaxWait(Duration maxWait) {
+        return new RateLimiter(name, limit, period, maxWait, listeners, clock);
     }
 
     /**
@@ -122,19 +122,19 @@ public final class RateLimiter<T> implements Resilient<T> {
      * Listener exceptions are logged and otherwise ignored — a broken listener never affects the
      * outcome.
      */
-    public RateLimiter<T> withListener(ResilienceEvent.Listener listener) {
+    public RateLimiter withListener(ResilienceEvent.Listener listener) {
         Objects.requireNonNull(listener, "listener must not be null");
         var newListeners = new ArrayList<>(listeners);
         newListeners.add(listener);
-        return new RateLimiter<>(name, limit, period, maxWait, newListeners, clock);
+        return new RateLimiter(name, limit, period, maxWait, newListeners, clock);
     }
 
     /**
      * Use a custom {@link Clock} instead of the system clock, e.g. a manual/virtual clock in
      * tests to make window and wait assertions deterministic and instant.
      */
-    public RateLimiter<T> withClock(Clock clock) {
-        return new RateLimiter<>(name, limit, period, maxWait, listeners, clock);
+    public RateLimiter withClock(Clock clock) {
+        return new RateLimiter(name, limit, period, maxWait, listeners, clock);
     }
 
     /**
@@ -176,7 +176,7 @@ public final class RateLimiter<T> implements Resilient<T> {
     }
 
     @Override
-    public T call(Operation<T> operation) throws ResilientException {
+    public <T> T call(Operation<T> operation) throws ResilientException {
         return switch (outcome(operation)) {
             case Outcome.Success<T>(T value) -> value;
             // outcome() never produces TimedOut; the case exists only for exhaustiveness
@@ -189,7 +189,7 @@ public final class RateLimiter<T> implements Resilient<T> {
     }
 
     @Override
-    public Outcome<T> outcome(Operation<T> operation) {
+    public <T> Outcome<T> outcome(Operation<T> operation) {
         AcquireOutcome acquireOutcome;
         try {
             acquireOutcome = tryAcquire();

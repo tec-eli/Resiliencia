@@ -27,7 +27,7 @@ public class PermitLimitTest {
     private final AtomicInteger rejectedCount = new AtomicInteger(0);
     private final ManualClock clock = ManualClock.create();
 
-    private final RateLimiter<String> limiter = RateLimiter.<String>of("stress-permit-limit", LIMIT, PERIOD)
+    private final RateLimiter limiter = RateLimiter.of("stress-permit-limit", LIMIT, PERIOD)
             .withClock(clock);
 
     private void attemptAcquire() {

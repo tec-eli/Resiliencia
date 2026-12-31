@@ -31,7 +31,7 @@ public final class CircuitBreakerExample {
     public static void main(String[] args) {
         log.info("=== CircuitBreaker ===");
 
-        var breaker = CircuitBreaker.<String>of("downstream")
+        var breaker = CircuitBreaker.of("downstream")
                 .withSlidingWindowSize(WINDOW_SIZE)
                 .withFailureRateThreshold(0.5)
                 .withWaitDurationInOpenState(OPEN_WAIT)
@@ -52,7 +52,7 @@ public final class CircuitBreakerExample {
         exampleRecovers(breaker);
     }
 
-    static void exampleOpensOnFailures(CircuitBreaker<String> breaker) {
+    static void exampleOpensOnFailures(CircuitBreaker breaker) {
         log.info("Example 1: Failures open the circuit");
 
         for (var i = 1; i <= WINDOW_SIZE; i++) {
@@ -64,7 +64,7 @@ public final class CircuitBreakerExample {
         log.info("State: {}", breaker.state());
     }
 
-    static void exampleRejectsWhileOpen(CircuitBreaker<String> breaker) {
+    static void exampleRejectsWhileOpen(CircuitBreaker breaker) {
         log.info("Example 2: Open circuit rejects calls");
 
         try {
@@ -74,7 +74,7 @@ public final class CircuitBreakerExample {
         }
     }
 
-    static void exampleRecovers(CircuitBreaker<String> breaker) {
+    static void exampleRecovers(CircuitBreaker breaker) {
         log.info("Example 3: Recovery after the wait duration");
 
         sleep(OPEN_WAIT.plusMillis(100));

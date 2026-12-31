@@ -38,7 +38,7 @@ public class HalfOpenPermitLimitTest {
     private final AtomicInteger rejectedCount = new AtomicInteger(0);
     private final ManualClock clock = ManualClock.create();
 
-    private final CircuitBreaker<String> breaker = CircuitBreaker.<String>of("stress-halfopen-permit-limit")
+    private final CircuitBreaker breaker = CircuitBreaker.of("stress-halfopen-permit-limit")
         .withSlidingWindowSize(1)
         .withFailureRateThreshold(0.5)
         .withWaitDurationInOpenState(WAIT_DURATION)

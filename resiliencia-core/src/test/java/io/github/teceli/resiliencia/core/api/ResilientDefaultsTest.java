@@ -25,15 +25,15 @@ class ResilientDefaultsTest {
         assertThat(minimal().hasOwnDeadline()).isFalse();
     }
 
-    private static Resilient<String> minimal() {
-        return new Resilient<>() {
+    private static Resilient minimal() {
+        return new Resilient() {
             @Override
-            public String call(Operation<String> operation) throws ResilientException {
+            public <T> T call(Operation<T> operation) throws ResilientException {
                 return operation.execute();
             }
 
             @Override
-            public Outcome<String> outcome(Operation<String> operation) {
+            public <T> Outcome<T> outcome(Operation<T> operation) {
                 throw new UnsupportedOperationException();
             }
         };

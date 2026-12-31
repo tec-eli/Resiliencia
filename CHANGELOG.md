@@ -11,6 +11,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `RetryInterruptedException`, so one `catch` covers them all
 
 ### Changed
+- **Breaking:** the result type now belongs to each call instead of the pattern, so one `CircuitBreaker`, `Bulkhead` or
+  `RateLimiter` can protect calls that return different types
+- **Breaking:** `CircuitBreaker.withRecordOnResult` also takes the result type:
+  `withRecordOnResult(Response.class, r -> r.status() >= 500)`. Results of other types and `null` are not tested, and
+  count as successful
 - `resiliencia-test` no longer brings JUnit to your project. If you relied on that, declare your own JUnit dependency
 
 ### Fixed

@@ -30,7 +30,7 @@ public class ConcurrentOutcomeRecordingTest {
     private final AtomicInteger recordedCount = new AtomicInteger(0);
     private final AtomicInteger finalRateObservedCount = new AtomicInteger(0);
 
-    private final CircuitBreaker<String> breaker = CircuitBreaker.<String>of("stress-outcome-recording")
+    private final CircuitBreaker breaker = CircuitBreaker.of("stress-outcome-recording")
         .withSlidingWindowSize(2)
         .withFailureRateThreshold(1.0)
         .withListener(event -> {

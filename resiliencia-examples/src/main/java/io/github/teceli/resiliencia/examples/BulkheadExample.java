@@ -26,7 +26,7 @@ public final class BulkheadExample {
     public static void main(String[] args) throws InterruptedException, ExecutionException {
         log.info("=== Bulkhead ===");
 
-        var bulkhead = Bulkhead.<String>of("inventory-service", 1);
+        var bulkhead = Bulkhead.of("inventory-service", 1);
         var permitHeld = new CountDownLatch(1);
         var release = new CountDownLatch(1);
 

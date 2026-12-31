@@ -9,7 +9,7 @@ Depends on `resiliencia-core`, `resiliencia-patterns` and `resiliencia-metrics`.
 
 - `ManualClock` — a controllable time source consumers can inject to deterministically test time-dependent
   pattern behavior (deadlines, windows, backoff) without real sleeps.
-- Fakes/stubs for `Resilient<T>` and related contracts, letting consumers isolate their own code from real
+- Fakes/stubs for `Resilient` and related contracts, letting consumers isolate their own code from real
   pattern behavior in unit tests.
 - `CapturingListener` — a thread-safe `ResilienceEvent.Listener` that records every event it receives, in
   arrival order, for assertion in tests (e.g. verifying `.withListener(...)` / `Policy.withListener(...)`

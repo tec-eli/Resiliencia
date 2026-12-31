@@ -32,7 +32,7 @@ public class ClosedToOpenTransitionTest {
 
     private final AtomicInteger openedCount = new AtomicInteger(0);
 
-    private final CircuitBreaker<Void> breaker = CircuitBreaker.<Void>of("stress-closed-to-open")
+    private final CircuitBreaker breaker = CircuitBreaker.of("stress-closed-to-open")
         .withSlidingWindowSize(SLIDING_WINDOW_SIZE)
         .withFailureRateThreshold(FAILURE_RATE_THRESHOLD)
         .withListener(event -> {

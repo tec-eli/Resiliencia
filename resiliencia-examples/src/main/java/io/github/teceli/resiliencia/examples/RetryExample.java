@@ -45,7 +45,7 @@ public final class RetryExample {
         var attempts = new AtomicInteger();
 
         // The default Retry only retries I/O failures; this example fails with a different exception
-        var retry = Retry.<String>create("success-after-retry")
+        var retry = Retry.create("success-after-retry")
                 .withMaxAttempts(MAX_ATTEMPTS)
                 .withInitialDelay(INITIAL_DELAY_MS)
                 .withBackoffMultiplier(BACKOFF_MULTIPLIER)
@@ -73,7 +73,7 @@ public final class RetryExample {
 
         var attempts = new AtomicInteger();
 
-        var retry = Retry.<String>create("retry-exhaustion")
+        var retry = Retry.create("retry-exhaustion")
                 .withMaxAttempts(MAX_ATTEMPTS)
                 .withInitialDelay(INITIAL_DELAY_MS)
                 .withShouldRetry(error -> true);
@@ -96,7 +96,7 @@ public final class RetryExample {
 
         var attempts = new AtomicInteger();
 
-        var retry = Retry.<String>create("retry-with-listener")
+        var retry = Retry.create("retry-with-listener")
                 .withMaxAttempts(MAX_ATTEMPTS)
                 .withInitialDelay(INITIAL_DELAY_MS)
                 .withShouldRetry(error -> true)
