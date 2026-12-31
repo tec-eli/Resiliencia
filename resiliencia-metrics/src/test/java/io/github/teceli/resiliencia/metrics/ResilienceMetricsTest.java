@@ -262,11 +262,32 @@ class ResilienceMetricsTest {
 
     @Test
     void should_stopRegisteringGauges_when_thereAreTooManyNames() {
-        for (int i = 0; i < ResilienceMetrics.MAX_GAUGES + 5; i++) {
+        for (int i = 0; i < ResilienceMetrics.MAX_SERIES + 5; i++) {
             metrics.bind(Bulkhead.of("bulkhead-" + i, BulkheadConfig.of(1)));
         }
 
-        assertThat(sink.gaugeCount()).isEqualTo(ResilienceMetrics.MAX_GAUGES);
+        assertThat(sink.gaugeCount()).isEqualTo(ResilienceMetrics.MAX_SERIES);
+    }
+
+    @Test
+    void should_dropNewSeriesAndKeepKnownOnes_when_thereAreTooManyNames() {
+        var known = Retry.of("known");
+        metrics.bind(known);
+        known.call(() -> "done");
+        for (int i = 0; i < ResilienceMetrics.MAX_SERIES + 5; i++) {
+            var retry = Retry.of("retry-" + i);
+            metrics.bind(retry);
+            retry.call(() -> "done");
+        }
+        var timeout = Timeout.of("late", TimeoutConfig.of(Duration.ofSeconds(5)));
+        metrics.bind(timeout);
+
+        timeout.call(() -> "done");
+        known.call(() -> "done");
+
+        assertThat(sink.counterCount()).isEqualTo(ResilienceMetrics.MAX_SERIES);
+        assertThat(sink.timer("resilience.timeout.duration", "name", "late")).isEmpty();
+        assertThat(sink.counter("resilience.retry.success", "name", "known")).isEqualTo(2);
     }
 
     @Test

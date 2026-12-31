@@ -38,7 +38,8 @@ import java.util.function.DoubleSupplier;
  *
  * <p>Every metric of a pattern has a {@code name} tag with the name of the instance. Use a fixed set
  * of names, never one derived from a request or a tenant: each new name creates new metrics, which
- * can exhaust the memory of the backend.
+ * can exhaust the memory of the backend. As a last resort, new combinations of metric and tags are
+ * dropped once there are 10,000 of them, and the ones already in use keep working.
  *
  * <p>A backend that fails is logged and never affects a call.
  */
@@ -46,7 +47,7 @@ public final class ResilienceMetrics {
 
     private static final Logger log = LoggerFactory.getLogger(ResilienceMetrics.class);
 
-    static final int MAX_GAUGES = 10_000;
+    static final int MAX_SERIES = 10_000;
 
     private static final String CAUSE_OTHER = "other";
     private static final String TAG_NAME = "name";
@@ -58,8 +59,8 @@ public final class ResilienceMetrics {
 
     private final MetricSink sink;
     private final Set<Class<? extends Throwable>> causeAllowlist;
-    private final Set<GaugeId> gauges = ConcurrentHashMap.newKeySet();
-    private final AtomicBoolean gaugeLimitLogged = new AtomicBoolean();
+    private final Set<Series> knownSeries = ConcurrentHashMap.newKeySet();
+    private final AtomicBoolean limitLogged = new AtomicBoolean();
 
     /**
      * Metrics without a {@code cause} tag.
@@ -235,35 +236,25 @@ public final class ResilienceMetrics {
     }
 
     private void count(String metric, Map<String, String> tags, long amount) {
-        record(metric, () -> sink.count(metric, tags, amount));
+        record(metric, tags, () -> sink.count(metric, tags, amount));
     }
 
     private void time(String metric, Map<String, String> tags, Duration elapsed) {
-        record(metric, () -> sink.time(metric, tags, elapsed));
+        record(metric, tags, () -> sink.time(metric, tags, elapsed));
     }
 
-    /**
-     * Registers a gauge unless there are already too many. The limit is approximate when several
-     * threads bind at once, which avoids a lock.
-     */
     private void gauge(String metric, Map<String, String> tags, DoubleSupplier value) {
-        var id = new GaugeId(metric, tags);
-        if (!gauges.contains(id) && gauges.size() >= MAX_GAUGES) {
-            if (gaugeLimitLogged.compareAndSet(false, true)) {
-                log.warn("There are already {} gauges, so new ones are not registered. This usually means that "
-                        + "pattern names are not static.", MAX_GAUGES);
-            }
-            return;
-        }
-        gauges.add(id);
-        record(metric, () -> sink.gauge(metric, tags, value));
+        record(metric, tags, () -> sink.gauge(metric, tags, value));
     }
 
     /**
      * Isolates each call to the sink, so when one event feeds two metrics the second one is recorded
      * even if the first one fails.
      */
-    private static void record(String metric, Runnable recording) {
+    private void record(String metric, Map<String, String> tags, Runnable recording) {
+        if (!isWithinLimit(new Series(metric, tags))) {
+            return;
+        }
         try {
             recording.run();
         } catch (Exception e) {
@@ -271,6 +262,26 @@ public final class ResilienceMetrics {
         }
     }
 
-    private record GaugeId(String metric, Map<String, String> tags) {
+    /**
+     * Whether a series can be recorded: always if it is already known, and otherwise only while there is
+     * room for it. The limit is approximate when several threads add series at once, which avoids a lock.
+     */
+    private boolean isWithinLimit(Series series) {
+        if (knownSeries.contains(series)) {
+            return true;
+        }
+        if (knownSeries.size() >= MAX_SERIES) {
+            if (limitLogged.compareAndSet(false, true)) {
+                log.warn("There are already {} combinations of metric and tags, so new ones are dropped. This "
+                        + "usually means that pattern names are not static.", MAX_SERIES);
+            }
+            return false;
+        }
+        knownSeries.add(series);
+        return true;
+    }
+
+    /** A metric with one set of tags, which is what a backend keeps in memory. */
+    private record Series(String metric, Map<String, String> tags) {
     }
 }

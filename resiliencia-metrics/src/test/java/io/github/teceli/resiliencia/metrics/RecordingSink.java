@@ -41,6 +41,10 @@ class RecordingSink implements MetricSink {
         return gauges.get(Id.of(metric, tags)).getAsDouble();
     }
 
+    int counterCount() {
+        return counters.size();
+    }
+
     int gaugeCount() {
         return gauges.size();
     }

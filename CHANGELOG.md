@@ -90,6 +90,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 - Gauges now exist as soon as a pattern is bound and always report its current value
+- The limit of 10,000 combinations of metric and tags now covers counters and timers too, so pattern names that are not
+  static cannot exhaust the memory of the metrics backend
 - `CircuitBreaker` no longer counts `BulkheadFullException`, `RateLimitExceededException` or the `RejectedException` of
   your own pattern as failures, even when `withRecordOn` covers them, so a local traffic spike cannot open the circuit.
   An open circuit inside another one still counts
