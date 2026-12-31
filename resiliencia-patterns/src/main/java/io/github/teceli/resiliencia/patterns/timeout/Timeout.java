@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Timeout pattern: execute an operation on a virtual thread and bound how long the caller
- * waits for it. When the deadline passes and {@link #withCancelOnTimeout} is true (the default), the
+ * waits for it. When the deadline passes and {@link #cancelOnTimeout} is true (the default), the
  * worker thread is interrupted — a real cancellation signal, not polling. Either way the caller
  * gets a {@link ResilientTimeoutException} (or {@link Outcome.TimedOut} via {@link #outcome})
  * immediately once the deadline passes. Whether the operation actually stops depends on it
@@ -32,30 +32,20 @@ import java.util.concurrent.atomic.AtomicReference;
  * Immutable and reusable: each {@code withX} method returns a new, independently usable
  * {@code Timeout} instance rather than mutating this one.
  */
-public final class Timeout implements Resilient {
+public record Timeout(String name, Duration timeout, boolean cancelOnTimeout,
+                          List<ResilienceEvent.Listener> listeners, Clock clock) implements Resilient {
 
     private static final Logger log = LoggerFactory.getLogger(Timeout.class);
     private static final boolean DEFAULT_CANCEL_ON_TIMEOUT = true;
 
-    private final String name;
-    private final Duration timeout;
-    private final boolean cancelOnTimeout;
-    private final List<ResilienceEvent.Listener> listeners;
-    private final Clock clock;
-
-    private Timeout(String name, Duration timeout, boolean cancelOnTimeout,
-                    List<ResilienceEvent.Listener> listeners, Clock clock) {
+    public Timeout {
         Objects.requireNonNull(name, "name must not be null");
         Objects.requireNonNull(timeout, "timeout must not be null");
         if (timeout.isZero() || timeout.isNegative()) {
             throw new IllegalArgumentException("timeout must be positive");
         }
         Objects.requireNonNull(clock, "clock must not be null");
-        this.name = name;
-        this.timeout = timeout;
-        this.cancelOnTimeout = cancelOnTimeout;
-        this.listeners = List.copyOf(listeners);
-        this.clock = clock;
+        listeners = List.copyOf(listeners);
     }
 
     /**
@@ -103,27 +93,6 @@ public final class Timeout implements Resilient {
      */
     public Timeout withClock(Clock clock) {
         return new Timeout(name, timeout, cancelOnTimeout, listeners, clock);
-    }
-
-    /**
-     * The name identifying this timeout instance, used in events.
-     */
-    public String name() {
-        return name;
-    }
-
-    /**
-     * How long the caller waits before the operation is considered timed out.
-     */
-    public Duration timeout() {
-        return timeout;
-    }
-
-    /**
-     * Whether the operation's thread is interrupted when the deadline passes.
-     */
-    public boolean cancelOnTimeout() {
-        return cancelOnTimeout;
     }
 
     @Override

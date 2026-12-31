@@ -42,25 +42,26 @@ dependency injection.
 
 ---
 
-## Classes, not records, for pattern implementations
+## Record vs. class for pattern implementations
 
-All five patterns are final classes with a private constructor, created through a static factory and configured with
-`withX` methods.
+`Retry` and `Timeout` are records: pure immutable configuration, nothing else. `CircuitBreaker`, `Bulkhead`, and
+`RateLimiter` are final classes instead, because each holds live, concurrently-mutated state on top of its
+configuration — `CircuitBreaker`'s current `CircuitState` and sliding window, `Bulkhead`'s permits, `RateLimiter`'s
+current window and used count.
 
-A record would make its canonical constructor, every component accessor and its record pattern part of the public API,
-so adding a configuration option would break code already using the library. For `CircuitBreaker`, `Bulkhead` and
-`RateLimiter` it would also expose live, concurrently-mutated state (the current `CircuitState` and sliding window, the
-permits, the current window) through public accessors.
+A Java record's instance state is strictly limited to its canonical components — nothing else may be added besides
+`static` fields. Embedding the live state as a component (e.g. a `Semaphore` or `AtomicReference<StateSlot>`) would
+force a public accessor for it, letting external code reach in and manipulate internal state directly (e.g.
+`bulkhead.permits().release()`), and would pollute the record's auto-generated `equals()`/`hashCode()`/`toString()`
+with implementation details that aren't part of the pattern's identity.
 
-The patterns define no `equals()` or `hashCode()`: each instance is compared by identity. Public accessors are limited
-to values callers have a use for, since adding one later is compatible and removing one is not.
+All five patterns stay immutable in configuration and thread-safe by design regardless of record-vs-class: each
+`withX` method always returns a new, independent instance. For the three stateful ones, "new instance" also means a
+fresh copy of the live state (e.g. a new CircuitBreaker starts back in the Closed state with an empty window).
 
-All five stay immutable in configuration and thread-safe by design: each `withX` method returns a new, independent
-instance. For the three stateful ones, "new instance" also means a fresh copy of the live state (e.g. a new
-CircuitBreaker starts back in the Closed state with an empty window).
-
-**Rejected alternatives:** records for `Retry` and `Timeout`, which hold only configuration (freezes their set of
-options); records for all five (would also expose live mutable state).
+**Rejected alternatives:** forcing all five patterns to be records for API uniformity (would require exposing live
+mutable state through a public accessor, defeating encapsulation); wrapping live state in a nested record component
+without an accessor (not possible — record components are always accessible).
 
 ---
 

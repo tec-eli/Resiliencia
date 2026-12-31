@@ -30,7 +30,10 @@ import java.util.function.Predicate;
  * Immutable and reusable: each {@code withX} method returns a new, independently
  * usable {@code Retry} instance rather than mutating this one.
  */
-public final class Retry implements Resilient {
+public record Retry(String name, int maxAttempts, long initialDelayMs, double backoffMultiplier,
+                        long maxDelayMs, double jitterFactor, OptionalLong overallDeadline,
+                        Predicate<Throwable> shouldRetry, List<ResilienceEvent.Listener> listeners, Clock clock)
+        implements Resilient {
 
     private static final Logger log = LoggerFactory.getLogger(Retry.class);
     private static final int DEFAULT_MAX_ATTEMPTS = 3;
@@ -39,22 +42,8 @@ public final class Retry implements Resilient {
     private static final long DEFAULT_MAX_DELAY_MS = Long.MAX_VALUE;
     private static final double DEFAULT_JITTER_FACTOR = 0.0;
     private static final long NANOS_PER_MILLI = 1_000_000L;
-    private static final long NO_DEADLINE = -1;
 
-    private final String name;
-    private final int maxAttempts;
-    private final long initialDelayMs;
-    private final double backoffMultiplier;
-    private final long maxDelayMs;
-    private final double jitterFactor;
-    private final long overallDeadline;
-    private final Predicate<Throwable> shouldRetry;
-    private final List<ResilienceEvent.Listener> listeners;
-    private final Clock clock;
-
-    private Retry(String name, int maxAttempts, long initialDelayMs, double backoffMultiplier,
-                  long maxDelayMs, double jitterFactor, long overallDeadline,
-                  Predicate<Throwable> shouldRetry, List<ResilienceEvent.Listener> listeners, Clock clock) {
+    public Retry {
         Objects.requireNonNull(name, "name must not be null");
         if (maxAttempts < 1) throw new IllegalArgumentException("maxAttempts must be >= 1");
         if (initialDelayMs < 0) throw new IllegalArgumentException("initialDelay must be >= 0");
@@ -63,18 +52,13 @@ public final class Retry implements Resilient {
         if (!(jitterFactor >= 0.0 && jitterFactor <= 1.0)) {
             throw new IllegalArgumentException("jitterFactor must be between 0.0 and 1.0");
         }
+        Objects.requireNonNull(overallDeadline, "overallDeadline must not be null");
+        if (overallDeadline.isPresent() && overallDeadline.getAsLong() < 0) {
+            throw new IllegalArgumentException("overallDeadline must be >= 0");
+        }
         Objects.requireNonNull(shouldRetry, "shouldRetry must not be null");
         Objects.requireNonNull(clock, "clock must not be null");
-        this.name = name;
-        this.maxAttempts = maxAttempts;
-        this.initialDelayMs = initialDelayMs;
-        this.backoffMultiplier = backoffMultiplier;
-        this.maxDelayMs = maxDelayMs;
-        this.jitterFactor = jitterFactor;
-        this.overallDeadline = overallDeadline;
-        this.shouldRetry = shouldRetry;
-        this.listeners = List.copyOf(listeners);
-        this.clock = clock;
+        listeners = List.copyOf(listeners);
     }
 
     /**
@@ -93,7 +77,7 @@ public final class Retry implements Resilient {
      */
     public static Retry create(String name) {
         return new Retry(name, DEFAULT_MAX_ATTEMPTS, DEFAULT_INITIAL_DELAY_MS, DEFAULT_BACKOFF_MULTIPLIER,
-                DEFAULT_MAX_DELAY_MS, DEFAULT_JITTER_FACTOR, NO_DEADLINE,
+                DEFAULT_MAX_DELAY_MS, DEFAULT_JITTER_FACTOR, OptionalLong.empty(),
                 Retry::isIoFailure, List.of(), Clock.systemClock());
     }
 
@@ -157,11 +141,8 @@ public final class Retry implements Resilient {
      * {@code maxAttempts} has not been reached yet. Disabled (uncapped) by default.
      */
     public Retry withOverallDeadline(long overallDeadlineMs) {
-        if (overallDeadlineMs < 0) {
-            throw new IllegalArgumentException("overallDeadline must be >= 0");
-        }
         return new Retry(name, maxAttempts, initialDelayMs, backoffMultiplier, maxDelayMs, jitterFactor,
-                overallDeadlineMs, shouldRetry, listeners, clock);
+                OptionalLong.of(overallDeadlineMs), shouldRetry, listeners, clock);
     }
 
     /**
@@ -199,20 +180,6 @@ public final class Retry implements Resilient {
                 overallDeadline, shouldRetry, listeners, clock);
     }
 
-    /**
-     * The name identifying this retry instance, used in events.
-     */
-    public String name() {
-        return name;
-    }
-
-    /**
-     * The configured maximum number of attempts, including the first one.
-     */
-    public int maxAttempts() {
-        return maxAttempts;
-    }
-
     @Override
     public String patternName() {
         return "retry";
@@ -229,7 +196,7 @@ public final class Retry implements Resilient {
      */
     @Override
     public boolean hasOwnDeadline() {
-        return overallDeadline != NO_DEADLINE;
+        return overallDeadline.isPresent();
     }
 
     @Override
@@ -351,11 +318,11 @@ public final class Retry implements Resilient {
 
     /** Nanoseconds left before the overall deadline, or empty when it is disabled. */
     private OptionalLong remainingNanos(long startNanos) {
-        if (overallDeadline == NO_DEADLINE) {
+        if (overallDeadline.isEmpty()) {
             return OptionalLong.empty();
         }
         var elapsed = clock.nanoTime() - startNanos;
-        return OptionalLong.of(millisToNanos(overallDeadline) - elapsed);
+        return OptionalLong.of(millisToNanos(overallDeadline.getAsLong()) - elapsed);
     }
 
     private record ExecutionResult<T>(Outcome<T> outcome, int attempts, FailureKind failureKind) {}
