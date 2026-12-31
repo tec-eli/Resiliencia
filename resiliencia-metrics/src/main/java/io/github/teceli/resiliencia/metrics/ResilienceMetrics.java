@@ -71,9 +71,10 @@ public final class ResilienceMetrics {
     }
 
     /**
-     * Metrics whose failures have a {@code cause} tag. Its value is the simple name of the most specific
-     * class in the list that matches the exception, or {@code other} if none does, so there are never
-     * more values than classes in the list plus one. An empty list disables the tag.
+     * Metrics whose failures have a {@code cause} tag. Its value is the full name of the most specific
+     * class in the list that matches the exception, such as {@code java.io.IOException}, or {@code other}
+     * if none does, so there are never more values than classes in the list plus one. An empty list
+     * disables the tag.
      *
      * @param sink           where to record them
      * @param causeAllowlist the exception types to tell apart
@@ -226,7 +227,7 @@ public final class ResilienceMetrics {
                 mostSpecific = candidate;
             }
         }
-        return mostSpecific != null ? mostSpecific.getSimpleName() : CAUSE_OTHER;
+        return mostSpecific != null ? mostSpecific.getName() : CAUSE_OTHER;
     }
 
     private void count(String metric, Map<String, String> tags) {

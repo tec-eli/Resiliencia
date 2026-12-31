@@ -40,7 +40,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Breaking:** metrics are connected with `new ResilienceMetrics(sink).bind(pattern)`, where the sink is a
   `MicrometerMetricSink` or an `OpenTelemetryMetricSink`. They replace `ResilienceMetricsListener`,
   `MicrometerResilienceMetrics`, `OpenTelemetryResilienceMetrics`, `NoOpMetrics`, `Snapshot` and `Counters`. The names
-  and tags of the metrics are the same
+  of the metrics are the same
+- **Breaking:** the `cause` tag of the metrics has the full class name, such as `java.io.IOException`, so two exceptions
+  with the same simple name are no longer counted together. Update the dashboards and alerts that filter by it
 - **Breaking:** `OutcomeAssert.failureCause()` returns `AbstractThrowableAssert<?, ? extends Throwable>`, so you can
   chain assertions without naming a type
 - **Breaking:** `FakeResilienceMetrics` is replaced by `FakeMetricSink`
@@ -48,8 +50,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   can pass it to `subscribe` directly
 - **Breaking:** events are now final classes that only the library creates, instead of records, so new fields and new
   events can be added without breaking your code. Add a `default` branch to a `switch` over them
-- **Breaking:** `CircuitState.Closed`, `Open` and `HalfOpen` are now final classes that only the library creates, instead
-  of records. Read their data with the same methods as before, and compare states by type
+- **Breaking:** `CircuitState.Closed`, `Open` and `HalfOpen` are now final classes that only the library creates,
+  instead of records. Read their data with the same methods as before, and compare states by type
 - **Breaking:** the methods of the events have the same names in every pattern: `failure()` for the exception,
   `attempt()` for the number of attempts and `elapsed()` for the duration. `RetryEvent.Success` is now `Succeeded`, and
   the `CircuitBreaker` events have `successful()`, `failureRate()` and `successfulTestCalls()`

@@ -203,7 +203,8 @@ class ResilienceMetricsTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"java.io.FileNotFoundException, FileNotFoundException", "java.io.EOFException, IOException",
+    @CsvSource({"java.io.FileNotFoundException, java.io.FileNotFoundException",
+        "java.io.EOFException, java.io.IOException",
         "java.lang.IllegalStateException, other"})
     void should_tagTheMostSpecificAllowedCause_when_allowlistIsGiven(Class<? extends Exception> thrown, String cause)
             throws ReflectiveOperationException {
@@ -215,6 +216,22 @@ class ResilienceMetricsTest {
         retry.outcome(() -> fail(failure));
 
         assertThat(sink.counter("resilience.retry.exhausted", "name", "orders", "cause", cause)).isEqualTo(1);
+    }
+
+    @Test
+    void should_countCausesSeparately_when_classesHaveTheSameSimpleName() {
+        var withCause = new ResilienceMetrics(sink,
+                Set.of(java.util.concurrent.TimeoutException.class, TimeoutException.class));
+        var retry = Retry.of("orders", retryOnAnything().withMaxAttempts(1));
+        withCause.bind(retry);
+
+        retry.outcome(() -> fail(new java.util.concurrent.TimeoutException()));
+        retry.outcome(() -> fail(new TimeoutException()));
+
+        assertThat(sink.counter("resilience.retry.exhausted", "name", "orders",
+                "cause", "java.util.concurrent.TimeoutException")).isEqualTo(1);
+        assertThat(sink.counter("resilience.retry.exhausted", "name", "orders",
+                "cause", TimeoutException.class.getName())).isEqualTo(1);
     }
 
     @Test
@@ -285,6 +302,8 @@ class ResilienceMetricsTest {
     private static String fail(Exception failure) throws Exception {
         throw failure;
     }
+
+    private static final class TimeoutException extends Exception {}
 
     private static final class TestClock implements Clock {
 
