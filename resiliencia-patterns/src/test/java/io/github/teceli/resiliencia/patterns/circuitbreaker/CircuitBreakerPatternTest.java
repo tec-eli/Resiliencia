@@ -5,6 +5,7 @@ import java.io.IOException;
 import io.github.teceli.resiliencia.core.api.CancelledException;
 import io.github.teceli.resiliencia.core.api.Outcome;
 import io.github.teceli.resiliencia.core.api.PatternKind;
+import io.github.teceli.resiliencia.core.api.RejectedException;
 import io.github.teceli.resiliencia.core.spi.Clock;
 import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadFullException;
 import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimitExceededException;
@@ -1378,6 +1379,29 @@ class CircuitBreakerPatternTest {
     }
 
     @Test
+    void should_stayClosed_when_aCustomPatternRejectsCalls() {
+        var circuitBreaker = CircuitBreaker.of("test", baseConfig(new ManualClock())
+                .withRecordOn(List.of(RuntimeException.class)));
+
+        circuitBreaker.outcome(CircuitBreakerPatternTest::rejectedByCustomPattern);
+        circuitBreaker.outcome(CircuitBreakerPatternTest::rejectedByCustomPattern);
+
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Closed.class);
+        assertThat(circuitBreaker.failureRate()).isZero();
+    }
+
+    @Test
+    void should_open_when_anInnerCircuitIsOpen() {
+        var circuitBreaker = baseCircuitBreaker(new ManualClock());
+        var inner = openCircuit(baseCircuitBreaker(new ManualClock()));
+
+        circuitBreaker.outcome(() -> inner.call(() -> "never"));
+        circuitBreaker.outcome(() -> inner.call(() -> "never"));
+
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Open.class);
+    }
+
+    @Test
     void should_stayClosed_when_retryWrapsACapacityRejection() {
         var circuitBreaker = baseCircuitBreaker(new ManualClock());
         var retry = Retry.of("retry");
@@ -1636,6 +1660,16 @@ class CircuitBreakerPatternTest {
 
     private static String rateLimited() {
         throw new RateLimitExceededException("limiter", 1, Duration.ofSeconds(1), Duration.ZERO);
+    }
+
+    private static String rejectedByCustomPattern() {
+        throw new CustomRejection();
+    }
+
+    private static final class CustomRejection extends RejectedException {
+        private CustomRejection() {
+            super("custom", "rejected");
+        }
     }
 
     private static final class TestError extends Error {}

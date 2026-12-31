@@ -2,14 +2,13 @@ package io.github.teceli.resiliencia.patterns.circuitbreaker;
 
 import io.github.teceli.resiliencia.core.api.CancelledException;
 import io.github.teceli.resiliencia.core.api.PatternKind;
+import io.github.teceli.resiliencia.core.api.RejectedException;
 import io.github.teceli.resiliencia.core.api.Resilient;
 import io.github.teceli.resiliencia.core.spi.Clock;
 import io.github.teceli.resiliencia.core.spi.EventStream;
-import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadFullException;
 import io.github.teceli.resiliencia.patterns.internal.DeadlineScope;
 import io.github.teceli.resiliencia.patterns.internal.EventEmitter;
 import io.github.teceli.resiliencia.patterns.internal.Failures;
-import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimitExceededException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -31,9 +30,6 @@ import java.util.concurrent.locks.StampedLock;
 public final class CircuitBreaker extends Resilient {
 
     private static final Logger log = LoggerFactory.getLogger(CircuitBreaker.class);
-
-    private static final List<Class<? extends Throwable>> CAPACITY_REJECTIONS =
-        List.of(BulkheadFullException.class, RateLimitExceededException.class);
 
     private final String name;
     private final CircuitBreakerConfig config;
@@ -210,14 +206,22 @@ public final class CircuitBreaker extends Resilient {
     }
 
     /**
-     * Whether a thrown exception is never recorded. A full bulkhead or an exhausted rate limit
-     * means the call never reached the downstream, so it says nothing about its health. Both
-     * that rule and {@code ignoreOn} take precedence over {@code recordOn}. An ignored call is
-     * neither a success nor a failure, so it stays out of the window, emits no
-     * {@code CallRecorded} and never evaluates a transition.
+     * Whether a thrown exception is never recorded. A rejected call, for example by a full bulkhead,
+     * never reached the downstream, so it says nothing about its health. Both that rule and
+     * {@code ignoreOn} take precedence over {@code recordOn}. An ignored call is neither a success nor
+     * a failure, so it stays out of the window, emits no {@code CallRecorded} and never evaluates a
+     * transition.
      */
     private boolean isIgnored(Throwable thrown) {
-        return matches(config.ignoreOn(), thrown) || matches(CAPACITY_REJECTIONS, thrown);
+        return matches(config.ignoreOn(), thrown) || isRejectionWithoutHealthSignal(failureOf(thrown));
+    }
+
+    /**
+     * An open circuit further in is the one rejection that does say something: it opened because its own
+     * downstream is failing.
+     */
+    private static boolean isRejectionWithoutHealthSignal(Throwable failure) {
+        return failure instanceof RejectedException && !(failure instanceof CircuitBreakerOpenException);
     }
 
     /**
@@ -244,14 +248,18 @@ public final class CircuitBreaker extends Resilient {
         return config.recordOn().isEmpty() || matches(config.recordOn(), thrown);
     }
 
-    /**
-     * Whether the failure of the operation is one of {@code types}. An inner pattern reports an
-     * interrupted operation as a {@code CancelledException}, whose cause is that failure.
-     */
+    /** Whether the failure of the operation is one of {@code types}. */
     private static boolean matches(List<Class<? extends Throwable>> types, Throwable thrown) {
-        var failure = thrown instanceof CancelledException && thrown.getCause() != null
-            ? thrown.getCause() : thrown;
+        var failure = failureOf(thrown);
         return types.stream().anyMatch(type -> type.isInstance(failure));
+    }
+
+    /**
+     * The failure of the operation. An inner pattern reports an interrupted operation as a
+     * {@code CancelledException}, whose cause is that failure.
+     */
+    private static Throwable failureOf(Throwable thrown) {
+        return thrown instanceof CancelledException && thrown.getCause() != null ? thrown.getCause() : thrown;
     }
 
     /**

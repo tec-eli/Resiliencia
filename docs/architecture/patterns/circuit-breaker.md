@@ -135,8 +135,10 @@ takes precedence — an exception matched by both is ignored.
 Both lists are matched against the operation's own exception, also when a Retry or a Timeout sits inside the breaker,
 because no pattern wraps it. For a `CancelledException`, they are matched against its cause.
 
-`BulkheadFullException` and `RateLimitExceededException` are always ignored, even if `recordOn` covers them: the call
-never reached the downstream, so it says nothing about its health.
+A `RejectedException` is always ignored, even if `recordOn` covers it: the call never reached the downstream, so it
+says nothing about its health. This includes `BulkheadFullException`, `RateLimitExceededException` and the rejections of
+a custom pattern. The exception is `CircuitBreakerOpenException`: an inner circuit is open because its downstream is
+failing, so it counts as any other failure.
 
 When `recordOn` is set, an exception that matches neither `recordOn` nor `ignoreOn` does not count as a failure: it
 is recorded as a successful call (it enters the window as a non-failure, emits a successful `CallRecorded`, and in

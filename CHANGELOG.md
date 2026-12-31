@@ -88,8 +88,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 - Gauges now exist as soon as a pattern is bound and always report its current value
-- `CircuitBreaker` no longer counts `BulkheadFullException` or `RateLimitExceededException` as failures, even when
-  `withRecordOn` covers them, so a local traffic spike cannot open the circuit
+- `CircuitBreaker` no longer counts `BulkheadFullException`, `RateLimitExceededException` or the `RejectedException` of
+  your own pattern as failures, even when `withRecordOn` covers them, so a local traffic spike cannot open the circuit.
+  An open circuit inside another one still counts
 - `CircuitBreaker` no longer stays HalfOpen forever when a test call never returns. It now reopens 60 seconds after
   the last permit was issued, configurable with
   `CircuitBreakerConfig.withMaxWaitDurationInHalfOpenState`
