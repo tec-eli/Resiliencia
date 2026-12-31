@@ -131,6 +131,11 @@ class EventEmitterTest {
     }
 
     private record TestEvent(String patternName) implements ResilienceEvent {
+        @Override
+        public String name() {
+            return "test";
+        }
+
 
         @Override
         public Instant timestamp() {

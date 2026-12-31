@@ -102,11 +102,11 @@ configuration can be shared by several instances. Each instance keeps its own st
 
 ## Events & failure
 
-- **Succeeded** — the operation completed within the deadline. Carries: timestamp, name, elapsed time.
-- **Failed** — the operation threw before the deadline elapsed. Carries: timestamp, name, the thrown error.
+- **Succeeded** — the operation completed within the deadline. Carries: timestamp, name, `elapsed`.
+- **Failed** — the operation threw before the deadline elapsed. Carries: timestamp, name, `failure`.
 - **TimedOut** — the deadline elapsed before the operation finished. Carries: timestamp, name, the configured timeout.
 - **AbandonedWorkerSucceeded** — a worker abandoned after `TimedOut` eventually succeeded anyway. Observability only; the caller already received the timeout. Carries: timestamp, name.
-- **AbandonedWorkerFailed** — a worker abandoned after `TimedOut` eventually threw. Observability only. Carries: timestamp, name, the thrown cause.
+- **AbandonedWorkerFailed** — a worker abandoned after `TimedOut` eventually threw. Observability only. Carries: timestamp, name, `failure`.
 
 <div style={{marginTop: '1rem'}}>
   Throws <code>ResilientTimeoutException</code> when the deadline passes. Field: the configured

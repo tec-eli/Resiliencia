@@ -44,7 +44,7 @@ public class ConcurrentOutcomeRecordingTest {
         breaker.events().subscribe(event -> {
             if (event instanceof CircuitBreakerEvent.CallRecorded recorded) {
                 recordedCount.incrementAndGet();
-                if (recorded.currentFailureRate() == 0.5) {
+                if (recorded.failureRate() == 0.5) {
                     finalRateObservedCount.incrementAndGet();
                 }
             }

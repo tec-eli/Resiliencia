@@ -200,7 +200,7 @@ class TimeoutPatternTest {
                 .filteredOn(TimeoutEvent.AbandonedWorkerFailed.class::isInstance)
                 .singleElement()
                 .isInstanceOfSatisfying(TimeoutEvent.AbandonedWorkerFailed.class, f ->
-                        assertThat(f.cause()).isInstanceOf(IllegalStateException.class));
+                        assertThat(f.failure()).isInstanceOf(IllegalStateException.class));
     }
 
     @Test
@@ -217,7 +217,7 @@ class TimeoutPatternTest {
         assertThat(events)
                 .singleElement()
                 .isInstanceOfSatisfying(TimeoutEvent.Failed.class, f ->
-                        assertThat(f.error()).isSameAs(boom));
+                        assertThat(f.failure()).isSameAs(boom));
     }
 
     @Test
@@ -234,7 +234,7 @@ class TimeoutPatternTest {
         assertThat(events)
                 .singleElement()
                 .isInstanceOfSatisfying(TimeoutEvent.Failed.class, f ->
-                        assertThat(f.error()).isSameAs(boom));
+                        assertThat(f.failure()).isSameAs(boom));
     }
 
     @Test

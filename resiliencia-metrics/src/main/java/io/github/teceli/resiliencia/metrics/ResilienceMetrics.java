@@ -129,15 +129,15 @@ public final class ResilienceMetrics {
     private void onRetryEvent(RetryEvent event) {
         switch (event) {
             case RetryEvent.AttemptFailed e ->
-                    count("resilience.retry.attempts", tagsWithCause(e.name(), e.error()));
-            case RetryEvent.Success e ->
+                    count("resilience.retry.attempts", tagsWithCause(e.name(), e.failure()));
+            case RetryEvent.Succeeded e ->
                     count("resilience.retry.success", Map.of(TAG_NAME, e.name()));
             case RetryEvent.Exhausted e ->
-                    count("resilience.retry.exhausted", tagsWithCause(e.name(), e.lastError()));
+                    count("resilience.retry.exhausted", tagsWithCause(e.name(), e.failure()));
             case RetryEvent.Rejected e ->
-                    count("resilience.retry.rejected", tagsWithCause(e.name(), e.error()));
+                    count("resilience.retry.rejected", tagsWithCause(e.name(), e.failure()));
             case RetryEvent.Interrupted e ->
-                    count("resilience.retry.interrupted", tagsWithCause(e.name(), e.lastError()));
+                    count("resilience.retry.interrupted", tagsWithCause(e.name(), e.failure()));
             default -> { /* an event without a metric */ }
         }
     }
@@ -147,7 +147,7 @@ public final class ResilienceMetrics {
             case TimeoutEvent.Succeeded e ->
                     time("resilience.timeout.duration", Map.of(TAG_NAME, e.name()), e.elapsed());
             case TimeoutEvent.Failed e ->
-                    count("resilience.timeout.failed", tagsWithCause(e.name(), e.error()));
+                    count("resilience.timeout.failed", tagsWithCause(e.name(), e.failure()));
             case TimeoutEvent.TimedOut e ->
                     count("resilience.timeout.timed_out", Map.of(TAG_NAME, e.name()));
             case TimeoutEvent.AbandonedWorkerSucceeded e ->
@@ -168,11 +168,11 @@ public final class ResilienceMetrics {
             case CircuitBreakerEvent.Closed e -> {
                 count(transitions, Map.of(TAG_NAME, e.name(), TAG_TO, "CLOSED"));
                 count("resilience.circuitbreaker.closed_test_calls", Map.of(TAG_NAME, e.name()),
-                        e.numberOfSuccessfulTestCalls());
+                        e.successfulTestCalls());
             }
             case CircuitBreakerEvent.CallRecorded e ->
                     time("resilience.circuitbreaker.calls",
-                            Map.of(TAG_NAME, e.name(), "successful", String.valueOf(e.isSuccessful())), e.elapsedTime());
+                            Map.of(TAG_NAME, e.name(), "successful", String.valueOf(e.successful())), e.elapsed());
             case CircuitBreakerEvent.Rejected e ->
                     count("resilience.circuitbreaker.rejected",
                             Map.of(TAG_NAME, e.name(), "phase", e.phase().name()));

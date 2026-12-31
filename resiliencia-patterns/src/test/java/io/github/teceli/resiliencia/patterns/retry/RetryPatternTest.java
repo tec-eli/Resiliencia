@@ -176,7 +176,7 @@ class RetryPatternTest {
         }));
 
         assertThat(events).last().isInstanceOfSatisfying(RetryEvent.Exhausted.class, exhausted ->
-                assertThat(exhausted.totalAttempts()).isEqualTo(2));
+                assertThat(exhausted.attempt()).isEqualTo(2));
     }
 
     @Test
@@ -262,7 +262,7 @@ class RetryPatternTest {
 
         assertThat(events).satisfiesExactly(
                 first -> assertThat(first).isInstanceOf(RetryEvent.AttemptFailed.class),
-                second -> assertThat(second).isInstanceOf(RetryEvent.Success.class));
+                second -> assertThat(second).isInstanceOf(RetryEvent.Succeeded.class));
     }
 
     @Test
@@ -507,7 +507,7 @@ class RetryPatternTest {
         assertThat(exception).hasCause(cause);
         assertThat(Thread.interrupted()).isTrue();
         assertThat(events).last().isInstanceOfSatisfying(RetryEvent.Interrupted.class, interrupted ->
-                assertThat(interrupted.lastError()).isSameAs(cause));
+                assertThat(interrupted.failure()).isSameAs(cause));
     }
 
     @Test
@@ -680,7 +680,7 @@ class RetryPatternTest {
         assertThat(thrown).isSameAs(failure);
         assertThat(attempts).hasValue(3);
         assertThat(events).last().isInstanceOfSatisfying(RetryEvent.Exhausted.class, exhausted ->
-                assertThat(exhausted.lastError()).isSameAs(rejection));
+                assertThat(exhausted.failure()).isSameAs(rejection));
     }
 
     @Test

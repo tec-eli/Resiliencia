@@ -52,7 +52,7 @@ class PolicyInterruptPropagationTest {
         var timeout = Timeout.of("timeout-under-test", TimeoutConfig.of(SHORT_TIMEOUT));
         timeout.events().subscribe(event -> {
             if (event instanceof TimeoutEvent.AbandonedWorkerFailed abandoned) {
-                abandonedCause.set(abandoned.cause());
+                abandonedCause.set(abandoned.failure());
                 abandonedWorkerFailed.countDown();
             }
         });
@@ -115,7 +115,7 @@ class PolicyInterruptPropagationTest {
             var timeout = Timeout.of("timeout-under-test", TimeoutConfig.of(SHORT_TIMEOUT));
             timeout.events().subscribe(event -> {
                 if (event instanceof TimeoutEvent.AbandonedWorkerFailed abandoned) {
-                    abandonedCause.set(abandoned.cause());
+                    abandonedCause.set(abandoned.failure());
                     abandonedWorkerFailed.countDown();
                 }
             });
@@ -169,7 +169,7 @@ class PolicyInterruptPropagationTest {
         var timeout = Timeout.of("timeout-under-test", TimeoutConfig.of(SHORT_TIMEOUT));
         timeout.events().subscribe(event -> {
             if (event instanceof TimeoutEvent.AbandonedWorkerFailed abandoned) {
-                abandonedCause.set(abandoned.cause());
+                abandonedCause.set(abandoned.failure());
                 abandonedWorkerFailed.countDown();
             }
         });

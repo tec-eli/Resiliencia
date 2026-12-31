@@ -126,7 +126,7 @@ class PolicyTest {
         retry.events().subscribe(event -> {
             if (event instanceof RetryEvent.AttemptFailed) {
                 events.add("attempt");
-            } else if (event instanceof RetryEvent.Success) {
+            } else if (event instanceof RetryEvent.Succeeded) {
                 events.add("success");
             }
         });

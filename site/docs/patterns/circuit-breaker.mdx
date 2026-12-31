@@ -119,10 +119,10 @@ configuration can be shared by several instances. Each instance keeps its own st
 
 ## Events & failure
 
-- **Opened** — circuit transitioned to Open. Carries: name, reason.
-- **Closed** — circuit transitioned to Closed. Carries: name, number of successful test calls.
-- **HalfOpened** — circuit transitioned to HalfOpen. Carries: name.
-- **CallRecorded** — a call outcome was recorded. Carries: name, success/failure, elapsed time, current failure rate.
+- **Opened** — circuit transitioned to Open. Carries: timestamp, name, `reason`.
+- **Closed** — circuit transitioned to Closed. Carries: timestamp, name, `successfulTestCalls`.
+- **HalfOpened** — circuit transitioned to HalfOpen. Carries: timestamp, name.
+- **CallRecorded** — a call outcome was recorded. Carries: timestamp, name, `successful`, `elapsed`, `failureRate`.
 - **Rejected** — a call was rejected without executing, because the circuit was Open or HalfOpen with no test-call permits left.
 
 <div style={{marginTop: '1rem'}}>

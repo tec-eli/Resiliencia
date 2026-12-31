@@ -102,14 +102,14 @@ public final class RetryExample {
                 .withInitialDelay(INITIAL_DELAY)
                 .withShouldRetry(error -> true));
         retry.events().subscribe(event -> {
-                    if (event instanceof RetryEvent.AttemptFailed failed) {
-                        log.info("Attempt {} failed: {}", failed.attemptNumber(), failed.error().getMessage());
-                    } else if (event instanceof RetryEvent.Success success) {
-                        log.info("Succeeded after {} attempts", success.totalAttempts());
-                    } else if (event instanceof RetryEvent.Exhausted exhausted) {
-                        log.info("Exhausted after {} attempts", exhausted.totalAttempts());
-                    }
-                });
+            if (event instanceof RetryEvent.AttemptFailed failed) {
+                log.info("Attempt {} failed: {}", failed.attempt(), failed.failure().getMessage());
+            } else if (event instanceof RetryEvent.Succeeded succeeded) {
+                log.info("Succeeded after {} attempts", succeeded.attempt());
+            } else if (event instanceof RetryEvent.Exhausted exhausted) {
+                log.info("Exhausted after {} attempts", exhausted.attempt());
+            }
+        });
 
         var policy = Policy.compose(retry);
 

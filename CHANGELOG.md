@@ -44,6 +44,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Breaking:** `FakeResilienceMetrics` is replaced by `FakeMetricSink`
 - **Breaking:** `ResilienceEvent.Listener` is gone: a listener is a `Consumer`. `CapturingListener` is one too, so you
   can pass it to `subscribe` directly
+- **Breaking:** events are now final classes that only the library creates, instead of records, so new fields and new
+  events can be added without breaking your code. Add a `default` branch to a `switch` over them
+- **Breaking:** the methods of the events have the same names in every pattern: `failure()` for the exception,
+  `attempt()` for the number of attempts and `elapsed()` for the duration. `RetryEvent.Success` is now `Succeeded`, and
+  the `CircuitBreaker` events have `successful()`, `failureRate()` and `successfulTestCalls()`
+- **Breaking:** `ResilienceEvent` has a `name()` method, which your own events need to implement
 - **Breaking:** the options of each pattern moved to an immutable `RetryConfig`, `TimeoutConfig`,
   `CircuitBreakerConfig`, `BulkheadConfig` or `RateLimiterConfig`, and you create the pattern with
   `of(name, config)`: `Bulkhead.of("db", BulkheadConfig.of(10).withMaxWait(maxWait))`. A pattern no longer has `withX`

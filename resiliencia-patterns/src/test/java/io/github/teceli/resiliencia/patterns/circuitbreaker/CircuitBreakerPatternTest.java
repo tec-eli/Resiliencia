@@ -252,7 +252,7 @@ class CircuitBreakerPatternTest {
                 .filteredOn(CircuitBreakerEvent.Closed.class::isInstance)
                 .singleElement()
                 .isInstanceOfSatisfying(CircuitBreakerEvent.Closed.class, closed ->
-                        assertThat(closed.numberOfSuccessfulTestCalls()).isEqualTo(3));
+                        assertThat(closed.successfulTestCalls()).isEqualTo(3));
     }
 
     @Test
@@ -483,8 +483,8 @@ class CircuitBreakerPatternTest {
                 .singleElement()
                 .isInstanceOfSatisfying(CircuitBreakerEvent.CallRecorded.class, recorded -> {
                     assertThat(recorded.name()).isEqualTo("test");
-                    assertThat(recorded.isSuccessful()).isTrue();
-                    assertThat(recorded.currentFailureRate()).isZero();
+                    assertThat(recorded.successful()).isTrue();
+                    assertThat(recorded.failureRate()).isZero();
                 });
     }
 
@@ -704,7 +704,7 @@ class CircuitBreakerPatternTest {
         var circuitBreaker = CircuitBreaker.of("test", baseConfig(clock)
                 .withPermittedCallsInHalfOpenState(1));
         circuitBreaker.events().subscribe(event -> {
-            if (event instanceof CircuitBreakerEvent.CallRecorded recorded && recorded.isSuccessful()) {
+            if (event instanceof CircuitBreakerEvent.CallRecorded recorded && recorded.successful()) {
                 throw new TestError();
             }
         });
@@ -746,7 +746,7 @@ class CircuitBreakerPatternTest {
                 .filteredOn(CircuitBreakerEvent.CallRecorded.class::isInstance)
                 .singleElement()
                 .isInstanceOfSatisfying(CircuitBreakerEvent.CallRecorded.class,
-                        recorded -> assertThat(recorded.isSuccessful()).isTrue());
+                        recorded -> assertThat(recorded.successful()).isTrue());
     }
 
     @Test
@@ -788,7 +788,7 @@ class CircuitBreakerPatternTest {
     void should_reportStaleFailureRate_when_halfOpenTestCallSucceedsRightAfterClosedPeriodFailures() {
         // Characterizes current, undecided behavior: the sliding window is not reset on
         // Open -> HalfOpen (only on the transition to Closed), so a HalfOpen test call's
-        // CallRecorded event reports a currentFailureRate still dominated by the Closed-period
+        // CallRecorded event reports a failureRate still dominated by the Closed-period
         // data that tripped the circuit open, not just the HalfOpen test calls themselves.
         // This is intentionally unspecified and may change.
         var clock = new ManualClock();
@@ -805,8 +805,8 @@ class CircuitBreakerPatternTest {
                 .map(CircuitBreakerEvent.CallRecorded.class::cast)
                 .toList();
         assertThat(recorded).last().satisfies(last -> {
-            assertThat(last.isSuccessful()).isTrue();
-            assertThat(last.currentFailureRate())
+            assertThat(last.successful()).isTrue();
+            assertThat(last.failureRate())
                     .as("stale: one slot of the size-2 window still carries a Closed-period "
                             + "failure that tripped the circuit, not just this HalfOpen test call")
                     .isEqualTo(0.5);

@@ -125,7 +125,7 @@ public final class Retry extends Resilient {
                 delayNanos = Math.min((long) (delayNanos * config.backoffMultiplier()), maxDelayNanos);
                 continue;
             }
-            events.emit(new RetryEvent.Success(clock.instant(), name, attempt));
+            events.emit(new RetryEvent.Succeeded(clock.instant(), name, attempt));
             return result;
         }
     }

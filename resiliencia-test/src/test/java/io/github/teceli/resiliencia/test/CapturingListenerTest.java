@@ -83,12 +83,22 @@ class CapturingListenerTest {
 
     private record TestEventA(Instant timestamp) implements ResilienceEvent {
         @Override
+        public String name() {
+            return "test";
+        }
+
+        @Override
         public String patternName() {
             return "test-a";
         }
     }
 
     private record TestEventB(Instant timestamp) implements ResilienceEvent {
+        @Override
+        public String name() {
+            return "test";
+        }
+
         @Override
         public String patternName() {
             return "test-b";

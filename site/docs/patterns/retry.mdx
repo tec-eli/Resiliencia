@@ -22,7 +22,7 @@ import useBaseUrl from '@docusaurus/useBaseUrl';
 ## Execution flow
 
 - **Attempt** — the operation runs.
-- **Success** — returns immediately; a `Success` event is emitted and no further attempts are made.
+- **Success** — returns immediately; a `Succeeded` event is emitted and no further attempts are made.
 - **Failure** — an `AttemptFailed` event is emitted, then `shouldRetry` is tested against the thrown exception.
 - **Not retryable** — `shouldRetry` returns `false` → a `Rejected` event is emitted and the failure is
   thrown unchanged, even if this was the last available attempt.
@@ -90,7 +90,7 @@ configuration can be shared by several instances. Each instance keeps its own st
     <tr><td>withShouldRetry()</td><td>no</td><td>Predicate deciding whether a thrown exception is retried. Default: retries only IOException, UncheckedIOException and subclasses</td></tr>
     <tr><td>withClock()</td><td>no</td><td>Use a custom Clock instead of system (mainly for testing)</td></tr>
     <tr><td>name() / config()</td><td>inspect</td><td>The name and the <code>RetryConfig</code> of the instance</td></tr>
-    <tr><td>events()</td><td>inspect</td><td>Subscribe to retry events (e.g. Success, AttemptFailed, Exhausted). Closing the returned subscription stops the delivery</td></tr>
+    <tr><td>events()</td><td>inspect</td><td>Subscribe to retry events (e.g. Succeeded, AttemptFailed, Exhausted). Closing the returned subscription stops the delivery</td></tr>
   </tbody>
 </table>
 </div>
@@ -103,14 +103,14 @@ configuration can be shared by several instances. Each instance keeps its own st
 
 ## Events & failure
 
-- **Success** — the operation succeeded. Carries: timestamp, name, total attempts taken.
-- **AttemptFailed** — an attempt was made and failed. Carries: timestamp, name, attempt number, the thrown exception.
+- **Succeeded** — the operation succeeded. Carries: timestamp, name, `attempt`: how many attempts were made.
+- **AttemptFailed** — an attempt was made and failed. Carries: timestamp, name, `attempt`, `failure`: the thrown exception.
 - **Rejected** — `shouldRetry` declined to retry a failure before the attempt budget was exhausted. Carries:
-  timestamp, name, attempt number, the rejected exception.
+  timestamp, name, `attempt`, `failure`: the rejected exception.
 - **Exhausted** — all attempts failed, whether because `maxAttempts` was reached or the overall deadline elapsed.
-  Carries: timestamp, name, total attempts, the last exception.
-- **Interrupted** — the thread was interrupted during an attempt or a backoff delay. Carries: timestamp, name, attempt
-  number, the last failure.
+  Carries: timestamp, name, `attempt`: how many attempts were made, `failure`: the last exception.
+- **Interrupted** — the thread was interrupted during an attempt or a backoff delay. Carries: timestamp, name,
+  `attempt`, `failure`: the last failure.
 
 <div style={{marginTop: '1rem'}}>
   Retry has no exceptions of its own for a failed operation: <code>call()</code> throws the failure of the last attempt
