@@ -17,7 +17,7 @@ class ManualClockTest {
     void should_rejectNegativeSleep() throws InterruptedException {
         var clock = ManualClock.create();
 
-        assertThatIllegalArgumentException().isThrownBy(() -> clock.sleep(-1));
+        assertThatIllegalArgumentException().isThrownBy(() -> clock.sleep(Duration.ofMillis(-1)));
     }
 
     @Test
@@ -25,7 +25,7 @@ class ManualClockTest {
         var clock = ManualClock.create();
         Thread.currentThread().interrupt();
 
-        assertThatThrownBy(() -> clock.sleep(10)).isInstanceOf(InterruptedException.class);
+        assertThatThrownBy(() -> clock.sleep(Duration.ofMillis(10))).isInstanceOf(InterruptedException.class);
         assertThat(clock.nanoTime()).isZero();
         assertThat(Thread.currentThread().isInterrupted()).isFalse();
     }
@@ -54,9 +54,25 @@ class ManualClockTest {
         var clock = ManualClock.create();
         var before = clock.instant();
 
-        clock.sleep(250);
+        clock.sleep(Duration.ofMillis(250));
 
         assertThat(clock.instant()).isEqualTo(before.plusMillis(250));
+    }
+
+    @Test
+    void should_advanceByTheExactDuration_when_sleepingLessThanAMillisecond() throws InterruptedException {
+        var clock = ManualClock.create();
+
+        clock.sleep(Duration.ofNanos(1_500));
+
+        assertThat(clock.nanoTime()).isEqualTo(1_500);
+    }
+
+    @Test
+    void should_rejectNegativeDuration_when_sleeping() {
+        var clock = ManualClock.create();
+
+        assertThatIllegalArgumentException().isThrownBy(() -> clock.sleep(Duration.ofNanos(-1)));
     }
 
     @Test
@@ -73,7 +89,7 @@ class ManualClockTest {
         var attempts = new AtomicInteger(0);
         var retry = Retry.create("retry-under-test")
                 .withMaxAttempts(3)
-                .withInitialDelay(60_000)
+                .withInitialDelay(Duration.ofMillis(60_000))
                 .withShouldRetry(e -> true)
                 .withClock(clock);
 

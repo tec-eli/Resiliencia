@@ -33,7 +33,6 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class RateLimiter implements Resilient {
 
     private static final Logger log = LoggerFactory.getLogger(RateLimiter.class);
-    private static final long NANOS_PER_MILLI = 1_000_000L;
 
     /**
      * Number of consecutive CAS failures in {@link #tryAcquire()} that back off with
@@ -292,7 +291,7 @@ public final class RateLimiter implements Resilient {
             return Optional.of(AcquireOutcome.rejected(Duration.ofNanos(untilNextWindow)));
         }
         var remaining = nextWindowFromStart - (clock.nanoTime() - startNanos);
-        clock.sleep(Math.max(1, remaining / NANOS_PER_MILLI));
+        clock.sleep(Duration.ofNanos(Math.max(0, remaining)));
         return Optional.empty();
     }
 

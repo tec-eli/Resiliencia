@@ -58,7 +58,7 @@ class CircuitBreakerPatternTest {
         var circuitBreaker = CircuitBreaker.of("test")
                 .withSlidingWindowSize(2)
                 .withRecordOn(List.of(UncheckedIOException.class));
-        var retry = Retry.create("retry").withInitialDelay(0);
+        var retry = Retry.create("retry").withInitialDelay(Duration.ZERO);
 
         for (int i = 0; i < 2; i++) {
             circuitBreaker.outcome(() -> retry.call(() -> {
@@ -1570,9 +1570,8 @@ class CircuitBreakerPatternTest {
         }
 
         @Override
-        public synchronized void sleep(long millis) {
-            now = now.plusMillis(millis);
-            nanos += millis * 1_000_000L;
+        public synchronized void sleep(Duration duration) {
+            advance(duration);
         }
 
         synchronized void jumpBackwards(Duration duration) {

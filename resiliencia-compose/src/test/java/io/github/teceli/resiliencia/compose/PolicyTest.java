@@ -9,6 +9,7 @@ import io.github.teceli.resiliencia.patterns.retry.RetryEvent;
 import io.github.teceli.resiliencia.patterns.retry.RetryExhaustedException;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -38,7 +39,7 @@ class PolicyTest {
 
         var retry = Retry.create("retry-under-test")
                 .withMaxAttempts(3)
-                .withInitialDelay(10)
+                .withInitialDelay(Duration.ofMillis(10))
                 .withShouldRetry(e -> true);
 
         var policy = Policy.compose(retry);
@@ -59,7 +60,7 @@ class PolicyTest {
     void should_throwException_when_policyFails() {
         var retry = Retry.create("retry-under-test")
                 .withMaxAttempts(2)
-                .withInitialDelay(10)
+                .withInitialDelay(Duration.ofMillis(10))
                 .withShouldRetry(e -> true);
 
         var policy = Policy.compose(retry);
@@ -75,7 +76,7 @@ class PolicyTest {
 
         var retry = Retry.create("retry-under-test")
                 .withMaxAttempts(3)
-                .withInitialDelay(10)
+                .withInitialDelay(Duration.ofMillis(10))
                 .withShouldRetry(e -> true);
 
         var policy = Policy.compose(retry);
@@ -99,7 +100,7 @@ class PolicyTest {
 
         var retry = Retry.create("retry-under-test")
                 .withMaxAttempts(2)
-                .withInitialDelay(10)
+                .withInitialDelay(Duration.ofMillis(10))
                 .withShouldRetry(e -> true);
 
         var policy = Policy.compose(retry);
@@ -121,7 +122,7 @@ class PolicyTest {
 
         var retry = Retry.create("retry-under-test")
                 .withMaxAttempts(3)
-                .withInitialDelay(10)
+                .withInitialDelay(Duration.ofMillis(10))
                 .withListener(event -> {
                     if (event instanceof RetryEvent.AttemptFailed) {
                         events.add("attempt");
@@ -178,7 +179,7 @@ class PolicyTest {
     void should_throwOriginalExceptionType_when_composedPatternFails() {
         var retry = Retry.create("retry-under-test")
                 .withMaxAttempts(2)
-                .withInitialDelay(10)
+                .withInitialDelay(Duration.ofMillis(10))
                 .withShouldRetry(e -> true);
 
         var policy = Policy.compose(retry);
@@ -266,8 +267,10 @@ class PolicyTest {
 
     @Test
     void should_reportOwnDeadline_when_composedPatternHasOverallDeadline() {
-        var retryWithDeadline = Retry.create("retry-under-test").withMaxAttempts(2).withInitialDelay(10)
-                .withOverallDeadline(5_000);
+        var retryWithDeadline = Retry.create("retry-under-test")
+                .withMaxAttempts(2)
+                .withInitialDelay(Duration.ofMillis(10))
+                .withOverallDeadline(Duration.ofMillis(5_000));
 
         var policy = Policy.compose(retryWithDeadline);
 
@@ -276,7 +279,7 @@ class PolicyTest {
 
     @Test
     void should_reportNoOwnDeadline_when_noComposedPatternHasOne() {
-        var retry = Retry.create("retry-under-test").withMaxAttempts(2).withInitialDelay(10);
+        var retry = Retry.create("retry-under-test").withMaxAttempts(2).withInitialDelay(Duration.ofMillis(10));
 
         var policy = Policy.compose(retry);
 
@@ -285,8 +288,10 @@ class PolicyTest {
 
     @Test
     void should_reportOwnDeadline_when_deadlineIsOnlyInsideNestedPolicy() {
-        var retryWithDeadline = Retry.create("retry-under-test").withMaxAttempts(2).withInitialDelay(10)
-                .withOverallDeadline(5_000);
+        var retryWithDeadline = Retry.create("retry-under-test")
+                .withMaxAttempts(2)
+                .withInitialDelay(Duration.ofMillis(10))
+                .withOverallDeadline(Duration.ofMillis(5_000));
         var nestedPolicy = Policy.compose(retryWithDeadline);
 
         var outerPolicy = Policy.compose(nestedPolicy);

@@ -34,32 +34,29 @@ public final class Retry implements Resilient {
 
     private static final Logger log = LoggerFactory.getLogger(Retry.class);
     private static final int DEFAULT_MAX_ATTEMPTS = 3;
-    private static final long DEFAULT_INITIAL_DELAY_MS = 100;
+    private static final long DEFAULT_INITIAL_DELAY_NANOS = 100_000_000L;
     private static final double DEFAULT_BACKOFF_MULTIPLIER = 2.0;
-    private static final long DEFAULT_MAX_DELAY_MS = Long.MAX_VALUE;
+    private static final long DEFAULT_MAX_DELAY_NANOS = Long.MAX_VALUE;
     private static final double DEFAULT_JITTER_FACTOR = 0.0;
-    private static final long NANOS_PER_MILLI = 1_000_000L;
     private static final long NO_DEADLINE = -1;
 
     private final String name;
     private final int maxAttempts;
-    private final long initialDelayMs;
+    private final long initialDelayNanos;
     private final double backoffMultiplier;
-    private final long maxDelayMs;
+    private final long maxDelayNanos;
     private final double jitterFactor;
-    private final long overallDeadline;
+    private final long overallDeadlineNanos;
     private final Predicate<Throwable> shouldRetry;
     private final List<ResilienceEvent.Listener> listeners;
     private final Clock clock;
 
-    private Retry(String name, int maxAttempts, long initialDelayMs, double backoffMultiplier,
-                  long maxDelayMs, double jitterFactor, long overallDeadline,
+    private Retry(String name, int maxAttempts, long initialDelayNanos, double backoffMultiplier,
+                  long maxDelayNanos, double jitterFactor, long overallDeadlineNanos,
                   Predicate<Throwable> shouldRetry, List<ResilienceEvent.Listener> listeners, Clock clock) {
         Objects.requireNonNull(name, "name must not be null");
         if (maxAttempts < 1) throw new IllegalArgumentException("maxAttempts must be >= 1");
-        if (initialDelayMs < 0) throw new IllegalArgumentException("initialDelay must be >= 0");
         if (!(backoffMultiplier >= 1.0)) throw new IllegalArgumentException("backoffMultiplier must be >= 1.0");
-        if (maxDelayMs < 0) throw new IllegalArgumentException("maxDelay must be >= 0");
         if (!(jitterFactor >= 0.0 && jitterFactor <= 1.0)) {
             throw new IllegalArgumentException("jitterFactor must be between 0.0 and 1.0");
         }
@@ -67,11 +64,11 @@ public final class Retry implements Resilient {
         Objects.requireNonNull(clock, "clock must not be null");
         this.name = name;
         this.maxAttempts = maxAttempts;
-        this.initialDelayMs = initialDelayMs;
+        this.initialDelayNanos = initialDelayNanos;
         this.backoffMultiplier = backoffMultiplier;
-        this.maxDelayMs = maxDelayMs;
+        this.maxDelayNanos = maxDelayNanos;
         this.jitterFactor = jitterFactor;
-        this.overallDeadline = overallDeadline;
+        this.overallDeadlineNanos = overallDeadlineNanos;
         this.shouldRetry = shouldRetry;
         this.listeners = List.copyOf(listeners);
         this.clock = clock;
@@ -92,8 +89,8 @@ public final class Retry implements Resilient {
      *             enforced unique across instances — there is no global registry to check against.
      */
     public static Retry create(String name) {
-        return new Retry(name, DEFAULT_MAX_ATTEMPTS, DEFAULT_INITIAL_DELAY_MS, DEFAULT_BACKOFF_MULTIPLIER,
-                DEFAULT_MAX_DELAY_MS, DEFAULT_JITTER_FACTOR, NO_DEADLINE,
+        return new Retry(name, DEFAULT_MAX_ATTEMPTS, DEFAULT_INITIAL_DELAY_NANOS, DEFAULT_BACKOFF_MULTIPLIER,
+                DEFAULT_MAX_DELAY_NANOS, DEFAULT_JITTER_FACTOR, NO_DEADLINE,
                 Retry::isIoFailure, List.of(), Clock.systemClock());
     }
 
@@ -106,36 +103,37 @@ public final class Retry implements Resilient {
      * retrying entirely. Must be at least 1. Default: 3.
      */
     public Retry withMaxAttempts(int maxAttempts) {
-        return new Retry(name, maxAttempts, initialDelayMs, backoffMultiplier, maxDelayMs, jitterFactor,
-                overallDeadline, shouldRetry, listeners, clock);
+        return new Retry(name, maxAttempts, initialDelayNanos, backoffMultiplier, maxDelayNanos, jitterFactor,
+                overallDeadlineNanos, shouldRetry, listeners, clock);
     }
 
     /**
      * Delay before the first retry attempt. Subsequent delays grow from this base according to
      * {@link #withBackoffMultiplier}. Must be at least 0. Default: 100ms.
      */
-    public Retry withInitialDelay(long delayMs) {
-        return new Retry(name, maxAttempts, delayMs, backoffMultiplier, maxDelayMs, jitterFactor,
-                overallDeadline, shouldRetry, listeners, clock);
+    public Retry withInitialDelay(Duration initialDelay) {
+        return new Retry(name, maxAttempts, nonNegativeNanos(initialDelay, "initialDelay"),
+                backoffMultiplier, maxDelayNanos, jitterFactor, overallDeadlineNanos, shouldRetry, listeners, clock);
     }
 
     /**
      * Factor each backoff delay is multiplied by after every failed attempt, producing
-     * exponential growth from {@link #withInitialDelay}. Must be at least 1.0 (1.0 means a
+     * exponential growth from {@link #withInitialDelay(Duration)}. Must be at least 1.0 (1.0 means a
      * constant delay, no growth). Default: 2.0.
      */
     public Retry withBackoffMultiplier(double multiplier) {
-        return new Retry(name, maxAttempts, initialDelayMs, multiplier, maxDelayMs, jitterFactor,
-                overallDeadline, shouldRetry, listeners, clock);
+        return new Retry(name, maxAttempts, initialDelayNanos, multiplier, maxDelayNanos, jitterFactor,
+                overallDeadlineNanos, shouldRetry, listeners, clock);
     }
 
     /**
      * Cap every backoff delay (including the initial one, after jitter) at the given value,
      * preventing unbounded exponential growth. Delays above the cap are clamped, not rejected.
      */
-    public Retry withMaxDelay(long maxDelayMs) {
-        return new Retry(name, maxAttempts, initialDelayMs, backoffMultiplier, maxDelayMs, jitterFactor,
-                overallDeadline, shouldRetry, listeners, clock);
+    public Retry withMaxDelay(Duration maxDelay) {
+        return new Retry(name, maxAttempts, initialDelayNanos, backoffMultiplier,
+                nonNegativeNanos(maxDelay, "maxDelay"), jitterFactor,
+                overallDeadlineNanos, shouldRetry, listeners, clock);
     }
 
     /**
@@ -144,8 +142,8 @@ public final class Retry implements Resilient {
      * A factor of 0.0 (the default) disables jitter; 1.0 allows anywhere from zero to double the delay.
      */
     public Retry withJitter(double jitterFactor) {
-        return new Retry(name, maxAttempts, initialDelayMs, backoffMultiplier, maxDelayMs, jitterFactor,
-                overallDeadline, shouldRetry, listeners, clock);
+        return new Retry(name, maxAttempts, initialDelayNanos, backoffMultiplier, maxDelayNanos, jitterFactor,
+                overallDeadlineNanos, shouldRetry, listeners, clock);
     }
 
     /**
@@ -156,12 +154,22 @@ public final class Retry implements Resilient {
      * {@link RetryEvent.Exhausted} and throws {@link RetryExhaustedException}), even if
      * {@code maxAttempts} has not been reached yet. Disabled (uncapped) by default.
      */
-    public Retry withOverallDeadline(long overallDeadlineMs) {
-        if (overallDeadlineMs < 0) {
-            throw new IllegalArgumentException("overallDeadline must be >= 0");
+    public Retry withOverallDeadline(Duration overallDeadline) {
+        return new Retry(name, maxAttempts, initialDelayNanos, backoffMultiplier, maxDelayNanos, jitterFactor,
+                nonNegativeNanos(overallDeadline, "overallDeadline"), shouldRetry, listeners, clock);
+    }
+
+    /** The duration in nanoseconds, capped at {@code Long.MAX_VALUE} (about 292 years). */
+    private static long nonNegativeNanos(Duration duration, String option) {
+        Objects.requireNonNull(duration, () -> option + " must not be null");
+        if (duration.isNegative()) {
+            throw new IllegalArgumentException(option + " must be >= 0");
         }
-        return new Retry(name, maxAttempts, initialDelayMs, backoffMultiplier, maxDelayMs, jitterFactor,
-                overallDeadlineMs, shouldRetry, listeners, clock);
+        try {
+            return duration.toNanos();
+        } catch (ArithmeticException e) {
+            return Long.MAX_VALUE;
+        }
     }
 
     /**
@@ -174,8 +182,8 @@ public final class Retry implements Resilient {
      * should still be retried.
      */
     public Retry withShouldRetry(Predicate<Throwable> predicate) {
-        return new Retry(name, maxAttempts, initialDelayMs, backoffMultiplier, maxDelayMs, jitterFactor,
-                overallDeadline, predicate, listeners, clock);
+        return new Retry(name, maxAttempts, initialDelayNanos, backoffMultiplier, maxDelayNanos, jitterFactor,
+                overallDeadlineNanos, predicate, listeners, clock);
     }
 
     /**
@@ -186,8 +194,8 @@ public final class Retry implements Resilient {
         Objects.requireNonNull(listener, "listener must not be null");
         var newListeners = new ArrayList<>(listeners);
         newListeners.add(listener);
-        return new Retry(name, maxAttempts, initialDelayMs, backoffMultiplier, maxDelayMs, jitterFactor,
-                overallDeadline, shouldRetry, newListeners, clock);
+        return new Retry(name, maxAttempts, initialDelayNanos, backoffMultiplier, maxDelayNanos, jitterFactor,
+                overallDeadlineNanos, shouldRetry, newListeners, clock);
     }
 
     /**
@@ -195,8 +203,8 @@ public final class Retry implements Resilient {
      * to make backoff assertions deterministic and instant.
      */
     public Retry withClock(Clock clock) {
-        return new Retry(name, maxAttempts, initialDelayMs, backoffMultiplier, maxDelayMs, jitterFactor,
-                overallDeadline, shouldRetry, listeners, clock);
+        return new Retry(name, maxAttempts, initialDelayNanos, backoffMultiplier, maxDelayNanos, jitterFactor,
+                overallDeadlineNanos, shouldRetry, listeners, clock);
     }
 
     /**
@@ -224,12 +232,12 @@ public final class Retry implements Resilient {
     }
 
     /**
-     * True once {@link #withOverallDeadline(long)} has been configured, telling Policy this
+     * True once {@link #withOverallDeadline(Duration)} has been configured, telling Policy this
      * Retry already caps its own total duration.
      */
     @Override
     public boolean hasOwnDeadline() {
-        return overallDeadline != NO_DEADLINE;
+        return overallDeadlineNanos != NO_DEADLINE;
     }
 
     @Override
@@ -259,7 +267,7 @@ public final class Retry implements Resilient {
      * {@code failureKind} tells {@link #call} which one applies.
      */
     private <T> ExecutionResult<T> execute(Operation<T> operation) {
-        long delayMs = initialDelayMs;
+        long delayNanos = initialDelayNanos;
         var startNanos = clock.nanoTime();
 
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -269,11 +277,11 @@ public final class Retry implements Resilient {
                 return new ExecutionResult<>(new Outcome.Success<>(result), attempt, FailureKind.EXHAUSTED);
             } catch (Exception e) {
                 Optional<ExecutionResult<T>> failureResult =
-                        handleFailedAttempt(e, attempt, startNanos, delayMs);
+                        handleFailedAttempt(e, attempt, startNanos, delayNanos);
                 if (failureResult.isPresent()) {
                     return failureResult.get();
                 }
-                delayMs = Math.min((long) (delayMs * backoffMultiplier), maxDelayMs);
+                delayNanos = Math.min((long) (delayNanos * backoffMultiplier), maxDelayNanos);
             }
         }
 
@@ -286,7 +294,7 @@ public final class Retry implements Resilient {
      * An empty result means the caller should grow the backoff delay and try again.
      */
     private <T> Optional<ExecutionResult<T>> handleFailedAttempt(Exception e, int attempt, long startNanos,
-                                                               long delayMs) {
+                                                               long delayNanos) {
         emit(new RetryEvent.AttemptFailed(clock.instant(), name, attempt, e));
 
         // shouldRetry is evaluated before the attempt count and deadline: a non-retryable
@@ -300,13 +308,13 @@ public final class Retry implements Resilient {
             return Optional.of(exhausted(attempt, e));
         }
 
-        var waitMs = Math.min(applyJitter(delayMs), maxDelayMs);
-        if (backoffReachesDeadline(startNanos, waitMs)) {
+        var waitNanos = Math.min(applyJitter(delayNanos), maxDelayNanos);
+        if (backoffReachesDeadline(startNanos, waitNanos)) {
             return Optional.of(exhausted(attempt, e));
         }
 
         try {
-            sleep(waitMs);
+            sleep(waitNanos);
         } catch (InterruptedDuringBackoff interrupted) {
             emit(new RetryEvent.Interrupted(clock.instant(), name, attempt, e));
             return Optional.of(new ExecutionResult<>(new Outcome.Failure<>(e), attempt, FailureKind.INTERRUPTED));
@@ -328,7 +336,7 @@ public final class Retry implements Resilient {
     }
 
     /**
-     * Whether {@link #overallDeadline} (if configured) has already elapsed since the first
+     * Whether {@link #overallDeadlineNanos} (if configured) has already elapsed since the first
      * attempt. Always false when the deadline is disabled (the default).
      */
     private boolean deadlineExceeded(long startNanos) {
@@ -337,25 +345,21 @@ public final class Retry implements Resilient {
     }
 
     /**
-     * Whether sleeping {@code waitMs} from now would reach or pass the overall deadline, in
+     * Whether sleeping {@code waitNanos} from now would reach or pass the overall deadline, in
      * which case no further attempt can start in time and the wait would only be wasted.
      */
-    private boolean backoffReachesDeadline(long startNanos, long waitMs) {
+    private boolean backoffReachesDeadline(long startNanos, long waitNanos) {
         var remaining = remainingNanos(startNanos);
-        return remaining.isPresent() && millisToNanos(waitMs) >= remaining.getAsLong();
-    }
-
-    private static long millisToNanos(long millis) {
-        return millis > Long.MAX_VALUE / NANOS_PER_MILLI ? Long.MAX_VALUE : millis * NANOS_PER_MILLI;
+        return remaining.isPresent() && waitNanos >= remaining.getAsLong();
     }
 
     /** Nanoseconds left before the overall deadline, or empty when it is disabled. */
     private OptionalLong remainingNanos(long startNanos) {
-        if (overallDeadline == NO_DEADLINE) {
+        if (overallDeadlineNanos == NO_DEADLINE) {
             return OptionalLong.empty();
         }
         var elapsed = clock.nanoTime() - startNanos;
-        return OptionalLong.of(millisToNanos(overallDeadline) - elapsed);
+        return OptionalLong.of(overallDeadlineNanos - elapsed);
     }
 
     private record ExecutionResult<T>(Outcome<T> outcome, int attempts, FailureKind failureKind) {}
@@ -366,19 +370,20 @@ public final class Retry implements Resilient {
     /**
      * Shifts the delay by a uniformly random offset in {@code [-delay * jitterFactor, +delay * jitterFactor]}.
      */
-    private long applyJitter(long delayMs) {
-        var bound = (long) (delayMs * jitterFactor);
+    private long applyJitter(long delayNanos) {
+        var bound = (long) (delayNanos * jitterFactor);
         if (bound <= 0) {
-            return delayMs;
+            return delayNanos;
         }
-        // Clamp bound so delayMs + bound cannot overflow Long.MAX_VALUE when delayMs is extreme and jitterFactor = 1.0.
-        bound = Math.min(bound, Long.MAX_VALUE - delayMs);
-        return delayMs + ThreadLocalRandom.current().nextLong(-bound, bound + 1);
+        // Clamp bound so delayNanos + bound cannot overflow Long.MAX_VALUE when delayNanos is extreme
+        // and jitterFactor = 1.0.
+        bound = Math.min(bound, Long.MAX_VALUE - delayNanos);
+        return delayNanos + ThreadLocalRandom.current().nextLong(-bound, bound + 1);
     }
 
-    private void sleep(long ms) {
+    private void sleep(long nanos) {
         try {
-            clock.sleep(ms);
+            clock.sleep(Duration.ofNanos(nanos));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new InterruptedDuringBackoff();

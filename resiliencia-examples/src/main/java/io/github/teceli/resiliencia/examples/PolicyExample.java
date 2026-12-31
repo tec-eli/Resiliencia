@@ -44,7 +44,7 @@ public final class PolicyExample {
 
         var retry = Retry.create("outer-retry")
                 .withMaxAttempts(MAX_ATTEMPTS)
-                .withInitialDelay(INITIAL_DELAY_MS)
+                .withInitialDelay(Duration.ofMillis(INITIAL_DELAY_MS))
                 .withShouldRetry(error -> true);
         var timeout = Timeout.of("per-attempt", Duration.ofMillis(100));
 
@@ -63,7 +63,9 @@ public final class PolicyExample {
     static void exampleOptimumOrder() {
         log.info("Example 2: useOptimumOrder");
 
-        var retry = Retry.create("retry").withMaxAttempts(MAX_ATTEMPTS).withInitialDelay(INITIAL_DELAY_MS);
+        var retry = Retry.create("retry")
+                .withMaxAttempts(MAX_ATTEMPTS)
+                .withInitialDelay(Duration.ofMillis(INITIAL_DELAY_MS));
         var timeout = Timeout.of("timeout", Duration.ofSeconds(1));
         var breaker = CircuitBreaker.of("breaker");
 

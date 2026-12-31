@@ -7,6 +7,7 @@ import io.github.teceli.resiliencia.patterns.retry.RetryEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -47,7 +48,7 @@ public final class RetryExample {
         // The default Retry only retries I/O failures; this example fails with a different exception
         var retry = Retry.create("success-after-retry")
                 .withMaxAttempts(MAX_ATTEMPTS)
-                .withInitialDelay(INITIAL_DELAY_MS)
+                .withInitialDelay(Duration.ofMillis(INITIAL_DELAY_MS))
                 .withBackoffMultiplier(BACKOFF_MULTIPLIER)
                 .withShouldRetry(error -> true);
 
@@ -75,7 +76,7 @@ public final class RetryExample {
 
         var retry = Retry.create("retry-exhaustion")
                 .withMaxAttempts(MAX_ATTEMPTS)
-                .withInitialDelay(INITIAL_DELAY_MS)
+                .withInitialDelay(Duration.ofMillis(INITIAL_DELAY_MS))
                 .withShouldRetry(error -> true);
 
         var policy = Policy.compose(retry);
@@ -98,7 +99,7 @@ public final class RetryExample {
 
         var retry = Retry.create("retry-with-listener")
                 .withMaxAttempts(MAX_ATTEMPTS)
-                .withInitialDelay(INITIAL_DELAY_MS)
+                .withInitialDelay(Duration.ofMillis(INITIAL_DELAY_MS))
                 .withShouldRetry(error -> true)
                 .withListener(event -> {
                     if (event instanceof RetryEvent.AttemptFailed failed) {

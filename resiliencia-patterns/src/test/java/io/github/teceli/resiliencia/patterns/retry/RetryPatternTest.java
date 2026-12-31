@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -43,7 +44,7 @@ class RetryPatternTest {
 
         var retry = Retry.create("retry-under-test")
                 .withMaxAttempts(3)
-                .withInitialDelay(10)
+                .withInitialDelay(Duration.ofMillis(10))
                 .withShouldRetry(e -> true);
 
         var result = retry.call(() -> {
@@ -64,7 +65,7 @@ class RetryPatternTest {
 
         var retry = Retry.create("retry-under-test")
                 .withMaxAttempts(3)
-                .withInitialDelay(10)
+                .withInitialDelay(Duration.ofMillis(10))
                 .withShouldRetry(e -> true);
 
         var exception = assertThrows(RetryExhaustedException.class, () -> retry.call(() -> {
@@ -85,7 +86,7 @@ class RetryPatternTest {
         // Default shouldRetry only matches IOException, so a RuntimeException is rejected outright.
         var retry = Retry.create("retry-under-test")
                 .withMaxAttempts(3)
-                .withInitialDelay(10);
+                .withInitialDelay(Duration.ofMillis(10));
 
         var exception = assertThrows(RetryRejectedException.class, () -> retry.call(() -> {
             counter.incrementAndGet();
@@ -103,7 +104,7 @@ class RetryPatternTest {
         var counter = new AtomicInteger(0);
 
         var retry = Retry.create("retry-under-test")
-                .withInitialDelay(1);
+                .withInitialDelay(Duration.ofMillis(1));
         var defaultMaxAttempts = retry.maxAttempts();
 
         var exception = assertThrows(RetryExhaustedException.class, () -> retry.call(() -> {
@@ -122,7 +123,7 @@ class RetryPatternTest {
 
         var retry = Retry.create("retry-under-test")
                 .withMaxAttempts(3)
-                .withInitialDelay(10)
+                .withInitialDelay(Duration.ofMillis(10))
                 .withListener(event -> {
                     if (event instanceof RetryEvent re) {
                         events.add(re);
@@ -142,7 +143,7 @@ class RetryPatternTest {
     void should_returnRealFailure_when_shouldRetryThrows() {
         var retry = Retry.create("retry-under-test")
                 .withMaxAttempts(3)
-                .withInitialDelay(10)
+                .withInitialDelay(Duration.ofMillis(10))
                 .withShouldRetry(e -> {
                     throw new RuntimeException("boom");
                 });
@@ -162,8 +163,8 @@ class RetryPatternTest {
 
         var retry = Retry.create("retry-under-test")
                 .withMaxAttempts(5)
-                .withInitialDelay(100)
-                .withOverallDeadline(150)
+                .withInitialDelay(Duration.ofMillis(100))
+                .withOverallDeadline(Duration.ofMillis(150))
                 .withShouldRetry(e -> true)
                 .withClock(clock)
                 .withListener(event -> {
@@ -185,8 +186,8 @@ class RetryPatternTest {
         var clock = new RecordingClock();
         var retry = Retry.create("retry-under-test")
                 .withMaxAttempts(3)
-                .withInitialDelay(60_000)
-                .withOverallDeadline(1_000)
+                .withInitialDelay(Duration.ofMillis(60_000))
+                .withOverallDeadline(Duration.ofMillis(1_000))
                 .withShouldRetry(e -> true)
                 .withClock(clock);
 
@@ -203,8 +204,8 @@ class RetryPatternTest {
         var attempts = new AtomicInteger();
         var retry = Retry.create("retry-under-test")
                 .withMaxAttempts(3)
-                .withInitialDelay(10)
-                .withOverallDeadline(Long.MAX_VALUE)
+                .withInitialDelay(Duration.ofMillis(10))
+                .withOverallDeadline(Duration.ofMillis(Long.MAX_VALUE))
                 .withShouldRetry(e -> true)
                 .withClock(new RecordingClock());
 
@@ -219,7 +220,7 @@ class RetryPatternTest {
 
     @Test
     void should_reportHasOwnDeadline_when_overallDeadlineConfigured() {
-        var withDeadline = Retry.create("retry-under-test").withOverallDeadline(1_000);
+        var withDeadline = Retry.create("retry-under-test").withOverallDeadline(Duration.ofMillis(1_000));
         var withoutDeadline = Retry.create("retry-under-test");
 
         assertThat(withDeadline.hasOwnDeadline()).isTrue();
@@ -228,7 +229,7 @@ class RetryPatternTest {
 
     @Test
     void should_reportHasOwnDeadline_when_overallDeadlineConfiguredWithLongMaxValue() {
-        var withDeadline = Retry.create("retry-under-test").withOverallDeadline(Long.MAX_VALUE);
+        var withDeadline = Retry.create("retry-under-test").withOverallDeadline(Duration.ofMillis(Long.MAX_VALUE));
 
         assertThat(withDeadline.hasOwnDeadline()).isTrue();
     }
@@ -240,7 +241,7 @@ class RetryPatternTest {
 
         var retry = Retry.create("retry-under-test")
                 .withMaxAttempts(3)
-                .withInitialDelay(10)
+                .withInitialDelay(Duration.ofMillis(10))
                 .withListener(event -> {
                     if (event instanceof RetryEvent re) {
                         events.add(re);
@@ -267,7 +268,7 @@ class RetryPatternTest {
 
         var retry = Retry.create("retry-under-test")
                 .withMaxAttempts(3)
-                .withInitialDelay(10)
+                .withInitialDelay(Duration.ofMillis(10))
                 .withShouldRetry(e -> true);
 
         var outcome = retry.outcome(() -> {
@@ -287,7 +288,7 @@ class RetryPatternTest {
     void should_returnFailureWithOriginalCause_when_usingOutcomeMethod() {
         var retry = Retry.create("retry-under-test")
                 .withMaxAttempts(2)
-                .withInitialDelay(10)
+                .withInitialDelay(Duration.ofMillis(10))
                 .withShouldRetry(e -> true);
 
         var cause = new RuntimeException("Always fails");
@@ -307,7 +308,7 @@ class RetryPatternTest {
 
         var retry = Retry.create("retry-under-test")
                 .withMaxAttempts(4)
-                .withInitialDelay(10)
+                .withInitialDelay(Duration.ofMillis(10))
                 .withBackoffMultiplier(2.0)
                 .withShouldRetry(e -> true);
 
@@ -338,9 +339,9 @@ class RetryPatternTest {
         var clock = new RecordingClock();
         var retry = Retry.create("retry-under-test")
                 .withMaxAttempts(4)
-                .withInitialDelay(100)
+                .withInitialDelay(Duration.ofMillis(100))
                 .withBackoffMultiplier(10.0)
-                .withMaxDelay(250)
+                .withMaxDelay(Duration.ofMillis(250))
                 .withShouldRetry(e -> true)
                 .withClock(clock);
 
@@ -348,7 +349,8 @@ class RetryPatternTest {
             throw new RuntimeException("Always fails");
         });
 
-        assertThat(clock.sleeps).containsExactly(100L, 250L, 250L);
+        assertThat(clock.sleeps).containsExactly(
+                Duration.ofMillis(100), Duration.ofMillis(250), Duration.ofMillis(250));
     }
 
     @Test
@@ -356,7 +358,7 @@ class RetryPatternTest {
         var clock = new RecordingClock();
         var retry = Retry.create("retry-under-test")
                 .withMaxAttempts(2)
-                .withInitialDelay(1_000)
+                .withInitialDelay(Duration.ofMillis(1_000))
                 .withJitter(0.5)
                 .withShouldRetry(e -> true)
                 .withClock(clock);
@@ -366,7 +368,7 @@ class RetryPatternTest {
         });
 
         assertThat(clock.sleeps).hasSize(1);
-        assertThat(clock.sleeps.getFirst()).isBetween(500L, 1_500L);
+        assertThat(clock.sleeps.getFirst()).isBetween(Duration.ofMillis(500), Duration.ofMillis(1_500));
     }
 
     @Test
@@ -374,9 +376,9 @@ class RetryPatternTest {
         var clock = new RecordingClock();
         var retry = Retry.create("retry-under-test")
                 .withMaxAttempts(5)
-                .withInitialDelay(100)
+                .withInitialDelay(Duration.ofMillis(100))
                 .withJitter(1.0)
-                .withMaxDelay(100)
+                .withMaxDelay(Duration.ofMillis(100))
                 .withShouldRetry(e -> true)
                 .withClock(clock);
 
@@ -385,7 +387,7 @@ class RetryPatternTest {
         });
 
         assertThat(clock.sleeps).hasSize(4).allSatisfy(sleep ->
-                assertThat(sleep).isBetween(0L, 100L));
+                assertThat(sleep).isBetween(Duration.ZERO, Duration.ofMillis(100)));
     }
 
     @Test
@@ -396,13 +398,13 @@ class RetryPatternTest {
         assertThatIllegalArgumentException()
             .isThrownBy(() -> Retry.create("retry-under-test").withJitter(1.1));
         assertThatIllegalArgumentException()
-            .isThrownBy(() -> Retry.create("retry-under-test").withMaxDelay(-1));
+            .isThrownBy(() -> Retry.create("retry-under-test").withMaxDelay(Duration.ofMillis(-1)));
     }
 
     @Test
     void should_rejectNegativeOverallDeadline_when_configured() {
         assertThatIllegalArgumentException()
-            .isThrownBy(() -> Retry.create("retry-under-test").withOverallDeadline(-1));
+            .isThrownBy(() -> Retry.create("retry-under-test").withOverallDeadline(Duration.ofMillis(-1)));
     }
 
     @Test
@@ -438,11 +440,11 @@ class RetryPatternTest {
         var clock = new RecordingClock();
         var retry = Retry.create("retry-under-test")
                 .withMaxAttempts(10)
-                .withInitialDelay(100)
+                .withInitialDelay(Duration.ofMillis(100))
                 .withBackoffMultiplier(2.0)
                 .withJitter(0.5)
-                .withMaxDelay(150)
-                .withOverallDeadline(300)
+                .withMaxDelay(Duration.ofMillis(150))
+                .withOverallDeadline(Duration.ofMillis(300))
                 .withShouldRetry(e -> true)
                 .withClock(clock);
 
@@ -452,7 +454,8 @@ class RetryPatternTest {
 
         // Every recorded sleep must still respect the maxDelay cap despite jitter, and the loop
         // must stop once the overall deadline is exceeded rather than running all 10 attempts.
-        assertThat(clock.sleeps).allSatisfy(sleep -> assertThat(sleep).isBetween(0L, 150L));
+        assertThat(clock.sleeps).allSatisfy(sleep ->
+                assertThat(sleep).isBetween(Duration.ZERO, Duration.ofMillis(150)));
         assertThat(exception.attemptCount()).isLessThan(10);
     }
 
@@ -467,7 +470,7 @@ class RetryPatternTest {
         var cause = new RuntimeException("Always fails");
         var retry = Retry.create("retry-under-test")
                 .withMaxAttempts(3)
-                .withInitialDelay(10)
+                .withInitialDelay(Duration.ofMillis(10))
                 .withShouldRetry(e -> true)
                 .withClock(new InterruptingClock());
 
@@ -486,7 +489,7 @@ class RetryPatternTest {
         var events = new ArrayList<RetryEvent>();
         var retry = Retry.create("retry-under-test")
                 .withMaxAttempts(3)
-                .withInitialDelay(10)
+                .withInitialDelay(Duration.ofMillis(10))
                 .withShouldRetry(e -> true)
                 .withClock(new InterruptingClock())
                 .withListener(event -> {
@@ -514,7 +517,7 @@ class RetryPatternTest {
         // a non-retryable exception on the last attempt is still Rejected, not Exhausted.
         var retry = Retry.create("retry-under-test")
                 .withMaxAttempts(1)
-                .withInitialDelay(10);
+                .withInitialDelay(Duration.ofMillis(10));
 
         var exception = assertThrows(RetryRejectedException.class, () -> retry.call(() -> {
             counter.incrementAndGet();
@@ -532,7 +535,7 @@ class RetryPatternTest {
         assertThatIllegalArgumentException()
             .isThrownBy(() -> Retry.create("retry-under-test").withMaxAttempts(0));
         assertThatIllegalArgumentException()
-            .isThrownBy(() -> Retry.create("retry-under-test").withInitialDelay(-1));
+            .isThrownBy(() -> Retry.create("retry-under-test").withInitialDelay(Duration.ofMillis(-1)));
         assertThatIllegalArgumentException()
             .isThrownBy(() -> Retry.create("retry-under-test").withBackoffMultiplier(0.9));
     }
@@ -551,6 +554,79 @@ class RetryPatternTest {
             .isThrownBy(() -> Retry.create(null));
     }
 
+    @Test
+    void should_waitTheExactDurations_when_configuredWithDuration() {
+        var clock = new RecordingClock();
+        var retry = Retry.create("retry-under-test")
+                .withMaxAttempts(4)
+                .withInitialDelay(Duration.ofNanos(1_500))
+                .withMaxDelay(Duration.ofNanos(4_000))
+                .withShouldRetry(e -> true)
+                .withClock(clock);
+
+        retry.outcome(() -> {
+            throw new RuntimeException("Always fails");
+        });
+
+        assertThat(clock.sleeps)
+                .containsExactly(Duration.ofNanos(1_500), Duration.ofNanos(3_000), Duration.ofNanos(4_000));
+    }
+
+    @Test
+    void should_stopRetrying_when_nextWaitReachesDeadlineConfiguredWithDuration() {
+        var clock = new RecordingClock();
+        var attempts = new AtomicInteger();
+        var retry = Retry.create("retry-under-test")
+                .withMaxAttempts(10)
+                .withInitialDelay(Duration.ofMillis(100))
+                .withBackoffMultiplier(1.0)
+                .withOverallDeadline(Duration.ofMillis(250))
+                .withShouldRetry(e -> true)
+                .withClock(clock);
+
+        retry.outcome(() -> {
+            attempts.incrementAndGet();
+            throw new RuntimeException("Always fails");
+        });
+
+        assertThat(attempts).hasValue(3);
+        assertThat(retry.hasOwnDeadline()).isTrue();
+    }
+
+    @Test
+    void should_acceptDurationsBeyondTheNanosecondRange_when_configured() {
+        var forever = Duration.ofSeconds(Long.MAX_VALUE);
+        var retry = Retry.create("retry-under-test")
+                .withInitialDelay(Duration.ofMillis(1))
+                .withMaxDelay(forever)
+                .withOverallDeadline(forever)
+                .withShouldRetry(e -> true)
+                .withClock(new RecordingClock());
+        var attempts = new AtomicInteger();
+
+        var result = retry.call(() -> {
+            if (attempts.incrementAndGet() < 3) {
+                throw new RuntimeException("Fails twice");
+            }
+            return "recovered";
+        });
+
+        assertThat(result).isEqualTo("recovered");
+    }
+
+    @Test
+    void should_rejectNegativeAndNullDurations_when_configured() {
+        var retry = Retry.create("retry-under-test");
+        var negative = Duration.ofNanos(-1);
+
+        assertThatIllegalArgumentException().isThrownBy(() -> retry.withInitialDelay(negative));
+        assertThatIllegalArgumentException().isThrownBy(() -> retry.withMaxDelay(negative));
+        assertThatIllegalArgumentException().isThrownBy(() -> retry.withOverallDeadline(negative));
+        assertThatNullPointerException().isThrownBy(() -> retry.withInitialDelay(null));
+        assertThatNullPointerException().isThrownBy(() -> retry.withMaxDelay(null));
+        assertThatNullPointerException().isThrownBy(() -> retry.withOverallDeadline(null));
+    }
+
     /**
      * Deterministic clock recording each requested sleep instead of blocking, so backoff
      * math can be asserted exactly and instantly.
@@ -558,7 +634,7 @@ class RetryPatternTest {
     private static final class RecordingClock implements Clock {
         private Instant now = Instant.parse("2026-01-01T00:00:00Z");
         private long nanos;
-        final List<Long> sleeps = new ArrayList<>();
+        final List<Duration> sleeps = new ArrayList<>();
 
         @Override
         public synchronized Instant instant() {
@@ -571,12 +647,32 @@ class RetryPatternTest {
         }
 
         @Override
-        public synchronized void sleep(long millis) {
-            sleeps.add(millis);
-            now = now.plusMillis(millis);
-            nanos += millis * 1_000_000L;
+        public synchronized void sleep(Duration duration) {
+            sleeps.add(duration);
+            now = now.plus(duration);
+            nanos += duration.toNanos();
         }
     }
+
+    private static final class DurationClock implements Clock {
+        private final List<Duration> sleeps = new ArrayList<>();
+        private long nanos;
+
+        @Override
+        public Instant instant() {
+            return Instant.EPOCH;
+        }
+
+        @Override
+        public long nanoTime() {
+            return nanos;
+        }
+
+        @Override
+        public void sleep(Duration duration) {
+            sleeps.add(duration);
+            nanos += duration.toNanos();
+        }    }
 
     /**
      * Simulates a thread interrupt arriving during backoff, without actually blocking the test.
@@ -593,7 +689,7 @@ class RetryPatternTest {
         }
 
         @Override
-        public void sleep(long millis) throws InterruptedException {
+        public void sleep(Duration duration) throws InterruptedException {
             throw new InterruptedException("Simulated interrupt during backoff");
         }
     }

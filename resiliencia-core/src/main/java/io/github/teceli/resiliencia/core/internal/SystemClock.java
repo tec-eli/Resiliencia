@@ -2,6 +2,7 @@ package io.github.teceli.resiliencia.core.internal;
 
 import io.github.teceli.resiliencia.core.spi.Clock;
 
+import java.time.Duration;
 import java.time.Instant;
 
 /**
@@ -25,7 +26,10 @@ public final class SystemClock implements Clock {
     }
 
     @Override
-    public void sleep(long millis) throws InterruptedException {
-        Thread.sleep(millis);
+    public void sleep(Duration duration) throws InterruptedException {
+        if (duration.isNegative()) {
+            throw new IllegalArgumentException("duration must not be negative");
+        }
+        Thread.sleep(duration);
     }
 }

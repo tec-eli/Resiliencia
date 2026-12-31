@@ -44,7 +44,7 @@ records, and pattern matching throughout.
 ```java
 var retry = Retry.create("api-fetch-retry")
     .withMaxAttempts(3)
-    .withInitialDelay(500);
+    .withInitialDelay(Duration.ofMillis(500));
 
 String result = retry.call(() -> {
     try {

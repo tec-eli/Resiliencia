@@ -11,6 +11,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `RetryInterruptedException`, so one `catch` covers them all
 
 ### Changed
+- **Breaking:** `Retry.withInitialDelay`, `withMaxDelay`, `withOverallDeadline` and `Clock.sleep` take a `Duration`
+  instead of milliseconds
 - **Breaking:** `Retry` and `Timeout` are now final classes instead of records, so options can be added without
   breaking your code
 - **Breaking:** the result type now belongs to each call instead of the pattern, so one `CircuitBreaker`, `Bulkhead` or
@@ -31,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `Policy.call()` still throws the `Retry` exception
 - `CircuitBreaker` no longer counts calls cancelled by the caller as failures. Calls interrupted by an outer `Timeout`
   still count
+- `RateLimiter` can now wait less than a millisecond
 
 ## [Released]
 

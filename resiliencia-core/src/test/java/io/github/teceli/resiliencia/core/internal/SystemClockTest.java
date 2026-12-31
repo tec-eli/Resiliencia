@@ -10,10 +10,11 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 /**
  * Unit tests for {@link SystemClock}, the default {@link Clock} backed by the system wall clock
- * and {@link Thread#sleep(long)}.
+ * and {@link Thread#sleep(Duration)}.
  */
 class SystemClockTest {
 
@@ -32,10 +33,16 @@ class SystemClockTest {
         var clock = Clock.systemClock();
         var start = System.nanoTime();
 
-        clock.sleep(50);
+        clock.sleep(Duration.ofMillis(50));
 
         var elapsedMs = Duration.ofNanos(System.nanoTime() - start).toMillis();
         assertThat(elapsedMs).isGreaterThanOrEqualTo(50);
+    }
+
+    @Test
+    void should_rejectNegativeDuration_when_sleeping() {
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> Clock.systemClock().sleep(Duration.ofNanos(-1)));
     }
 
     @Test
@@ -47,7 +54,7 @@ class SystemClockTest {
         var worker = Thread.ofVirtual().start(() -> {
             try {
                 sleeping.countDown();
-                clock.sleep(30_000);
+                clock.sleep(Duration.ofSeconds(30));
             } catch (InterruptedException e) {
                 interruptedException.set(e);
             }

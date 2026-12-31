@@ -58,7 +58,7 @@ class RateLimiterPatternTest {
             }
 
             @Override
-            public void sleep(long millis) throws InterruptedException {
+            public void sleep(Duration duration) throws InterruptedException {
                 throw new InterruptedException("interrupted while waiting");
             }
         };
@@ -75,6 +75,37 @@ class RateLimiterPatternTest {
                         assertThat(failure.cause())
                                 .isInstanceOf(ResilientException.class)
                                 .hasCauseInstanceOf(InterruptedException.class));
+    }
+
+    @Test
+    void should_waitOnlyUntilTheNextWindow_when_periodIsShorterThanAMillisecond() {
+        var period = Duration.ofNanos(300_000);
+        var sleeps = new ArrayList<Duration>();
+        var clock = new Clock() {
+            private long nanos;
+
+            @Override
+            public Instant instant() {
+                return Instant.EPOCH;
+            }
+
+            @Override
+            public long nanoTime() {
+                return nanos;
+            }
+
+            @Override
+            public void sleep(Duration duration) {
+                sleeps.add(duration);
+                nanos += duration.toNanos();
+            }        };
+        var limiter = RateLimiter.of("rate-limiter", 1, period).withMaxWait(period).withClock(clock);
+        limiter.call(() -> "first");
+
+        var result = limiter.call(() -> "second");
+
+        assertThat(result).isEqualTo("second");
+        assertThat(sleeps).containsExactly(period);
     }
 
     @Test
@@ -523,9 +554,8 @@ class RateLimiterPatternTest {
         }
 
         @Override
-        public synchronized void sleep(long millis) {
-            now = now.plusMillis(millis);
-            nanos += millis * 1_000_000L;
+        public synchronized void sleep(Duration duration) {
+            advance(duration);
         }
 
         synchronized void jumpBackwards(Duration duration) {

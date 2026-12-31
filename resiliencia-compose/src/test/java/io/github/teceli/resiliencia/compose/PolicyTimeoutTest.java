@@ -49,7 +49,10 @@ class PolicyTimeoutTest {
     void should_retryAfterPerAttemptTimeout_when_retryWrapsTimeout() {
         var attempts = new AtomicInteger(0);
 
-        var retry = Retry.create("retry-under-test").withMaxAttempts(3).withInitialDelay(10).withShouldRetry(e -> true);
+        var retry = Retry.create("retry-under-test")
+                .withMaxAttempts(3)
+                .withInitialDelay(Duration.ofMillis(10))
+                .withShouldRetry(e -> true);
         var timeout = Timeout.of("timeout-under-test", Duration.ofMillis(100));
         var policy = Policy.compose(retry).and(timeout);
 
@@ -68,7 +71,10 @@ class PolicyTimeoutTest {
     void should_exhaustRetries_when_everyAttemptTimesOut() {
         var attempts = new AtomicInteger(0);
 
-        var retry = Retry.create("retry-under-test").withMaxAttempts(2).withInitialDelay(10).withShouldRetry(e -> true);
+        var retry = Retry.create("retry-under-test")
+                .withMaxAttempts(2)
+                .withInitialDelay(Duration.ofMillis(10))
+                .withShouldRetry(e -> true);
         var timeout = Timeout.of("timeout-under-test", Duration.ofMillis(50));
         var policy = Policy.compose(retry).and(timeout);
 
@@ -155,7 +161,10 @@ class PolicyTimeoutTest {
     void should_interruptOperationThroughChain_when_asyncCallCancelled() throws Exception {
         var operationStarted = new CountDownLatch(1);
         var operationInterrupted = new CountDownLatch(1);
-        var retry = Retry.create("retry-under-test").withMaxAttempts(3).withInitialDelay(10).withShouldRetry(e -> true);
+        var retry = Retry.create("retry-under-test")
+                .withMaxAttempts(3)
+                .withInitialDelay(Duration.ofMillis(10))
+                .withShouldRetry(e -> true);
         var timeout = Timeout.of("timeout-under-test", Duration.ofSeconds(30));
         var policy = Policy.compose(retry).and(timeout);
 
@@ -185,7 +194,10 @@ class PolicyTimeoutTest {
     }
 
     private static Retry retryOnAnything() {
-        return Retry.create("retry-under-test").withMaxAttempts(2).withInitialDelay(0).withShouldRetry(e -> true);
+        return Retry.create("retry-under-test")
+                .withMaxAttempts(2)
+                .withInitialDelay(Duration.ZERO)
+                .withShouldRetry(e -> true);
     }
 
     /**

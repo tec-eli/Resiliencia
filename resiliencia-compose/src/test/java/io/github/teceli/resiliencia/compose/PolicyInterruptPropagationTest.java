@@ -62,7 +62,7 @@ class PolicyInterruptPropagationTest {
 
         var retry = Retry.create("retry-under-test")
                 .withMaxAttempts(3)
-                .withInitialDelay(2_000)
+                .withInitialDelay(Duration.ofMillis(2_000))
                 .withShouldRetry(e -> true)
                 .withListener(event -> {
                     if (event instanceof RetryEvent.Interrupted) {

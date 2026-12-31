@@ -64,18 +64,18 @@ public final class ManualClock implements Clock {
 
     /**
      * Does not block: advances the clock by the requested duration and returns immediately. Like
-     * {@link Thread#sleep(long)}, rejects a negative duration and throws if the calling thread is
+     * {@link Clock#systemClock()}, rejects a negative duration and throws if the calling thread is
      * interrupted, clearing its interrupt status.
      */
     @Override
-    public void sleep(long millis) throws InterruptedException {
-        if (millis < 0) {
-            throw new IllegalArgumentException("millis must not be negative");
+    public void sleep(Duration duration) throws InterruptedException {
+        if (duration.isNegative()) {
+            throw new IllegalArgumentException("duration must not be negative");
         }
         if (Thread.interrupted()) {
             throw new InterruptedException("interrupted before sleeping");
         }
-        advance(Duration.ofMillis(millis));
+        advance(duration);
     }
 
     /**

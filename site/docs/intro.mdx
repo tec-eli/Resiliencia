@@ -50,7 +50,7 @@ import io.github.teceli.resiliencia.patterns.retry.Retry;
 
 var retry = Retry.create("fetch-order")
         .withMaxAttempts(3)
-        .withInitialDelay(100)
+        .withInitialDelay(Duration.ofMillis(100))
         .withBackoffMultiplier(2.0)
         .withShouldRetry(e -> e instanceof java.io.IOException
                 || e instanceof java.io.UncheckedIOException);

@@ -56,7 +56,7 @@ Every pattern that accepts a `Clock` exposes it via `withClock(...)`:
 var attempts = new AtomicInteger(0);
 var retry = Retry.create("retry-under-test")
         .withMaxAttempts(3)
-        .withInitialDelay(60_000)
+        .withInitialDelay(Duration.ofMillis(60_000))
         .withShouldRetry(e -> true)
         .withClock(clock);
 
@@ -72,7 +72,7 @@ assertThat(result).isEqualTo("recovered");
 
 Notice the one-minute `initialDelay`: on a real clock this test would take at least two minutes
 to run (two backoff waits). Against `ManualClock`, it completes immediately — `ManualClock`'s
-`sleep(millis)` doesn't block, it just advances the clock and returns, so the pattern's own
+`sleep(duration)` doesn't block, it just advances the clock and returns, so the pattern's own
 backoff wait costs nothing in wall-clock time.
 
 </div>
