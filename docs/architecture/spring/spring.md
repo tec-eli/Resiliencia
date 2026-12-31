@@ -27,6 +27,12 @@ operational friction on the consumer that contradicts the project's existing sta
 burden (see `ARCHITECTURE.md`'s virtual-threads section, which rejected `--enable-preview` for the same reason).
 Not offered as an opt-in alternative either, to keep a single, well-understood AOP path.
 
+An annotation can be on the method itself, or on the interface or superclass method that it implements or overrides. The
+one closest to the implementation wins. This works with both kinds of proxy, as with `@Transactional`.
+
+Every attempt of a `@Retry` runs the interceptors inside it again. If `@Transactional` is inside, each attempt has its
+own transaction.
+
 ### Composing multiple patterns on one method
 
 A method is advised against a single named `Policy` bean, referenced by name:

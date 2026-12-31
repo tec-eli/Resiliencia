@@ -7,6 +7,8 @@ import io.github.teceli.resiliencia.spring.annotation.Retry;
 import org.aopalliance.intercept.MethodInterceptor;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.aop.framework.ProxyFactory;
@@ -47,6 +49,18 @@ class AnnotationResilientAdvisorTest {
         @Override
         public String plainGreet() {
             return "hi";
+        }
+    }
+
+    interface AnnotatedGreeter {
+        @Retry(BEAN_NAME)
+        String greet();
+    }
+
+    static class AnnotatedGreeterImpl implements AnnotatedGreeter {
+        @Override
+        public String greet() {
+            return "hello";
         }
     }
 
@@ -100,6 +114,20 @@ class AnnotationResilientAdvisorTest {
         assertThat(result).isEqualTo("hello");
         assertThat(methodRuns).hasValue(3);
         assertThat(innerRuns).hasValue(3);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void should_applyResilientBean_when_annotationIsOnTheInterfaceMethod(boolean proxyTargetClass) {
+        when(beanFactory.getBean(BEAN_NAME, Resilient.class)).thenReturn(resilient);
+        when(resilient.call(any())).thenReturn("from the pattern");
+        var factory = new ProxyFactory(new AnnotatedGreeterImpl());
+        factory.setProxyTargetClass(proxyTargetClass);
+        factory.addAdvisor(new AnnotationResilientAdvisor(beanFactory, Retry.class, Retry::value));
+
+        var result = ((AnnotatedGreeter) factory.getProxy()).greet();
+
+        assertThat(result).isEqualTo("from the pattern");
     }
 
     @Test
