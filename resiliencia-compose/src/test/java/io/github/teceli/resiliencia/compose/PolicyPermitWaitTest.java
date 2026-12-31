@@ -1,0 +1,229 @@
+package io.github.teceli.resiliencia.compose;
+
+import io.github.teceli.resiliencia.core.api.Outcome;
+import io.github.teceli.resiliencia.core.api.ResilientTimeoutException;
+import io.github.teceli.resiliencia.core.spi.ResilienceEvent;
+import io.github.teceli.resiliencia.patterns.bulkhead.Bulkhead;
+import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadConfig;
+import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadEvent;
+import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadFullException;
+import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreaker;
+import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreakerConfig;
+import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitState;
+import io.github.teceli.resiliencia.patterns.retry.Retry;
+import io.github.teceli.resiliencia.patterns.retry.RetryConfig;
+import io.github.teceli.resiliencia.patterns.retry.RetryEvent;
+import io.github.teceli.resiliencia.patterns.timeout.Timeout;
+import io.github.teceli.resiliencia.patterns.timeout.TimeoutConfig;
+import io.github.teceli.resiliencia.patterns.timeout.TimeoutEvent;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import java.io.IOException;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+@org.junit.jupiter.api.Timeout(30)
+class PolicyPermitWaitTest {
+
+    private static final Duration SHORT = Duration.ofMillis(50);
+    private static final Duration LONG = Duration.ofMinutes(5);
+
+    private final Bulkhead bulkhead = Bulkhead.of("bulkhead", BulkheadConfig.of(1).withMaxWait(LONG));
+    private final List<ResilienceEvent> events = new CopyOnWriteArrayList<>();
+    private final CountDownLatch bulkheadRejected = new CountDownLatch(1);
+    private final CountDownLatch released = new CountDownLatch(1);
+    private final AtomicInteger runs = new AtomicInteger();
+    private CompletableFuture<String> holder;
+
+    @BeforeEach
+    void subscribe() {
+        bulkhead.events().subscribe(event -> {
+            if (event instanceof BulkheadEvent.Rejected) {
+                bulkheadRejected.countDown();
+            }
+        });
+    }
+
+    @AfterEach
+    void release() {
+        released.countDown();
+    }
+
+    @Test
+    void should_keepCircuitClosed_when_timeoutExpiresWaitingForAPermit() throws Exception {
+        fillBulkhead();
+        var circuitBreaker = CircuitBreaker.of("breaker", CircuitBreakerConfig.defaults().withSlidingWindowSize(1));
+        var policy = Policy.useOptimumOrder(circuitBreaker, timeout(true), bulkhead);
+
+        var outcome = policy.outcome(runs::incrementAndGet);
+
+        assertFailedWith(outcome, BulkheadFullException.class);
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Closed.class);
+        assertThat(circuitBreaker.failureRate()).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void should_endTheWaitAndNeverRun_when_timeoutExpiresWaitingForTheFirstPermit(boolean cancelOnTimeout)
+            throws Exception {
+        fillBulkhead();
+        var timeout = timeout(cancelOnTimeout);
+        timeout.events().subscribe(events::add);
+        var policy = Policy.compose(timeout).and(bulkhead);
+
+        var outcome = policy.outcome(runs::incrementAndGet);
+
+        assertFailedWith(outcome, BulkheadFullException.class);
+        awaitBulkheadRejection();
+        releaseBulkhead();
+        assertThat(bulkhead.call(() -> "next caller")).isEqualTo("next caller");
+        assertThat(bulkhead.activeCalls()).isZero();
+        assertThat(runs).hasValue(0);
+        assertThat(events).singleElement().isInstanceOfSatisfying(TimeoutEvent.Failed.class,
+                failed -> assertThat(failed.failure()).isInstanceOf(BulkheadFullException.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void should_reportTheTimeout_when_anEarlierAttemptRan(boolean cancelOnTimeout) throws Exception {
+        var timeout = timeout(cancelOnTimeout);
+        timeout.events().subscribe(events::add);
+        var retry = retryOnAnything();
+        var firstAttemptFailed = new CountDownLatch(1);
+        retry.events().subscribe(event -> {
+            if (firstAttemptFailed.getCount() > 0) {
+                firstAttemptFailed.countDown();
+                fillBulkhead();
+            }
+        });
+        var policy = Policy.compose(timeout).and(retry).and(bulkhead);
+
+        var outcome = policy.outcome(() -> {
+            runs.incrementAndGet();
+            throw new IOException("down");
+        });
+
+        assertFailedWith(outcome, ResilientTimeoutException.class);
+        awaitBulkheadRejection();
+        assertThat(runs).hasValue(1);
+        assertThat(events).first().isInstanceOf(TimeoutEvent.TimedOut.class);
+    }
+
+    @Test
+    void should_reportTheRejection_when_theOuterOfTwoTimeoutsExpires() throws Exception {
+        fillBulkhead();
+        var inner = Timeout.of("inner", TimeoutConfig.of(LONG));
+        var policy = Policy.compose(timeout(false)).and(inner).and(bulkhead);
+
+        var outcome = policy.outcome(runs::incrementAndGet);
+
+        assertFailedWith(outcome, BulkheadFullException.class);
+        awaitBulkheadRejection();
+        assertThat(runs).hasValue(0);
+    }
+
+    @Test
+    void should_reportTheTimeout_when_onlyTheOuterTimeoutSawAnAttemptRun() throws Exception {
+        var inner = Timeout.of("inner", TimeoutConfig.of(LONG));
+        var retry = retryOnAnything();
+        var firstAttemptFailed = new CountDownLatch(1);
+        retry.events().subscribe(event -> {
+            if (firstAttemptFailed.getCount() > 0) {
+                firstAttemptFailed.countDown();
+                fillBulkhead();
+            }
+        });
+        var policy = Policy.compose(timeout(true)).and(retry).and(inner).and(bulkhead);
+
+        var outcome = policy.outcome(() -> {
+            throw new IOException("down");
+        });
+
+        assertFailedWith(outcome, ResilientTimeoutException.class);
+    }
+
+    @Test
+    void should_letTheOperationFinish_when_itWaitsForAnotherBulkheadWithoutCancellation() throws Exception {
+        fillBulkhead();
+        var finished = new CompletableFuture<String>();
+        var outerBulkhead = Bulkhead.of("outer", BulkheadConfig.of(1));
+        var policy = Policy.compose(timeout(false)).and(outerBulkhead);
+
+        var outcome = policy.outcome(() -> finished.complete(bulkhead.call(() -> "cleaned up")));
+
+        assertFailedWith(outcome, ResilientTimeoutException.class);
+        assertThat(finished).isNotDone();
+        releaseBulkhead();
+        assertThat(finished.get(5, TimeUnit.SECONDS)).isEqualTo("cleaned up");
+    }
+
+    @Test
+    void should_startNoMoreAttempts_when_timeoutExpiresWithoutCancellation() throws Exception {
+        var exhausted = new CountDownLatch(1);
+        var retry = Retry.of("retry", RetryConfig.defaults().withMaxAttempts(1000).withInitialDelay(Duration.ZERO));
+        retry.events().subscribe(event -> {
+            if (event instanceof RetryEvent.Exhausted) {
+                exhausted.countDown();
+            }
+        });
+        var policy = Policy.compose(timeout(false)).and(retry);
+
+        var outcome = policy.outcome(() -> {
+            runs.incrementAndGet();
+            released.await();
+            throw new IOException("down");
+        });
+        released.countDown();
+
+        assertFailedWith(outcome, ResilientTimeoutException.class);
+        assertThat(exhausted.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(runs).hasValue(1);
+    }
+
+    private static Timeout timeout(boolean cancelOnTimeout) {
+        return Timeout.of("timeout", TimeoutConfig.of(SHORT).withCancelOnTimeout(cancelOnTimeout));
+    }
+
+    private static Retry retryOnAnything() {
+        return Retry.of("retry", RetryConfig.defaults().withInitialDelay(Duration.ZERO).withShouldRetry(e -> true));
+    }
+
+    private static void assertFailedWith(Outcome<?> outcome, Class<? extends Exception> type) {
+        assertThat(outcome).isInstanceOfSatisfying(Outcome.Failure.class,
+                failure -> assertThat(failure.cause()).isInstanceOf(type));
+    }
+
+    private void fillBulkhead() {
+        var occupied = new CountDownLatch(1);
+        holder = bulkhead.callAsync(() -> {
+            occupied.countDown();
+            released.await();
+            return "holder";
+        });
+        try {
+            occupied.await();
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private void releaseBulkhead() throws Exception {
+        released.countDown();
+        holder.get(5, TimeUnit.SECONDS);
+    }
+
+    private void awaitBulkheadRejection() throws InterruptedException {
+        assertThat(bulkheadRejected.await(5, TimeUnit.SECONDS)).isTrue();
+    }
+}

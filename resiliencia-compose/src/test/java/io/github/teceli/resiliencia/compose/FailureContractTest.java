@@ -11,7 +11,6 @@ import io.github.teceli.resiliencia.core.api.ResilientTimeoutException;
 import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadFullException;
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreakerOpenException;
 import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimitExceededException;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -33,7 +32,6 @@ import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 @Timeout(30)
 class FailureContractTest {
@@ -45,32 +43,10 @@ class FailureContractTest {
     private static final Set<PatternKind> WAITING =
             EnumSet.of(PatternKind.RETRY, PatternKind.BULKHEAD, PatternKind.RATE_LIMITER);
 
-    private static final Set<Mode> EVERY_MODE = EnumSet.allOf(Mode.class);
-    private static final Predicate<Shape> EVERY_SHAPE = shape -> true;
-
-    private static final List<KnownViolation> KNOWN_VIOLATIONS = List.of(
-            new KnownViolation(Law.FULL_BULKHEAD_IS_REPORTED_WHEN_TIMEOUT_EXPIRES_WAITING, EVERY_MODE, EVERY_SHAPE));
-
     @ParameterizedTest
     @MethodSource("cases")
     void should_reportFailureAsSpecified_when_callFails(Case testCase) throws InterruptedException {
-        if (isKnownViolation(testCase)) {
-            assertThatExceptionOfType(AssertionError.class)
-                    .as("%s now holds, so remove it from KNOWN_VIOLATIONS", testCase)
-                    .isThrownBy(testCase::verify);
-        } else {
-            testCase.verify();
-        }
-    }
-
-    @Test
-    void should_matchSomeCase_when_violationIsListedAsKnown() {
-        assertThat(KNOWN_VIOLATIONS)
-                .allSatisfy(violation -> assertThat(cases()).anyMatch(violation::matches));
-    }
-
-    private static boolean isKnownViolation(Case testCase) {
-        return KNOWN_VIOLATIONS.stream().anyMatch(violation -> violation.matches(testCase));
+        testCase.verify();
     }
 
     static Stream<Case> cases() {
@@ -89,13 +65,6 @@ class FailureContractTest {
         @Override
         public String toString() {
             return law + " / " + shape + " / " + mode;
-        }
-    }
-
-    record KnownViolation(Law law, Set<Mode> modes, Predicate<Shape> shapes) {
-
-        boolean matches(Case testCase) {
-            return law == testCase.law() && modes.contains(testCase.mode()) && shapes.test(testCase.shape());
         }
     }
 

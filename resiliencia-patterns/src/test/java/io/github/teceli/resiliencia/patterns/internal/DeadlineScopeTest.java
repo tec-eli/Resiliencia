@@ -1,0 +1,90 @@
+package io.github.teceli.resiliencia.patterns.internal;
+
+import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadFullException;
+import org.junit.jupiter.api.Test;
+
+import java.time.Duration;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class DeadlineScopeTest {
+
+    private static final int ROUNDS = 20_000;
+
+    @Test
+    void should_neverBothRejectAndStart_when_permitArrivesAsTheDeadlineExpires() throws InterruptedException {
+        var rejections = new AtomicInteger();
+        var starts = new AtomicInteger();
+
+        for (int round = 0; round < ROUNDS; round++) {
+            var permits = new Semaphore(0);
+            var waiting = new Semaphore(0);
+            var scope = DeadlineScope.create();
+            var started = new AtomicBoolean();
+            var interrupted = new AtomicBoolean();
+            var worker = Thread.ofVirtual().start(() -> {
+                scope.enter();
+                started.set(waitForPermit(permits, waiting));
+                interrupted.set(Thread.currentThread().isInterrupted());
+            });
+            waiting.acquire();
+            var releaser = Thread.ofVirtual().start(permits::release);
+
+            var rejected = scope.expire().isPresent();
+
+            worker.join();
+            releaser.join();
+            assertThat(started.get()).isNotEqualTo(rejected);
+            assertThat(scope.isRejected()).isEqualTo(rejected);
+            assertThat(interrupted).isFalse();
+            (rejected ? rejections : starts).incrementAndGet();
+        }
+
+        assertThat(rejections.get() + starts.get()).isEqualTo(ROUNDS);
+    }
+
+    @Test
+    void should_refuseToStart_when_theDeadlineAlreadyReportedARejection() throws InterruptedException {
+        var scope = DeadlineScope.create();
+        var waiting = new Semaphore(0);
+        var secondStarted = new AtomicBoolean(true);
+        var worker = Thread.ofVirtual().start(() -> {
+            scope.enter();
+            waitForPermit(new Semaphore(0), waiting);
+            secondStarted.set(DeadlineScope.tryStart());
+        });
+        waiting.acquire();
+
+        var rejection = scope.expire();
+
+        worker.join();
+        assertThat(rejection).containsInstanceOf(BulkheadFullException.class);
+        assertThat(secondStarted).isFalse();
+    }
+
+    @Test
+    void should_reportNoRejection_when_nothingWaitsForAPermit() {
+        var scope = DeadlineScope.create();
+
+        assertThat(scope.expire()).isEmpty();
+        assertThat(scope.isRejected()).isFalse();
+    }
+
+    private static boolean waitForPermit(Semaphore permits, Semaphore waiting) {
+        var wait = DeadlineScope.startWaiting(() -> new BulkheadFullException("bulkhead", 1, Duration.ofMinutes(1)));
+        waiting.release();
+        var acquired = false;
+        try {
+            acquired = permits.tryAcquire(1, TimeUnit.MINUTES);
+        } catch (InterruptedException e) {
+            assertThat(wait.finish(false)).isFalse();
+            assertThat(wait.endedByDeadline()).isTrue();
+            return false;
+        }
+        return wait.finish(acquired);
+    }
+}

@@ -86,6 +86,10 @@ public final class Timeout extends Resilient {
     /**
      * {@inheritDoc}
      *
+     * <p>If the limit passes while the operation still waits for its first bulkhead permit, the
+     * bulkhead is what failed, so the rejection of the bulkhead is thrown instead of a timeout and the
+     * operation never runs.
+     *
      * @throws ResilientTimeoutException if the limit passes first. The operation may still be running
      */
     @Override
@@ -105,11 +109,15 @@ public final class Timeout extends Resilient {
         }
 
         if (!finished && execution.settle()) {
+            // Marked before interrupting, so the layers inside can tell an expired deadline from a
+            // cancelled caller.
+            var rejection = execution.deadline.expire();
             if (config.cancelOnTimeout()) {
-                // Marked before interrupting, so the layers inside can tell an expired deadline from a
-                // cancelled caller.
-                execution.deadline.expire();
                 worker.interrupt();
+            }
+            if (rejection.isPresent()) {
+                events.emit(new TimeoutEvent.Failed(config.clock().instant(), name, rejection.get()));
+                throw rejection.get();
             }
             events.emit(new TimeoutEvent.TimedOut(config.clock().instant(), name, config.timeout()));
             throw new ResilientTimeoutException(config.timeout());
@@ -173,7 +181,7 @@ public final class Timeout extends Resilient {
                 // Rethrown on the thread of the caller, or reported as abandoned below.
                 error = e;
             }
-            if (!settle()) {
+            if (!settle() && !deadline.isRejected()) {
                 reportAbandoned();
             }
         }

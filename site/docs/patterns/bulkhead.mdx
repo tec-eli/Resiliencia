@@ -47,7 +47,7 @@ instance must be shared across every caller that should compete for the same per
 When a permit is acquired, a `Permitted` event fires and the operation runs. On completion — success
 or failure — the permit is released and a `Finished` event fires. If the wait for a permit elapses
 without one becoming available, a `Rejected` event fires and the call fails with
-`BulkheadFullException`.
+`BulkheadFullException`. A Timeout around the Bulkhead that expires during the wait ends it in the same way.
 
 The number of calls currently holding a permit is derived from the semaphore's available permits
 (`maxConcurrentCalls - permits.availablePermits()`) and reported on `Permitted` and `Finished`
@@ -98,7 +98,7 @@ configuration can be shared by several instances. Each instance keeps its own st
 ## Events & failure
 
 - **Permitted** — a permit was acquired, call will proceed. Carries: timestamp, name, `activeCalls`.
-- **Rejected** — no permit became available within `maxWait`. Carries: timestamp, name,
+- **Rejected** — no permit became available within `maxWait`, or before a Timeout around the Bulkhead expired. Carries: timestamp, name,
   `maxConcurrentCalls`, `maxWait`.
 - **Finished** — a call completed and its permit was released. Carries: timestamp, name,
   `activeCalls`.

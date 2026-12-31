@@ -4,6 +4,7 @@ import io.github.teceli.resiliencia.core.api.PatternKind;
 import io.github.teceli.resiliencia.core.api.Resilient;
 import io.github.teceli.resiliencia.core.spi.Clock;
 import io.github.teceli.resiliencia.core.spi.EventStream;
+import io.github.teceli.resiliencia.patterns.internal.DeadlineScope;
 import io.github.teceli.resiliencia.patterns.internal.EventEmitter;
 import io.github.teceli.resiliencia.patterns.internal.Failures;
 import org.slf4j.Logger;
@@ -91,7 +92,8 @@ public final class Bulkhead extends Resilient {
     /**
      * {@inheritDoc}
      *
-     * @throws BulkheadFullException if no permit became available within the maximum wait
+     * @throws BulkheadFullException if no permit became available within the maximum wait, or before an
+     *                               enclosing timeout expired
      */
     @Override
     public <T, X extends Exception> T call(Operation<T, X> operation) throws X {
@@ -99,19 +101,19 @@ public final class Bulkhead extends Resilient {
         Failures.throwIfInterrupted();
         boolean acquired;
         try {
-            acquired = permits.tryAcquire(maxWaitNanos(), TimeUnit.NANOSECONDS);
+            acquired = acquirePermit();
         } catch (InterruptedException e) {
             throw Failures.cancelledWhileWaiting("a bulkhead permit");
         }
 
         if (!acquired) {
-            var limit = config.maxConcurrentCalls();
-            events.emit(new BulkheadEvent.Rejected(clock.instant(), name, limit, config.maxWait()));
-            throw new BulkheadFullException(name, limit, config.maxWait());
+            events.emit(new BulkheadEvent.Rejected(
+                    clock.instant(), name, config.maxConcurrentCalls(), config.maxWait()));
+            throw rejection();
         }
         try {
             events.emit(new BulkheadEvent.Permitted(clock.instant(), name, activeCalls()));
-            return operation.execute();
+            return DeadlineScope.runWithPermit(operation);
         } catch (Exception e) {
             Failures.throwIfInterruption(e);
             throw e;
@@ -119,6 +121,46 @@ public final class Bulkhead extends Resilient {
             permits.release();
             events.emit(new BulkheadEvent.Finished(clock.instant(), name, activeCalls()));
         }
+    }
+
+    /**
+     * Takes a permit, waiting for it if needed and allowed. An enclosing timeout that expires meanwhile
+     * ends the wait, and then a permit that arrives at the same moment is given back.
+     *
+     * @return whether the operation can run
+     */
+    private boolean acquirePermit() throws InterruptedException {
+        if (permits.tryAcquire()) {
+            var started = DeadlineScope.tryStart();
+            if (!started) {
+                permits.release();
+            }
+            return started;
+        }
+        if (config.maxWait().isZero()) {
+            return false;
+        }
+
+        var wait = DeadlineScope.startWaiting(this::rejection);
+        var acquired = false;
+        InterruptedException interruption = null;
+        try {
+            acquired = permits.tryAcquire(maxWaitNanos(), TimeUnit.NANOSECONDS);
+        } catch (InterruptedException e) {
+            interruption = e;
+        }
+        var started = wait.finish(acquired);
+        if (acquired && !started) {
+            permits.release();
+        }
+        if (interruption != null && !wait.endedByDeadline()) {
+            throw interruption;
+        }
+        return started;
+    }
+
+    private BulkheadFullException rejection() {
+        return new BulkheadFullException(name, config.maxConcurrentCalls(), config.maxWait());
     }
 
     /** {@code maxWait} in nanoseconds, clamped to {@link Long#MAX_VALUE} instead of throwing on overflow. */

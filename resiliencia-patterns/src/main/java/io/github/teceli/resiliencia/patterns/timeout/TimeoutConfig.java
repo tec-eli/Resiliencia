@@ -45,7 +45,9 @@ public final class TimeoutConfig {
     /**
      * Whether the thread of the operation is interrupted when the limit passes. Set it to false to
      * let the operation finish on its own, for example because it holds resources that must be
-     * released cleanly. The caller stops waiting at once in both cases. Default: true.
+     * released cleanly. The caller stops waiting at once in both cases, and an operation that has not
+     * started yet, because it waits for a bulkhead permit or for a retry, no longer starts. Default:
+     * true.
      */
     public TimeoutConfig withCancelOnTimeout(boolean cancelOnTimeout) {
         return new TimeoutConfig(timeout, cancelOnTimeout, clock);

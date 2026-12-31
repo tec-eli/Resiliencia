@@ -6,6 +6,7 @@ import io.github.teceli.resiliencia.core.api.ResilientTimeoutException;
 import io.github.teceli.resiliencia.patterns.bulkhead.Bulkhead;
 import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadConfig;
 import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadEvent;
+import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadFullException;
 import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiter;
 import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiterConfig;
 import io.github.teceli.resiliencia.patterns.retry.Retry;
@@ -26,8 +27,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
- * An expired outer Timeout must interrupt whatever wait the inner pattern is blocked on, and the
- * caller must always get the timeout and never the failure of the inner pattern.
+ * An expired outer Timeout must interrupt whatever wait the inner pattern is blocked on. The caller
+ * gets the timeout, or the rejection of the Bulkhead if the operation never got its first permit.
  */
 class PolicyInterruptPropagationTest {
 
@@ -87,12 +88,12 @@ class PolicyInterruptPropagationTest {
     }
 
     @Test
-    void should_interruptBulkheadPermitWaitAndSurfaceTimeoutToCaller_when_timeoutWrapsBulkhead()
+    void should_interruptBulkheadPermitWaitAndRejectTheCall_when_timeoutWrapsBulkhead()
             throws InterruptedException {
         var permitHeld = new CountDownLatch(1);
         var releaseHolder = new CountDownLatch(1);
-        var abandonedWorkerFailed = new CountDownLatch(1);
-        var abandonedCause = new AtomicReference<Throwable>();
+        var waitsEnded = new CountDownLatch(2);
+        var workerAbandoned = new AtomicBoolean(false);
         var innerOperationRan = new AtomicBoolean(false);
 
         var bulkhead = Bulkhead.of("policy-interrupt-propagation-test", BulkheadConfig.of(1)
@@ -100,6 +101,8 @@ class PolicyInterruptPropagationTest {
         bulkhead.events().subscribe(event -> {
             if (event instanceof BulkheadEvent.Permitted) {
                 permitHeld.countDown();
+            } else if (event instanceof BulkheadEvent.Rejected) {
+                waitsEnded.countDown();
             }
         });
 
@@ -114,9 +117,8 @@ class PolicyInterruptPropagationTest {
 
             var timeout = Timeout.of("timeout-under-test", TimeoutConfig.of(SHORT_TIMEOUT));
             timeout.events().subscribe(event -> {
-                if (event instanceof TimeoutEvent.AbandonedWorkerFailed abandoned) {
-                    abandonedCause.set(abandoned.failure());
-                    abandonedWorkerFailed.countDown();
+                if (event instanceof TimeoutEvent.AbandonedWorkerFailed) {
+                    workerAbandoned.set(true);
                 }
             });
             var policy = Policy.compose(timeout).and(bulkhead);
@@ -127,25 +129,21 @@ class PolicyInterruptPropagationTest {
             });
 
             assertThat(outcome).isInstanceOfSatisfying(Outcome.Failure.class, failure ->
-                assertThat(failure.cause()).isInstanceOfSatisfying(ResilientTimeoutException.class,
-                        expired -> assertThat(expired.timeout()).isEqualTo(SHORT_TIMEOUT)));
+                assertThat(failure.cause()).isInstanceOf(BulkheadFullException.class));
 
-            var exception = assertThrows(ResilientTimeoutException.class, () -> policy.call(() -> {
+            assertThrows(BulkheadFullException.class, () -> policy.call(() -> {
                 innerOperationRan.set(true);
                 return "never";
             }));
-            assertThat(exception.timeout()).isEqualTo(SHORT_TIMEOUT);
 
             assertThat(innerOperationRan.get())
                     .as("the operation must never run: it is the permit wait itself that gets interrupted")
                     .isFalse();
 
-            assertThat(awaitLatch(abandonedWorkerFailed))
-                    .as("the abandoned worker blocked on the bulkhead permit must report the interrupt")
+            assertThat(awaitLatch(waitsEnded))
+                    .as("both waits for the bulkhead permit must end when the timeout expires")
                     .isTrue();
-            assertThat(abandonedCause.get())
-                    .isInstanceOf(CancelledException.class)
-                    .hasMessageContaining("permit");
+            assertThat(workerAbandoned).isFalse();
         } finally {
             releaseHolder.countDown();
             holder.join(AWAIT_TIMEOUT.toMillis());

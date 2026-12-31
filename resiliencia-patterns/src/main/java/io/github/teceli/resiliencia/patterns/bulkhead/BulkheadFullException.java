@@ -27,7 +27,7 @@ public final class BulkheadFullException extends RejectedException {
         super(name, "Bulkhead '" + Objects.requireNonNull(name, "name must not be null") + "' is full: "
                 + maxConcurrentCalls + " concurrent calls in flight"
                 + (Objects.requireNonNull(maxWait, "maxWait must not be null").isZero()
-                        ? "" : ", no permit became available within " + maxWait));
+                        ? "" : ", no permit became available (maximum wait " + maxWait + ")"));
         this.maxConcurrentCalls = maxConcurrentCalls;
         this.maxWait = maxWait;
     }
@@ -40,7 +40,8 @@ public final class BulkheadFullException extends RejectedException {
     }
 
     /**
-     * How long the call waited for a permit before being rejected (zero means fail-fast).
+     * The configured maximum wait for a permit (zero means fail-fast). The call can have waited less if
+     * a timeout around the bulkhead expired first.
      */
     public Duration maxWait() {
         return maxWait;

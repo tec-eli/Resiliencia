@@ -37,6 +37,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Breaking:** `Policy` rejects `Bulkhead` around `Timeout`, because an expired timeout releases the permit while the
   operation may still be running. `Retry` around `CircuitBreaker` is now valid, and `Bulkhead` around
   `CircuitBreaker` or `RateLimiter` is only a warning
+- **Breaking:** if a `Timeout` expires while the call still waits for its first `Bulkhead` permit, the caller gets
+  `BulkheadFullException` instead of `ResilientTimeoutException`, and the operation never runs. A `CircuitBreaker`
+  outside no longer counts it as a failure. If an earlier attempt ran, it is still a timeout
+- **Breaking:** a `Timeout` with `cancelOnTimeout` set to `false` also ends a wait for a permit, and a `Retry` inside it
+  starts no more attempts once it expires
 - **Breaking:** `Policy.withListener` is gone: read `warnings()` instead. `PolicyValidationWarning` is a final class
   and no longer an event
 - **Breaking:** metrics are connected with `new ResilienceMetrics(sink).bind(pattern)`, where the sink is a
