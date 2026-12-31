@@ -29,8 +29,8 @@ import useBaseUrl from '@docusaurus/useBaseUrl';
 - **Retryable, but out of budget** — the attempt count has reached `maxAttempts`, or the overall deadline has
   already elapsed → an `Exhausted` event is emitted and the failure of the last attempt is thrown
   unchanged. If that attempt was rejected before running, the failure of the last attempt that ran is thrown instead.
-- **Retryable, budget remains** — the loop sleeps for the current backoff delay (with jitter applied and
-  `maxDelay` clamping it), then grows the delay by `backoffMultiplier` and tries again.
+- **Retryable, budget remains** — the loop sleeps for the current backoff delay (with jitter applied, and never
+  longer than `maxDelay`), then grows the delay by `backoffMultiplier` and tries again.
 - **Interrupted, during an attempt or the sleep** — the call is cancelled: the interrupt status is left set, an
   `Interrupted` event is emitted, and `CancelledException` is thrown with the last failure as its cause. A cancelled
   call is never retried, whatever `shouldRetry` says.
@@ -47,11 +47,12 @@ import useBaseUrl from '@docusaurus/useBaseUrl';
 
 `maxAttempts` counts the first call as an attempt — `withMaxAttempts(1)` disables retrying entirely. Backoff grows
 exponentially: the first retry waits `initialDelay`, and every subsequent delay is the previous one multiplied by
-`backoffMultiplier`. `maxDelay` caps every delay, including the initial one and after jitter is applied — a delay
-above the cap is clamped, not rejected.
+`backoffMultiplier`. `maxDelay` is a hard limit for every wait, including the first one — a delay above it is
+capped, not rejected.
 
 Jitter shifts each delay by a uniformly random offset within `[delay * (1 - jitterFactor), delay * (1 + jitterFactor)]`,
-spreading out retries from clients that failed at the same moment (thundering herd). A `jitterFactor` of `0.0` (the
+spreading out retries from clients that failed at the same moment (thundering herd). Once the delay reaches `maxDelay`,
+jitter only shortens it, so the waits keep spreading out. A `jitterFactor` of `0.0` (the
 default) disables jitter.
 
 An optional overall deadline (`withOverallDeadline`) bounds the total wall-clock time spent across all attempts and
@@ -84,7 +85,7 @@ configuration can be shared by several instances. Each instance keeps its own st
     <tr><td>withMaxAttempts()</td><td>no</td><td>Total attempts, including the first call. Default: 3</td></tr>
     <tr><td>withInitialDelay()</td><td>no</td><td>Wait before the first retry, as a <code>Duration</code>. Default: 100 ms</td></tr>
     <tr><td>withBackoffMultiplier()</td><td>no</td><td>Factor each delay is multiplied by after a failed attempt. Default: 2.0</td></tr>
-    <tr><td>withMaxDelay()</td><td>no</td><td>Cap on every backoff delay, applied after jitter. Default: uncapped</td></tr>
+    <tr><td>withMaxDelay()</td><td>no</td><td>Hard limit for every wait, also with jitter. Default: uncapped</td></tr>
     <tr><td>withJitter()</td><td>no</td><td>Uniform randomization factor for each delay, in [0.0, 1.0]. Default: 0.0 (off)</td></tr>
     <tr><td>withOverallDeadline()</td><td>no</td><td>Total wall-clock budget across all attempts and backoff waits, checked between attempts. Default: uncapped</td></tr>
     <tr><td>withShouldRetry()</td><td>no</td><td>Predicate deciding whether a thrown exception is retried. Default: retries only IOException, UncheckedIOException and subclasses</td></tr>

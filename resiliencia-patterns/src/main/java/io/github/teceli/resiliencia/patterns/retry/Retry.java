@@ -111,7 +111,7 @@ public final class Retry extends Resilient {
         Objects.requireNonNull(operation, "operation must not be null");
         Failures.throwIfInterrupted();
         var startNanos = clock.nanoTime();
-        var delayNanos = saturatedNanos(config.initialDelay());
+        var delayNanos = Math.min(saturatedNanos(config.initialDelay()), maxDelayNanos);
         Exception reported = null;
 
         for (int attempt = 1; ; attempt++) {
@@ -162,7 +162,7 @@ public final class Retry extends Resilient {
             events.emit(new RetryEvent.Rejected(clock.instant(), name, attempt, failure));
             return false;
         }
-        var waitNanos = Math.min(applyJitter(delayNanos), maxDelayNanos);
+        var waitNanos = applyJitter(delayNanos);
         if (attempt == config.maxAttempts() || deadlineReachedWithin(waitNanos, startNanos)) {
             return exhausted(attempt, failure);
         }
@@ -203,17 +203,19 @@ public final class Retry extends Resilient {
     }
 
     /**
-     * Shifts the delay by a uniformly random offset in {@code [-delay * jitterFactor, +delay * jitterFactor]}.
+     * Shifts the delay by a uniformly random offset of up to {@code delay * jitterFactor} in each
+     * direction, but never above the maximum delay. The range itself is cut there, and not the result:
+     * otherwise half of the waits would be exactly the maximum once the delay reaches it, and clients
+     * that failed together would retry together.
      */
     private long applyJitter(long delayNanos) {
-        var bound = (long) (delayNanos * config.jitterFactor());
-        if (bound <= 0) {
+        // A double cannot hold every long, so the product can end up slightly above a very long delay.
+        var below = Math.min((long) (delayNanos * config.jitterFactor()), delayNanos);
+        if (below <= 0) {
             return delayNanos;
         }
-        // Clamp bound so delayNanos + bound cannot overflow Long.MAX_VALUE when delayNanos is extreme
-        // and jitterFactor = 1.0.
-        bound = Math.min(bound, Long.MAX_VALUE - delayNanos);
-        return delayNanos + ThreadLocalRandom.current().nextLong(-bound, bound + 1);
+        var above = Math.min(below, maxDelayNanos - delayNanos);
+        return delayNanos + ThreadLocalRandom.current().nextLong(-below, above + 1);
     }
 
     /** The duration in nanoseconds, capped at {@code Long.MAX_VALUE} (about 292 years). */

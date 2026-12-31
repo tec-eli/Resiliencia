@@ -394,6 +394,27 @@ class RetryPatternTest {
     }
 
     @Test
+    void should_keepSpreadingWaits_when_delayHasReachedMaxDelay() {
+        var clock = new RecordingClock();
+        var maxDelay = Duration.ofMillis(100);
+        var retry = Retry.of("retry-under-test", RetryConfig.defaults()
+                .withMaxAttempts(1_001)
+                .withInitialDelay(Duration.ofSeconds(1))
+                .withJitter(0.5)
+                .withMaxDelay(maxDelay)
+                .withShouldRetry(e -> true)
+                .withClock(clock));
+
+        retry.outcome(() -> {
+            throw new RuntimeException("Always fails");
+        });
+
+        assertThat(clock.sleeps).hasSize(1_000).allSatisfy(sleep ->
+                assertThat(sleep).isBetween(Duration.ofMillis(50), maxDelay));
+        assertThat(clock.sleeps).filteredOn(maxDelay::equals).hasSizeLessThan(10);
+    }
+
+    @Test
     void should_rejectInvalidJitterAndMaxDelay_when_configured() {
         assertThatIllegalArgumentException()
             .isThrownBy(() ->
