@@ -1,6 +1,7 @@
 package io.github.teceli.resiliencia.test;
 
 import io.github.teceli.resiliencia.core.api.Outcome;
+import io.github.teceli.resiliencia.core.api.ResilientTimeoutException;
 import org.assertj.core.api.AbstractAssert;
 import org.assertj.core.api.AbstractThrowableAssert;
 import org.assertj.core.api.Assertions;
@@ -62,19 +63,21 @@ public final class OutcomeAssert<T> extends AbstractAssert<OutcomeAssert<T>, Out
         return result;
     }
 
+    /**
+     * Verifies that the outcome is a Failure caused by an expired deadline.
+     */
     public OutcomeAssert<T> isTimedOut() {
-        isNotNull();
-        if (!(actual instanceof Outcome.TimedOut<T>)) {
-            failWithMessage("Expected outcome to be TimedOut but was <%s>", actual);
-        }
-        return this;
+        return hasFailureOfType(ResilientTimeoutException.class);
     }
 
+    /**
+     * Verifies that the outcome is a Failure caused by an expired deadline of the given duration.
+     */
     public OutcomeAssert<T> isTimedOutAfter(Duration timeout) {
         isTimedOut();
-        var actualTimeout = ((Outcome.TimedOut<T>) actual).timeout();
+        var actualTimeout = ((ResilientTimeoutException) ((Outcome.Failure<T>) actual).cause()).timeout();
         if (!actualTimeout.equals(timeout)) {
-            failWithMessage("Expected TimedOut after <%s> but was after <%s>", timeout, actualTimeout);
+            failWithMessage("Expected a timeout after <%s> but was after <%s>", timeout, actualTimeout);
         }
         return this;
     }

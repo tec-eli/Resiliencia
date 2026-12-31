@@ -51,7 +51,6 @@ class FailureContractTest {
 
     private static final List<KnownViolation> KNOWN_VIOLATIONS = List.of(
             new KnownViolation(Law.NULL_OPERATION_IS_THROWN, RETURNED, EVERY_SHAPE),
-            new KnownViolation(Law.EXPIRED_TIMEOUT_IS_REPORTED, RETURNED, EVERY_SHAPE),
             new KnownViolation(Law.FULL_BULKHEAD_IS_REPORTED_WHEN_TIMEOUT_EXPIRES_WAITING, EVERY_MODE, EVERY_SHAPE));
 
     @ParameterizedTest
@@ -117,7 +116,6 @@ class FailureContractTest {
             <T, X extends Exception> Result run(Resilient resilient, Resilient.Operation<T, X> operation) {
                 return resultOf(() -> switch (resilient.outcome(operation)) {
                     case Outcome.Failure<T>(Throwable cause) -> cause;
-                    case Outcome.TimedOut<T> timedOut -> throw new AssertionError("got " + timedOut);
                     case Outcome.Success<T> ignored -> null;
                 });
             }

@@ -72,13 +72,13 @@ CompletableFuture<String> future = policy.callAsync(() -> api.fetch());
 Outcome<String> outcome = policy.outcome(() -> api.fetch());
 
 switch (outcome) {
-    case Success<String> s  -> System.out.println(s.value());
-    case Failure<String> f  -> System.out.println("Error: " + f.cause().getMessage());
-    case TimedOut<String> t -> System.out.println("Timed out");
+    case Success<String>(var value) -> System.out.println(value);
+    case Failure<String>(ResilientTimeoutException e) -> System.out.println("Timed out");
+    case Failure<String>(var cause) -> System.out.println("Error: " + cause.getMessage());
 }
 ```
 
-`TimedOut` means the last attempt exceeded the timeout. By default `Retry` does not retry timeouts; to retry them, include
+A `Failure` carries exactly what `call` would have thrown. By default `Retry` does not retry timeouts; to retry them, include
 `ResilientTimeoutException` in `withShouldRetry`.
 
 ---
@@ -110,7 +110,7 @@ Published artifacts under `io.github.tec-eli`. `resiliencia-spring`, `resilienci
 | Bulkhead       | Concurrency limiter via semaphore                 |
 | RateLimiter    | Call frequency limiter                            |
 
-All five live in `resiliencia-patterns`, implement the same `Resilient` interface, and work standalone — no need to
+All five live in `resiliencia-patterns`, extend the same `Resilient` class, and work standalone — no need to
 compose them to use one.
 
 ---

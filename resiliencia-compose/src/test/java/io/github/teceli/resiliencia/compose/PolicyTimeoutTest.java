@@ -34,14 +34,14 @@ class PolicyTimeoutTest {
     }
 
     @Test
-    void should_returnTimedOutOutcome_when_composedOperationExceedsTimeout() {
+    void should_returnFailureWithTheTimeout_when_composedOperationExceedsTimeout() {
         var policy = Policy.compose(Timeout.of("timeout-under-test", TimeoutConfig.of(Duration.ofMillis(50))));
 
         var outcome = policy.outcome(PolicyTimeoutTest::blockUntilInterrupted);
 
         assertThat(outcome)
-                .isInstanceOfSatisfying(Outcome.TimedOut.class, t ->
-                        assertThat(t.timeout()).isEqualTo(Duration.ofMillis(50)));
+                .isInstanceOfSatisfying(Outcome.Failure.class, f ->
+                        assertThat(f.cause()).isInstanceOf(ResilientTimeoutException.class));
     }
 
     @Test
@@ -86,31 +86,31 @@ class PolicyTimeoutTest {
     }
 
     @Test
-    void should_returnTimedOut_when_retryRejectsTheTimeout() {
+    void should_returnTheTimeout_when_retryRejectsTheTimeout() {
         var policy = Policy.compose(Retry.of("retry-under-test")).and(shortTimeout());
 
         var outcome = policy.outcome(PolicyTimeoutTest::blockUntilInterrupted);
 
-        assertThat(outcome).isEqualTo(new Outcome.TimedOut<String>(Duration.ofMillis(50)));
+        assertTimedOut(outcome);
     }
 
     @Test
-    void should_returnTimedOut_when_everyAttemptTimesOut() {
+    void should_returnTheTimeout_when_everyAttemptTimesOut() {
         var policy = Policy.compose(retryOnAnything()).and(shortTimeout());
 
         var outcome = policy.outcome(PolicyTimeoutTest::blockUntilInterrupted);
 
-        assertThat(outcome).isEqualTo(new Outcome.TimedOut<String>(Duration.ofMillis(50)));
+        assertTimedOut(outcome);
     }
 
     @Test
-    void should_returnTimedOut_when_retryAndTimeoutAreInNestedPolicy() {
+    void should_returnTheTimeout_when_retryAndTimeoutAreInNestedPolicy() {
         var nested = Policy.compose(Retry.of("retry-under-test")).and(shortTimeout());
         var policy = Policy.compose(CircuitBreaker.of("breaker-under-test")).and(nested);
 
         var outcome = policy.outcome(PolicyTimeoutTest::blockUntilInterrupted);
 
-        assertThat(outcome).isEqualTo(new Outcome.TimedOut<String>(Duration.ofMillis(50)));
+        assertTimedOut(outcome);
     }
 
     @Test
@@ -181,6 +181,12 @@ class PolicyTimeoutTest {
                 .as("cancellation should interrupt the operation through Retry and Timeout")
                 .isTrue();
         assertThat(future.isCancelled()).isTrue();
+    }
+
+    private static void assertTimedOut(Outcome<String> outcome) {
+        assertThat(outcome).isInstanceOfSatisfying(Outcome.Failure.class, failure ->
+                assertThat(failure.cause()).isInstanceOfSatisfying(ResilientTimeoutException.class,
+                        expired -> assertThat(expired.timeout()).isEqualTo(Duration.ofMillis(50))));
     }
 
     private static Timeout shortTimeout() {

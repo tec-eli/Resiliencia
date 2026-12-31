@@ -49,18 +49,16 @@ invocation that started them — it is not a configurable property.
 Three outcomes are possible once the worker finishes or the deadline passes:
 
 - **Success within the deadline** — `outcome()` returns `Outcome.Success`; `call()` returns the value.
-- **Deadline passes first** — `outcome()` returns `Outcome.TimedOut`; `call()` throws
-  `ResilientTimeoutException`. `Outcome.TimedOut.fold()` also converts to a `ResilientTimeoutException`
-  for callers using the functional style.
+- **Deadline passes first** — `call()` throws `ResilientTimeoutException`, and `outcome()` returns an
+  `Outcome.Failure` with that exception.
 - **The operation itself throws** before the deadline — `outcome()` returns `Outcome.Failure`;
   `call()` rethrows the original exception unchanged, checked or not. An `Error` thrown by the
   operation is stored on the worker and rethrown as-is on the caller's thread once `join()` confirms the worker has finished.
 
 When `cancelOnTimeout` is `false`, the worker is left to run to completion in the background instead
-of being interrupted — the caller still gets `Outcome.TimedOut` / `ResilientTimeoutException`
-immediately, only the worker's fate changes. In both cases, a worker that is still running when the
+of being interrupted — the caller still gets the `ResilientTimeoutException` immediately, only the worker's fate changes. In both cases, a worker that is still running when the
 deadline passes is "abandoned": its eventual result can no longer reach the caller (who already
-received `TimedOut`), so it is only reported best-effort via `AbandonedWorkerSucceeded` /
+received the timeout), so it is only reported best-effort via `AbandonedWorkerSucceeded` /
 `AbandonedWorkerFailed` events, never as a second `Outcome`.
 
 A separate edge case: if the *calling* thread itself is interrupted while blocked in `join()` — not
@@ -107,7 +105,7 @@ configuration can be shared by several instances. Each instance keeps its own st
 - **Succeeded** — the operation completed within the deadline. Carries: timestamp, name, elapsed time.
 - **Failed** — the operation threw before the deadline elapsed. Carries: timestamp, name, the thrown error.
 - **TimedOut** — the deadline elapsed before the operation finished. Carries: timestamp, name, the configured timeout.
-- **AbandonedWorkerSucceeded** — a worker abandoned after `TimedOut` eventually succeeded anyway. Observability only; the caller already received `Outcome.TimedOut`. Carries: timestamp, name.
+- **AbandonedWorkerSucceeded** — a worker abandoned after `TimedOut` eventually succeeded anyway. Observability only; the caller already received the timeout. Carries: timestamp, name.
 - **AbandonedWorkerFailed** — a worker abandoned after `TimedOut` eventually threw. Observability only. Carries: timestamp, name, the thrown cause.
 
 <div style={{marginTop: '1rem'}}>

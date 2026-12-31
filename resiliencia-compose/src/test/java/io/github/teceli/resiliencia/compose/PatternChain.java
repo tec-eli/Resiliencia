@@ -81,7 +81,15 @@ final class PatternChain implements AutoCloseable {
         }
     }
 
-    private record Nested(Resilient outer, Resilient inner) implements Resilient {
+    private static final class Nested extends Resilient {
+
+        private final Resilient outer;
+        private final Resilient inner;
+
+        private Nested(Resilient outer, Resilient inner) {
+            this.outer = outer;
+            this.inner = inner;
+        }
 
         @Override
         public <T, X extends Exception> T call(Operation<T, X> operation) throws X {

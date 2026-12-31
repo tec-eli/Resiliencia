@@ -30,7 +30,7 @@ import java.util.concurrent.ThreadLocalRandom;
  *
  * <p>Thread-safe: create it once and share it.
  */
-public final class Retry implements Resilient {
+public final class Retry extends Resilient {
 
     private static final Logger log = LoggerFactory.getLogger(Retry.class);
 

@@ -25,7 +25,7 @@ import java.util.stream.Collectors;
  * Example: Policy.compose(circuitBreaker).and(retry).call(op) checks the circuit breaker first;
  * retry sits inside it, closest to the operation.
  */
-public final class Policy implements Resilient {
+public final class Policy extends Resilient {
     private static final Logger log = LoggerFactory.getLogger(Policy.class);
     private static final String PATTERN_MUST_NOT_BE_NULL = "Pattern must not be null";
 

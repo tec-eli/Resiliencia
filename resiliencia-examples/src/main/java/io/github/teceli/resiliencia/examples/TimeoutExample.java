@@ -64,8 +64,8 @@ public final class TimeoutExample {
 
         switch (outcome) {
             case Outcome.Success<String> success -> log.info("Success: {}", success.value());
+            case Outcome.Failure<String>(ResilientTimeoutException e) -> log.warn("Timed out after {}", e.timeout());
             case Outcome.Failure<String> failure -> log.warn("Failure: {}", failure.cause().getMessage());
-            case Outcome.TimedOut<String> timedOut -> log.warn("Timed out after {}", timedOut.timeout());
         }
     }
 

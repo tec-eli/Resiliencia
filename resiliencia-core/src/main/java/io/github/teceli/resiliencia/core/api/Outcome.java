@@ -1,24 +1,23 @@
 package io.github.teceli.resiliencia.core.api;
 
-import java.time.Duration;
 import java.util.Objects;
 import java.util.function.Function;
 
 /**
- * Result of executing an operation with a pattern.
- * Never throws — returns one of the sealed subtypes to allow exhaustive pattern matching.
+ * The result of a protected operation, as a value. It is either a {@link Success} or a
+ * {@link Failure}, so a {@code switch} over it is exhaustive.
  */
 public sealed interface Outcome<T> {
     /**
-     * Operation succeeded and returned a value. {@code value} may be {@code null} — a successful
-     * operation that legitimately returns no result (e.g. {@code Void}) is still a Success, not
-     * a Failure.
+     * The operation returned a value. {@code value} can be {@code null}: an operation that
+     * returns nothing useful still succeeded.
      */
     record Success<T>(T value) implements Outcome<T> {}
 
     /**
-     * Operation failed with an exception. {@code cause} is always present — a Failure with no
-     * cause is not a meaningful outcome.
+     * The call failed. {@code cause} is exactly what {@code call()} would have thrown, never
+     * {@code null}: the failure of the operation, or a {@link ResilientException} if a pattern
+     * rejected the call, a deadline expired or the call was cancelled.
      */
     record Failure<T>(Throwable cause) implements Outcome<T> {
         public Failure {
@@ -27,26 +26,13 @@ public sealed interface Outcome<T> {
     }
 
     /**
-     * Operation did not complete within the configured timeout. {@code timeout} is always
-     * present — it is the configured limit that was exceeded.
-     */
-    record TimedOut<T>(Duration timeout) implements Outcome<T> {
-        public TimedOut {
-            Objects.requireNonNull(timeout, "timeout must not be null");
-        }
-    }
-
-    /**
-     * Fold over the outcome: apply one function if Success, another if Failure.
-     * A TimedOut outcome folds as a failure, passing a {@link ResilientTimeoutException}
-     * carrying the exceeded timeout to {@code onFailure}.
+     * Turn either result into a single value.
      */
     default <U> U fold(Function<T, U> onSuccess,
                         Function<Throwable, U> onFailure) {
         return switch (this) {
             case Success<T>(T value) -> onSuccess.apply(value);
             case Failure<T>(Throwable cause) -> onFailure.apply(cause);
-            case TimedOut<T>(Duration timeout) -> onFailure.apply(new ResilientTimeoutException(timeout));
         };
     }
 }

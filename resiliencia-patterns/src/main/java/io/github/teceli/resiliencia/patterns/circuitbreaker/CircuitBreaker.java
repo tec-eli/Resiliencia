@@ -28,7 +28,7 @@ import java.util.concurrent.locks.StampedLock;
  * Holds live state (the current {@link CircuitState} and its sliding window) and is thread-safe:
  * create it once and share it across all callers that must observe the same outcomes.
  */
-public final class CircuitBreaker implements Resilient {
+public final class CircuitBreaker extends Resilient {
 
     private static final Logger log = LoggerFactory.getLogger(CircuitBreaker.class);
 

@@ -26,7 +26,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * Holds live state (the current window and its used permits) and is thread-safe: create it once and
  * share it across all callers that must compete for the same budget.
  */
-public final class RateLimiter implements Resilient {
+public final class RateLimiter extends Resilient {
 
     private static final Logger log = LoggerFactory.getLogger(RateLimiter.class);
 

@@ -65,8 +65,9 @@ class PolicyInterruptPropagationTest {
             throw new RuntimeException("always fails");
         });
 
-        assertThat(outcome).isInstanceOfSatisfying(Outcome.TimedOut.class,
-                timedOut -> assertThat(timedOut.timeout()).isEqualTo(SHORT_TIMEOUT));
+        assertThat(outcome).isInstanceOfSatisfying(Outcome.Failure.class, failure ->
+                assertThat(failure.cause()).isInstanceOfSatisfying(ResilientTimeoutException.class,
+                        expired -> assertThat(expired.timeout()).isEqualTo(SHORT_TIMEOUT)));
 
         var exception = assertThrows(ResilientTimeoutException.class, () -> policy.call(() -> {
             throw new RuntimeException("always fails");
@@ -125,8 +126,9 @@ class PolicyInterruptPropagationTest {
                 return "never";
             });
 
-            assertThat(outcome).isInstanceOfSatisfying(Outcome.TimedOut.class,
-                    timedOut -> assertThat(timedOut.timeout()).isEqualTo(SHORT_TIMEOUT));
+            assertThat(outcome).isInstanceOfSatisfying(Outcome.Failure.class, failure ->
+                assertThat(failure.cause()).isInstanceOfSatisfying(ResilientTimeoutException.class,
+                        expired -> assertThat(expired.timeout()).isEqualTo(SHORT_TIMEOUT)));
 
             var exception = assertThrows(ResilientTimeoutException.class, () -> policy.call(() -> {
                 innerOperationRan.set(true);
@@ -178,8 +180,9 @@ class PolicyInterruptPropagationTest {
             return "never";
         });
 
-        assertThat(outcome).isInstanceOfSatisfying(Outcome.TimedOut.class,
-                timedOut -> assertThat(timedOut.timeout()).isEqualTo(SHORT_TIMEOUT));
+        assertThat(outcome).isInstanceOfSatisfying(Outcome.Failure.class, failure ->
+                assertThat(failure.cause()).isInstanceOfSatisfying(ResilientTimeoutException.class,
+                        expired -> assertThat(expired.timeout()).isEqualTo(SHORT_TIMEOUT)));
 
         var exception = assertThrows(ResilientTimeoutException.class, () -> policy.call(() -> {
             innerOperationRan.set(true);

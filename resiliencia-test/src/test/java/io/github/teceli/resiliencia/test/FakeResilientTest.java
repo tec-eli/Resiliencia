@@ -49,15 +49,15 @@ class FakeResilientTest {
     }
 
     @Test
-    void should_returnTimedOutOutcome_when_operationTimesOut() {
+    void should_returnFailureWithTheTimeout_when_operationTimesOut() {
         var fake = FakeResilient.passthrough();
-        var timeout = Duration.ofMillis(100);
+        var expired = new ResilientTimeoutException(Duration.ofMillis(100));
 
         var outcome = fake.outcome(() -> {
-            throw new ResilientTimeoutException(timeout);
+            throw expired;
         });
 
-        assertThat(outcome).isEqualTo(new Outcome.TimedOut<String>(timeout));
+        assertThat(outcome).isEqualTo(new Outcome.Failure<String>(expired));
     }
 
     @Test

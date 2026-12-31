@@ -2,8 +2,6 @@ package io.github.teceli.resiliencia.core.api;
 
 import org.junit.jupiter.api.Test;
 
-import java.time.Duration;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
@@ -11,11 +9,6 @@ class OutcomeTest {
     @Test
     void should_throwNullPointerException_when_failureCauseIsNull() {
         assertThatNullPointerException().isThrownBy(() -> new Outcome.Failure<String>(null));
-    }
-
-    @Test
-    void should_throwNullPointerException_when_timedOutTimeoutIsNull() {
-        assertThatNullPointerException().isThrownBy(() -> new Outcome.TimedOut<String>(null));
     }
 
     @Test
@@ -76,7 +69,6 @@ class OutcomeTest {
         var result = switch (success) {
             case Outcome.Success<?> s -> "value=" + s.value();
             case Outcome.Failure<?> f -> "cause=" + f.cause().getMessage();
-            case Outcome.TimedOut<?> t -> "timeout=" + t.timeout();
         };
 
         assertThat(result).isEqualTo("value=42");
@@ -89,43 +81,9 @@ class OutcomeTest {
         var result = switch (failure) {
             case Outcome.Success<?> s -> "value=" + s.value();
             case Outcome.Failure<?> f -> "cause=" + f.cause().getMessage();
-            case Outcome.TimedOut<?> t -> "timeout=" + t.timeout();
         };
 
         assertThat(result).isEqualTo("cause=bad state");
-    }
-
-    @Test
-    void should_holdTimeout_when_timedOut() {
-        Outcome<String> outcome = new Outcome.TimedOut<>(Duration.ofMillis(50));
-
-        assertThat(outcome)
-                .isInstanceOfSatisfying(Outcome.TimedOut.class, t ->
-                        assertThat(t.timeout()).isEqualTo(Duration.ofMillis(50)));
-    }
-
-    @Test
-    void should_applyOnFailureFunctionWithTimeoutException_when_folding_aTimedOut() {
-        Outcome<String> outcome = new Outcome.TimedOut<>(Duration.ofSeconds(2));
-
-        var result = outcome.fold(
-                value -> "success: " + value,
-                cause -> "failure: " + cause.getClass().getSimpleName());
-
-        assertThat(result).isEqualTo("failure: ResilientTimeoutException");
-    }
-
-    @Test
-    void should_matchTimedOut_when_usingSwitchExpression() {
-        Outcome<Integer> timedOut = new Outcome.TimedOut<>(Duration.ofMillis(100));
-
-        var result = switch (timedOut) {
-            case Outcome.Success<?> s -> "value=" + s.value();
-            case Outcome.Failure<?> f -> "cause=" + f.cause().getMessage();
-            case Outcome.TimedOut<?> t -> "timeout=" + t.timeout();
-        };
-
-        assertThat(result).isEqualTo("timeout=" + Duration.ofMillis(100));
     }
 
     @Test

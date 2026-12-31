@@ -11,10 +11,10 @@ import java.util.concurrent.atomic.AtomicInteger;
  * (e.g. Policy chains) without pulling in real pattern behavior. Executes the operation
  * directly, counts invocations, and can impersonate any {@link PatternKind} / pattern name.
  *
- * Configured via {@code withX} copy methods like the real patterns; each returns a new
+ * Configured via {@code withX} copy methods; each returns a new
  * instance with a fresh call count.
  */
-public final class FakeResilient implements Resilient {
+public final class FakeResilient extends Resilient {
 
     private final String patternName;
     private final PatternKind patternKind;

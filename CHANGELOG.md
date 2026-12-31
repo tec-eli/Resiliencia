@@ -23,6 +23,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Breaking:** an interrupted call throws `CancelledException`, and does not run if the thread was
   already interrupted. `Retry` does not retry it and `CircuitBreaker` does not record it, also when the operation throws
   `InterruptedException`
+- **Breaking:** `Outcome.TimedOut` is gone. An expired timeout is a `Failure` with its `ResilientTimeoutException`:
+  `case Outcome.Failure<String>(ResilientTimeoutException e)`
+- **Breaking:** `Resilient` is now an abstract class. Your own pattern extends it and only implements `call`;
+  `outcome` and `callAsync` are final and always report the same failure as `call`
 - **Breaking:** the options of each pattern moved to an immutable `RetryConfig`, `TimeoutConfig`,
   `CircuitBreakerConfig`, `BulkheadConfig` or `RateLimiterConfig`, and you create the pattern with
   `of(name, config)`: `Bulkhead.of("db", BulkheadConfig.of(10).withMaxWait(maxWait))`. A pattern no longer has `withX`
@@ -45,14 +49,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `resiliencia-test` no longer brings JUnit to your project. If you relied on that, declare your own JUnit dependency
 
 ### Fixed
-- `FakeResilient.outcome()` now returns `TimedOut` when the operation throws `ResilientTimeoutException`, like
-  `Policy` does
 - `CircuitBreaker` no longer counts `BulkheadFullException` or `RateLimitExceededException` as failures, even when
   `withRecordOn` covers them, so a local traffic spike cannot open the circuit
 - `CircuitBreaker` no longer stays HalfOpen forever when a test call never returns. It now reopens 60 seconds after
   the last permit was issued, configurable with
   `CircuitBreakerConfig.withMaxWaitDurationInHalfOpenState`
-- `Policy.outcome()` now returns `TimedOut` when the last attempt of a `Retry` times out, instead of `Failure`
 - `CircuitBreaker` no longer counts calls cancelled by the caller as failures. Calls interrupted by an outer `Timeout`
   still count
 - `RateLimiter` can now wait less than a millisecond

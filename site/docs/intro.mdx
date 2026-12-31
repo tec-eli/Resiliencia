@@ -70,7 +70,7 @@ Pass your own predicate to `withShouldRetry` to replace the default.
 
 ## Wrap a call
 
-`Retry` implements `Resilient`, the same interface every pattern implements. Call `call(...)` to get a
+`Retry` extends `Resilient`, the same class every pattern extends. Call `call(...)` to get a
 result or an exception, or `outcome(...)` if you'd rather not deal with exceptions at all:
 
 ```java
@@ -93,14 +93,14 @@ The library throws an exception of its own only when it decides something, and a
 expired and `CancelledException` if the thread was interrupted.
 
 Prefer not to use exceptions for control flow? `outcome(...)` never throws when the operation fails — it
-always returns a `Success`, `Failure`, or `TimedOut`:
+always returns a `Success`, or a `Failure` with exactly what `call` would have thrown:
 
 ```java
 var result = retry.outcome(() -> api.fetchOrder(orderId));
 switch (result) {
     case Outcome.Success<Order>(var value) -> log.info("Got order {}", value);
+    case Outcome.Failure<Order>(ResilientTimeoutException e) -> log.warn("Timed out");
     case Outcome.Failure<Order>(var cause) -> log.warn("Failed after retries", cause);
-    case Outcome.TimedOut<Order> ignored -> log.warn("Timed out");
 }
 ```
 

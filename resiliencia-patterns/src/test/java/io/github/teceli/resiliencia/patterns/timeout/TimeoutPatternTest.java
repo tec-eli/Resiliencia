@@ -112,14 +112,15 @@ class TimeoutPatternTest {
     }
 
     @Test
-    void should_returnTimedOutOutcome_when_usingOutcomeMethod() {
+    void should_returnFailureWithTheTimeout_when_usingOutcomeMethod() {
         var timeout = Timeout.of("timeout-under-test", TimeoutConfig.of(SHORT_TIMEOUT));
 
         var outcome = timeout.outcome(TimeoutPatternTest::blockUntilInterrupted);
 
         assertThat(outcome)
-                .isInstanceOfSatisfying(Outcome.TimedOut.class, t ->
-                        assertThat(t.timeout()).isEqualTo(SHORT_TIMEOUT));
+                .isInstanceOfSatisfying(Outcome.Failure.class, failure ->
+                        assertThat(failure.cause()).isInstanceOfSatisfying(ResilientTimeoutException.class,
+                                expired -> assertThat(expired.timeout()).isEqualTo(SHORT_TIMEOUT)));
     }
 
     @Test
@@ -256,7 +257,8 @@ class TimeoutPatternTest {
             return "late result";
         });
 
-        assertThat(outcome).isInstanceOf(Outcome.TimedOut.class);
+        assertThat(outcome).isInstanceOfSatisfying(Outcome.Failure.class, failure ->
+                assertThat(failure.cause()).isInstanceOf(ResilientTimeoutException.class));
         releaseWorker.countDown();
 
         assertThat(workerDone.await(5, TimeUnit.SECONDS))
@@ -266,7 +268,7 @@ class TimeoutPatternTest {
                 .filteredOn(TimeoutEvent.AbandonedWorkerSucceeded.class::isInstance)
                 .hasSize(1);
         assertThat(events)
-                .as("the caller already received TimedOut; the worker's own Succeeded must never follow")
+                .as("the caller already received the timeout; the worker's own Succeeded must never follow")
                 .noneMatch(TimeoutEvent.Succeeded.class::isInstance);
     }
 

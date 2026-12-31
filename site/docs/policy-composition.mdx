@@ -96,7 +96,7 @@ table — the library tells you at construction time.
 
 ## Call it
 
-`Policy` implements `Resilient`, the same interface every individual pattern implements, so it
+`Policy` extends `Resilient`, the same class every individual pattern extends, so it
 supports all three call styles:
 
 ```java
@@ -110,8 +110,8 @@ CompletableFuture<Order> future = policy.callAsync(() -> api.fetchOrder(orderId)
 var outcome = policy.outcome(() -> api.fetchOrder(orderId));
 switch (outcome) {
     case Outcome.Success<Order>(var value) -> log.info("Got order {}", value);
+    case Outcome.Failure<Order>(ResilientTimeoutException e) -> log.warn("Timed out");
     case Outcome.Failure<Order>(var cause) -> log.warn("Failed", cause);
-    case Outcome.TimedOut<Order> ignored -> log.warn("Timed out");
 }
 ```
 
@@ -119,7 +119,7 @@ If the operation fails, `call` throws its exception unchanged, whatever patterns
 chain has its own exception: `CircuitBreakerOpenException` from the circuit breaker, `ResilientTimeoutException` from
 the timeout, and so on.
 
-With `outcome`, `TimedOut` means the last attempt exceeded the timeout. By default `Retry` does not
+A `Failure` carries exactly what `call` would have thrown. By default `Retry` does not
 retry timeouts; to retry them, include
 `ResilientTimeoutException` in `withShouldRetry`.
 

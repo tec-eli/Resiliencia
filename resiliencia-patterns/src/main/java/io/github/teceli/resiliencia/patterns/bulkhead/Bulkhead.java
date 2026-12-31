@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit;
  * Holds live state (the permits) and is thread-safe: create it once and share it across all
  * callers that must compete for the same permits.
  */
-public final class Bulkhead implements Resilient {
+public final class Bulkhead extends Resilient {
 
     private static final Logger log = LoggerFactory.getLogger(Bulkhead.class);
 

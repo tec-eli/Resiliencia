@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *
  * <p>Thread-safe: create it once and share it.
  */
-public final class Timeout implements Resilient {
+public final class Timeout extends Resilient {
 
     private static final Logger log = LoggerFactory.getLogger(Timeout.class);
 
