@@ -129,7 +129,7 @@ public final class Timeout extends Resilient {
                 throw rejected(rejection.get());
             }
             events.emit(new TimeoutEvent.TimedOut(config.clock().instant(), name, config.timeout()));
-            throw new ResilientTimeoutException(config.timeout());
+            throw new ResilientTimeoutException(name, config.timeout());
         }
         return resultOf(execution, startNanos);
     }

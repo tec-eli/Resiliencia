@@ -122,5 +122,5 @@ is reported either as on time or as abandoned, never as both or neither.
 
 ## Failure
 
-Throws `ResilientTimeoutException` when the limit passes, with the configured limit in `timeout()`. The operation may
-still be running.
+Throws `ResilientTimeoutException` when the limit passes, with the name of the instance in `name()` and the configured
+limit in `timeout()`. The operation may still be running.

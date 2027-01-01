@@ -61,6 +61,8 @@ class TimeoutPatternTest {
         var exception = assertThrows(ResilientTimeoutException.class, () ->
             timeout.call(TimeoutPatternTest::blockUntilInterrupted));
         assertThat(exception.timeout()).isEqualTo(SHORT_TIMEOUT);
+        assertThat(exception.name()).isEqualTo("timeout-under-test");
+        assertThat(exception).hasMessage("Timeout 'timeout-under-test' expired after " + SHORT_TIMEOUT);
     }
 
     @Test

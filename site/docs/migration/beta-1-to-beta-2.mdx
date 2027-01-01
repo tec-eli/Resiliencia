@@ -109,6 +109,9 @@ The library throws an exception of its own only when it makes the decision. All 
 
 `InvalidPolicyException` no longer extends `ResilientException`, because it reports a mistake in the code.
 
+`ResilientTimeoutException` now has the `name()` of the `Timeout` that expired. If you create one yourself, pass the
+name as the first argument.
+
 With `outcome`, an expired timeout is one more `Failure`:
 
 ```java title="beta.1"

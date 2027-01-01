@@ -14,11 +14,26 @@ public final class ResilientTimeoutException extends ResilientException {
     @Serial
     private static final long serialVersionUID = 1L;
 
+    private final String name;
     private final Duration timeout;
 
-    public ResilientTimeoutException(Duration timeout) {
-        super("Operation timed out after " + Objects.requireNonNull(timeout, "timeout must not be null"));
+    /**
+     * @param name    the name of the pattern instance whose limit passed
+     * @param timeout the configured limit
+     */
+    public ResilientTimeoutException(String name, Duration timeout) {
+        super("Timeout '" + Objects.requireNonNull(name, "name must not be null") + "' expired after "
+                + Objects.requireNonNull(timeout, "timeout must not be null"));
+        this.name = name;
         this.timeout = timeout;
+    }
+
+    /**
+     * The name of the pattern instance whose limit passed, which tells apart a limit for the whole call
+     * from a limit per attempt.
+     */
+    public String name() {
+        return name;
     }
 
     /**

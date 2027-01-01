@@ -8,6 +8,8 @@ import io.github.teceli.resiliencia.patterns.retry.RetryConfig;
 import io.github.teceli.resiliencia.patterns.timeout.Timeout;
 import io.github.teceli.resiliencia.patterns.timeout.TimeoutConfig;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -129,9 +131,24 @@ class PolicyTimeoutTest {
                 assertThat(f.cause()).isInstanceOf(UncheckedIOException.class));
     }
 
+    @ParameterizedTest
+    @CsvSource({"20, 30000, total", "30000, 20, attempt"})
+    void should_nameTheTimeoutThatExpired_when_thereAreTwo(long totalMillis, long attemptMillis, String expired) {
+        var policy = Policy.compose(Timeout.of("total", TimeoutConfig.of(Duration.ofMillis(totalMillis))))
+                .and(Retry.of("orders"))
+                .and(Timeout.of("attempt", TimeoutConfig.of(Duration.ofMillis(attemptMillis))));
+
+        var outcome = policy.outcome(PolicyTimeoutTest::blockUntilInterrupted);
+
+        assertThat(outcome).isInstanceOfSatisfying(Outcome.Failure.class, failure ->
+                assertThat(failure.cause()).isInstanceOfSatisfying(ResilientTimeoutException.class,
+                        timeout -> assertThat(timeout.name()).isEqualTo(expired)));
+    }
+
     @Test
     void should_returnFailure_when_operationWrapsATimeoutInItsOwnException() {
-        var wrapper = new IllegalStateException("order failed", new ResilientTimeoutException(Duration.ofSeconds(1)));
+        var wrapper = new IllegalStateException("order failed",
+                new ResilientTimeoutException("orders", Duration.ofSeconds(1)));
         var policy = Policy.compose(shortTimeout());
 
         var outcome = policy.outcome(() -> {

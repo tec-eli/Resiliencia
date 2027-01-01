@@ -150,7 +150,7 @@ public abstract sealed class ResilientException extends RuntimeException
 | `CircuitBreakerOpenException` | Rejected by a CircuitBreaker                            | name, open since, remaining wait     |
 | `BulkheadFullException`       | Rejected by a Bulkhead                                  | name, max concurrent calls, max wait |
 | `RateLimitExceededException`  | Rejected by a RateLimiter                               | name, limit, period, max wait        |
-| `ResilientTimeoutException`   | The deadline passed. The operation may still be running | configured limit                     |
+| `ResilientTimeoutException`   | The deadline passed. The operation may still be running | instance name, configured limit      |
 | `CancelledException`          | The thread was interrupted                              | cause: the operation's failure, if any |
 
 `RejectedException` is `non-sealed`, so a custom pattern can add its own rejection. The other two are final.
