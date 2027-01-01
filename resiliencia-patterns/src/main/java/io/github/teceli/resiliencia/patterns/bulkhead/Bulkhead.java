@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit;
  * fast with {@link BulkheadFullException} (default, {@code maxWait} zero) or block for up to
  * {@code maxWait} until a permit frees up; blocking a virtual thread is cheap.
  *
- * Holds live state (the permits) and is thread-safe: create it once and share it across all
+ * <p>Holds live state (the permits) and is thread-safe: create it once and share it across all
  * callers that must compete for the same permits.
  */
 public final class Bulkhead extends Resilient {
@@ -109,7 +109,7 @@ public final class Bulkhead extends Resilient {
         if (!acquired) {
             events.emit(new BulkheadEvent.Rejected(
                     clock.instant(), name, config.maxConcurrentCalls(), config.maxWait()));
-            throw rejection();
+            throw DeadlineScope.isExpired() ? rejectionByTimeout() : rejection();
         }
         try {
             events.emit(new BulkheadEvent.Permitted(clock.instant(), name, activeCalls()));
@@ -141,7 +141,7 @@ public final class Bulkhead extends Resilient {
             return false;
         }
 
-        var wait = DeadlineScope.startWaiting(operation, this::rejection);
+        var wait = DeadlineScope.startWaiting(operation, this::rejectionByTimeout);
         var acquired = false;
         InterruptedException interruption = null;
         try {
@@ -167,6 +167,10 @@ public final class Bulkhead extends Resilient {
 
     private BulkheadFullException rejection() {
         return new BulkheadFullException(name, config.maxConcurrentCalls(), config.maxWait());
+    }
+
+    private BulkheadFullException rejectionByTimeout() {
+        return BulkheadFullException.whenTimeoutExpired(name, config.maxConcurrentCalls(), config.maxWait());
     }
 
     /** {@code maxWait} in nanoseconds, clamped to {@link Long#MAX_VALUE} instead of throwing on overflow. */

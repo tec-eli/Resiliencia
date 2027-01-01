@@ -1,6 +1,6 @@
 ---
 title: CircuitBreaker
-description: Monitors call outcomes and opens the circuit when failure or slow-call rates exceed configured thresholds.
+description: Monitors call outcomes and opens the circuit when failure or slow-call rates reach configured thresholds.
 ---
 
 import Link from '@docusaurus/Link';
@@ -11,7 +11,7 @@ import useBaseUrl from '@docusaurus/useBaseUrl';
 <p className="eyebrow">pattern</p>
 
 <div className="section-lede">
-  Monitors call outcomes and opens the circuit when failure or slow-call rates exceed
+  Monitors call outcomes and opens the circuit when failure or slow-call rates reach
   configured thresholds — preventing calls to a degraded downstream service from propagating load.
 </div>
 
@@ -25,7 +25,7 @@ import useBaseUrl from '@docusaurus/useBaseUrl';
   <img
     className="diagram-img"
     src={useBaseUrl('/img/circuit-breaker-diagram.svg')}
-    alt="State diagram: Closed transitions to Open when the failure or slow-call rate exceeds its
+    alt="State diagram: Closed transitions to Open when the failure or slow-call rate reaches its
       threshold. Open transitions to HalfOpen after waitDurationInOpenState elapses. HalfOpen transitions
       to Closed when all permitted test calls succeed, or back to Open when any test call fails, too many are
       slow, or they do not finish in time."
@@ -36,7 +36,7 @@ import useBaseUrl from '@docusaurus/useBaseUrl';
   <span><span className="swatch failure" /> failure path (HalfOpen → Open)</span>
 </div>
 
-- **Closed → Open** — failure rate or slow-call rate exceeds its threshold, evaluated once the sliding window is full.
+- **Closed → Open** — failure rate or slow-call rate reaches its threshold, evaluated once the sliding window is full.
 - **Open → HalfOpen** — after `waitDurationInOpenState` elapses.
 - **HalfOpen → Closed** — all permitted test calls succeed, and their slow-call rate is below its threshold.
 - **HalfOpen → Open** — any permitted test call fails, too many of them were slow, or they do not finish within
@@ -51,7 +51,7 @@ import useBaseUrl from '@docusaurus/useBaseUrl';
 ## Behavior
 
 The CircuitBreaker maintains a sliding window of the last N call outcomes. After each call it
-recalculates the failure rate and the slow-call rate. If either rate exceeds its threshold, the circuit
+recalculates the failure rate and the slow-call rate. If either rate reaches its threshold, the circuit
 opens.
 
 When open, all calls are rejected immediately without executing the operation. After a configured wait,
@@ -131,14 +131,15 @@ configuration can be shared by several instances. Each instance keeps its own st
   `SLOW_CALL_RATE_EXCEEDED` or `HALF_OPEN_TIMEOUT` from HalfOpen.
 - **Closed** — circuit transitioned to Closed. Carries: timestamp, name, `successfulTestCalls`.
 - **HalfOpened** — circuit transitioned to HalfOpen. Carries: timestamp, name.
-- **CallRecorded** — a call outcome was recorded. Carries: timestamp, name, `successful`, `elapsed`, `failureRate`.
+- **CallRecorded** — a call outcome was recorded. Not emitted for a cancelled call, one in `ignoreOn`, or one that an
+  inner Bulkhead or RateLimiter rejected. Carries: timestamp, name, `successful`, `elapsed`, `failureRate`.
 - **Rejected** — a call was rejected without executing, because the circuit was Open or HalfOpen with no test-call permits left.
 
 <div style={{marginTop: '1rem'}}>
   Throws <code>CircuitBreakerOpenException</code> when a call is rejected — either the circuit is
-  Open, or it is HalfOpen with every permitted test call already issued. Fields: name, and, only for
-  the Open case, open since / remaining wait (both empty <code>Optional</code>s for a HalfOpen
-  rejection, which has nothing equivalent to report).
+  Open, or it is HalfOpen with every permitted test call already issued. Fields: <code>name()</code>, and, only
+  for the Open case, <code>openedAt()</code> and <code>remainingWait()</code> (both empty <code>Optional</code>s
+  for a HalfOpen rejection, which has nothing equivalent to report).
 </div>
 
 </div>

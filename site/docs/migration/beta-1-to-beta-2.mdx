@@ -67,6 +67,8 @@ Retry retry = Retry.of("orders", RetryConfig.defaults()
   `withRecordOnResult(Response.class, r -> r.status() >= 500)`.
 - `withRecordOn` and `withIgnoreOn` only take `Exception` types. Remove any `Error` from them: it was never matched,
   and always counts as a failure. Use `Exception.class` instead of `Throwable.class`.
+- The predicate of `withShouldRetry` receives an `Exception`. Remove any check for an `Error`: it was never retried. A
+  `Predicate<Throwable>` that you already have still works.
 - Read the configured values from `config()`, such as `bulkhead.config().maxWait()`. In `Retry`, `jitterFactor()` is now
   `jitter()`, like `withJitter`.
 
@@ -116,6 +118,8 @@ name as the first argument.
 
 `RateLimitExceededException` has a new `estimatedWait()`, with the time left until the next window. If you create one
 yourself, pass it as the last argument.
+
+In `CircuitBreakerOpenException`, `openSince()` is now `openedAt()`, as in `CircuitState.Open`.
 
 With `outcome`, an expired timeout is one more `Failure`:
 
@@ -178,7 +182,8 @@ The events and the three types of `CircuitState` are no longer records:
 
 - Replace record patterns with a type pattern: `case CircuitState.Open open -> open.openedAt()`.
 - In `CircuitState.HalfOpen`, `successes()` is now `successfulTestCalls()`, like in the `Closed` event.
-- Add a `default` branch to a `switch` over events, because new ones can appear in any version.
+- Add a `default` branch to a `switch` over events, over `PatternKind`, or over the `Reason` and `RejectingPhase` of a
+  circuit, because new ones can appear in any version.
 
 </div>
 
@@ -197,6 +202,7 @@ The rules for the order changed too:
 | `Retry` around `CircuitBreaker` | Rejected | Valid, and recommended |
 | `Bulkhead` around `CircuitBreaker` or `RateLimiter` | Rejected | Warning |
 | `Retry` around `RateLimiter` or `Bulkhead` | Warning | Valid, and recommended |
+| `Bulkhead` around `Retry` | Valid | Warning |
 | `Retry` around `Retry` | Valid | Warning |
 | `Timeout` directly around another `Timeout` | Valid | Warning |
 
@@ -214,9 +220,13 @@ create another instance if you need two, such as a limit per second and another 
 
 ## 5. Connect the metrics
 
-Bind each pattern once instead of adding a listener to it. The names of the metrics are the same, except two:
-`resilience.retry.attempts` is now `resilience.retry.failed_attempts`, and `resilience.retry.rejected` is now
-`resilience.retry.not_retryable`.
+Bind each pattern once instead of adding a listener to it. The names of the metrics are the same, except three:
+
+| beta.1 | beta.2 |
+|---|---|
+| `resilience.retry.attempts` | `resilience.retry.failed_attempts` |
+| `resilience.retry.rejected` | `resilience.retry.not_retryable` |
+| `resilience.retry.success` | `resilience.retry.succeeded` |
 
 ```java title="beta.1"
 var metrics = new MicrometerResilienceMetrics(meterRegistry);
@@ -248,7 +258,7 @@ metrics.bind(circuitBreaker);
 ## 6. Update the tests
 
 - `FakeMetricSink` replaces `FakeResilienceMetrics`. Look up each metric by name and tags:
-  `sink.counter("resilience.retry.success", Map.of("name", "orders"))`.
+  `sink.counter("resilience.retry.succeeded", Map.of("name", "orders"))`.
 - Connect a `CapturingListener` with `pattern.events().subscribe(listener)`.
 - `ManualClock.sleep` takes a `Duration` and throws `InterruptedException`, like `Thread.sleep`. `advance` has not changed.
 - `resiliencia-test` no longer brings JUnit. If you relied on that, declare your own dependency.
@@ -259,8 +269,8 @@ metrics.bind(circuitBreaker);
 
 ## 7. Only if you extend the library
 
-- **Your own pattern** extends `Resilient`, which is now an abstract class, and implements only `call`. `outcome` and
-  `callAsync` are built on it:
+- **Your own pattern** extends `Resilient`, which is now an abstract class, and implements only `call`. `run`,
+  `outcome` and `callAsync` are built on it:
 
   ```java title="beta.2"
   public final class Logged extends Resilient {
@@ -303,15 +313,19 @@ These changes compile without errors, but your code behaves differently:
   `CircuitBreaker` and `RateLimiter` used to run it anyway. Check any cleanup that runs during a shutdown.
 - **`CircuitBreaker` no longer accepts a null or negative duration** in `withWaitDurationInOpenState` or
   `withSlowCallDurationThreshold`. To not count slow calls, don't set the threshold.
+- **`Policy.patternName()` is `policy`.** It was `custom`, the same as your own patterns.
 - **A `null` operation always throws `NullPointerException`,** also from `outcome`.
 
 Update your dashboards and alerts if they use any of these:
 
 - `resilience.retry.attempts` is now `resilience.retry.failed_attempts`, which is what it always counted.
 - `resilience.retry.rejected` is now `resilience.retry.not_retryable`.
+- `resilience.retry.success` is now `resilience.retry.succeeded`.
 - **OpenTelemetry durations are in seconds instead of milliseconds,** with the same names: `resilience.timeout.duration`
   and `resilience.circuitbreaker.calls`. An alert for more than `500` must now be for more than `0.5`, or it will never
   fire. Micrometer does not change.
+- The `successful` tag of `resilience.circuitbreaker.calls` is now `outcome`, with the values `SUCCEEDED` and `FAILED`
+  instead of `true` and `false`.
 - The `cause` tag has the full class name: `java.io.IOException` instead of `IOException`.
 - The `reason` tag, in `resilience.circuitbreaker.transitions`, is `TEST_CALL_FAILED` or `HALF_OPEN_TIMEOUT` when a
   HalfOpen circuit reopens for those reasons. It was always `FAILURE_RATE_EXCEEDED`.

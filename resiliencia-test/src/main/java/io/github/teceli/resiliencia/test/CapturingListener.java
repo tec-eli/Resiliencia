@@ -30,6 +30,9 @@ public final class CapturingListener implements Consumer<ResilienceEvent> {
         return events.stream().filter(type::isInstance).map(type::cast).toList();
     }
 
+    /**
+     * How many events were received so far.
+     */
     public int count() {
         return events.size();
     }

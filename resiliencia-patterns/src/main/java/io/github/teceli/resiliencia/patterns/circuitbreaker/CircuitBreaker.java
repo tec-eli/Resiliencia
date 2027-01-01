@@ -19,13 +19,14 @@ import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.StampedLock;
+import java.util.function.IntSupplier;
 
 /**
  * CircuitBreaker pattern: track recent call outcomes in a sliding window and stop calling a
  * failing or slow downstream once the failure or slow-call rate crosses its threshold,
  * rejecting calls immediately instead of piling more load onto something already struggling.
  *
- * Holds live state (the current {@link CircuitState} and its sliding window) and is thread-safe:
+ * <p>Holds live state (the current {@link CircuitState} and its sliding window) and is thread-safe:
  * create it once and share it across all callers that must observe the same outcomes.
  */
 public final class CircuitBreaker extends Resilient {
@@ -443,7 +444,8 @@ public final class CircuitBreaker extends Resilient {
 
     /**
      * Observes the last {@code capacity} call outcomes to track failure and slow-call rates.
-     * Thread-safe for concurrent recording and reading of metrics.
+     * Thread-safe for concurrent recording and reading of metrics. It keeps running totals, so the cost
+     * of a call does not depend on the size of the window.
      */
     private static final class SlidingWindow {
         private final boolean[] failures;
@@ -451,6 +453,8 @@ public final class CircuitBreaker extends Resilient {
         private final int capacity;
         private int writeIndex = 0;
         private int filledCount = 0;
+        private int failureCount = 0;
+        private int slowCallCount = 0;
         private final StampedLock lock = new StampedLock();
 
         private SlidingWindow(int capacity) {
@@ -462,6 +466,9 @@ public final class CircuitBreaker extends Resilient {
         void observe(boolean isFailure, boolean isSlow) {
             long stamp = lock.writeLock();
             try {
+                // The oldest outcome leaves the window. A slot never written counts as neither.
+                failureCount += toInt(isFailure) - toInt(failures[writeIndex]);
+                slowCallCount += toInt(isSlow) - toInt(slowCalls[writeIndex]);
                 failures[writeIndex] = isFailure;
                 slowCalls[writeIndex] = isSlow;
                 writeIndex = (writeIndex + 1) % capacity;
@@ -483,45 +490,33 @@ public final class CircuitBreaker extends Resilient {
         }
 
         double failureRate() {
-            return computeRate(failures);
+            return rate(() -> failureCount);
         }
 
         double slowCallRate() {
-            return computeRate(slowCalls);
+            return rate(() -> slowCallCount);
         }
 
-        private double computeRate(boolean[] flags) {
+        private double rate(IntSupplier count) {
             long stamp = lock.tryOptimisticRead();
-            int fc = filledCount;
-            int count = 0;
-            for (int i = 0; i < fc; i++) {
-                if (flags[i]) {
-                    count++;
-                }
+            var rate = rateOf(count);
+            if (lock.validate(stamp)) {
+                return rate;
             }
-
-            if (!lock.validate(stamp)) {
-                stamp = lock.readLock();
-                try {
-                    return rateOf(flags);
-                } finally {
-                    lock.unlockRead(stamp);
-                }
+            stamp = lock.readLock();
+            try {
+                return rateOf(count);
+            } finally {
+                lock.unlockRead(stamp);
             }
-            return (fc == 0) ? 0.0 : (double) count / fc;
         }
 
-        private double rateOf(boolean[] flags) {
-            if (filledCount == 0) {
-                return 0.0;
-            }
-            int count = 0;
-            for (int i = 0; i < filledCount; i++) {
-                if (flags[i]) {
-                    count++;
-                }
-            }
-            return (double) count / filledCount;
+        private double rateOf(IntSupplier count) {
+            return filledCount == 0 ? 0.0 : (double) count.getAsInt() / filledCount;
+        }
+
+        private static int toInt(boolean flag) {
+            return flag ? 1 : 0;
         }
     }
 

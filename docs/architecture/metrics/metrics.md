@@ -36,6 +36,7 @@ public interface MetricSink {
   it. One `ResilienceMetrics` never registers the same metric and tags again before closing the previous one. Two of them
   over the same backend can, and then closing one must not remove the gauge of the other. Micrometer keeps the gauge
   that was registered first.
+- Reading a gauge can fail, for example with a faulty custom `Clock`. The other gauges must still be reported.
 
 **Requirements for every implementation:**
 
@@ -124,7 +125,7 @@ when exporting to Prometheus. All metrics carry the `name` tag, except the Polic
 | Pattern        | Source                                                 | Metric name                                   | Type    | Other tags                          |
 |----------------|--------------------------------------------------------|-----------------------------------------------|---------|-------------------------------------|
 | Retry          | `AttemptFailed`                                        | `resilience.retry.failed_attempts`            | counter | `cause` (opt-in)                    |
-| Retry          | `Succeeded`                                            | `resilience.retry.success`                    | counter | —                                   |
+| Retry          | `Succeeded`                                            | `resilience.retry.succeeded`                  | counter | —                                   |
 | Retry          | `Exhausted`                                            | `resilience.retry.exhausted`                  | counter | `cause` (opt-in)                    |
 | Retry          | `NotRetryable`                                         | `resilience.retry.not_retryable`              | counter | `cause` (opt-in)                    |
 | Retry          | `Interrupted`                                          | `resilience.retry.interrupted`                | counter | `cause` (opt-in)                    |
@@ -136,7 +137,7 @@ when exporting to Prometheus. All metrics carry the `name` tag, except the Polic
 | CircuitBreaker | `failureRate()`                                        | `resilience.circuitbreaker.failure_rate`      | gauge   | —                                   |
 | CircuitBreaker | `Opened`, `HalfOpened`, `Closed`                       | `resilience.circuitbreaker.transitions`       | counter | `to`, `reason` (`NONE` if not OPEN) |
 | CircuitBreaker | `Closed` (adds `successfulTestCalls`)                  | `resilience.circuitbreaker.closed_test_calls` | counter | —                                   |
-| CircuitBreaker | `CallRecorded`                                         | `resilience.circuitbreaker.calls`             | timer   | `successful`                        |
+| CircuitBreaker | `CallRecorded`                                         | `resilience.circuitbreaker.calls`             | timer   | `outcome`                           |
 | CircuitBreaker | `Rejected`                                             | `resilience.circuitbreaker.rejected`          | counter | `phase`                             |
 | Bulkhead       | `activeCalls()`                                        | `resilience.bulkhead.active_calls`            | gauge   | —                                   |
 | Bulkhead       | `Permitted`, `Rejected`                                | `resilience.bulkhead.calls`                   | counter | `outcome`                           |
@@ -144,7 +145,7 @@ when exporting to Prometheus. All metrics carry the `name` tag, except the Polic
 | RateLimiter    | `Permitted`, `Rejected`                                | `resilience.ratelimiter.calls`                | counter | `outcome`                           |
 | Policy         | `warnings()`                                           | `resilience.policy.validation_warnings`       | counter | `outer`, `inner` (no `name`)        |
 
-`resilience.retry.failed_attempts` counts attempts and `resilience.retry.success` counts calls, so they cannot be
+`resilience.retry.failed_attempts` counts attempts and `resilience.retry.succeeded` counts calls, so they cannot be
 combined directly into a success rate.
 
 Every series of a metric has the same tags, with a fixed value such as `NONE` when one does not apply. Prometheus
@@ -162,7 +163,7 @@ window is an aggregation for the metrics backend.
 Backends degrade badly when a tag has unbounded values, so the bounds are part of this module instead of depending on
 each application's discipline.
 
-- **Bounded by design:** `outcome`, `to`, `reason`, `phase`, `successful`, `outer` and `inner` come from small, closed
+- **Bounded by design:** `outcome`, `to`, `reason`, `phase`, `outer` and `inner` come from small, closed
   sets.
 - **`name`** must be a static text, never derived from a request or a tenant. Names are not checked for uniqueness: two
   patterns of the same kind with the same name share their counters, and their gauges show the one bound last.

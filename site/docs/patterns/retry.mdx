@@ -88,7 +88,7 @@ configuration can be shared by several instances. Each instance keeps its own st
     <tr><td>withMaxDelay()</td><td>no</td><td>Hard limit for every wait, also with jitter. Default: uncapped</td></tr>
     <tr><td>withJitter()</td><td>no</td><td>Uniform randomization factor for each delay, in [0.0, 1.0]. Default: 0.0 (off)</td></tr>
     <tr><td>withOverallDeadline()</td><td>no</td><td>Total wall-clock budget across all attempts and backoff waits, checked between attempts. Default: uncapped</td></tr>
-    <tr><td>withShouldRetry()</td><td>no</td><td>Predicate deciding whether a thrown exception is retried. Default: retries only IOException, UncheckedIOException and subclasses</td></tr>
+    <tr><td>withShouldRetry()</td><td>no</td><td>Predicate deciding whether a thrown exception is retried. An Error is never retried. Default: retries only IOException, UncheckedIOException and subclasses</td></tr>
     <tr><td>withClock()</td><td>no</td><td>Use a custom Clock instead of system (mainly for testing)</td></tr>
     <tr><td>name() / config()</td><td>inspect</td><td>The name and the <code>RetryConfig</code> of the instance</td></tr>
     <tr><td>events()</td><td>inspect</td><td>Subscribe to retry events (e.g. Succeeded, AttemptFailed, Exhausted). Closing the returned subscription stops the delivery</td></tr>
@@ -106,8 +106,8 @@ configuration can be shared by several instances. Each instance keeps its own st
 
 - **Succeeded** — the operation succeeded. Carries: timestamp, name, `attempt`: how many attempts were made.
 - **AttemptFailed** — an attempt was made and failed. Carries: timestamp, name, `attempt`, `failure`: the thrown exception.
-- **NotRetryable** — `shouldRetry` declined to retry a failure. Carries: timestamp, name, `attempt`, `failure`: the
-  exception that was not retried.
+- **NotRetryable** — `shouldRetry` declined to retry a failure, or it was an `Error`. Carries: timestamp, name,
+  `attempt`, `failure`: the exception that was not retried.
 - **Exhausted** — all attempts failed, whether because `maxAttempts` was reached or the overall deadline elapsed.
   Carries: timestamp, name, `attempt`: how many attempts were made, `failure`: the last exception.
 - **Interrupted** — the thread was interrupted during an attempt or a backoff delay. Carries: timestamp, name,

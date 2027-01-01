@@ -33,6 +33,9 @@ Each layer sees exactly what a caller of the layer inside it would see: a value,
 library exception when the inner layer made the decision. Policy never wraps, unwraps or translates failures (see
 "Failure contract" in `core.md`).
 
+`patternName()` is `"policy"`. `patternKind()` stays `CUSTOM`, because a Policy is never one layer of a chain: only its
+patterns are.
+
 A nested Policy is flattened into the chain, so nesting never changes the behavior or hides an ordering problem.
 
 `Policy` **never reorders a chain built by hand**.
@@ -78,6 +81,7 @@ came from a nested Policy.
 |----------------------------------------------------|---------|-----------------------------------------------------------------------------------------------------------------------------|
 | Bulkhead → Timeout                                 | Error   | When the Timeout expires, the permit is released while the operation may still be running, which breaks the concurrency limit |
 | Bulkhead → CircuitBreaker, Bulkhead → RateLimiter  | Warning | Calls that will be rejected use up a permit first                                                                           |
+| Bulkhead → Retry                                   | Warning | The permit is held during the backoff, so a few failing calls can fill the Bulkhead without doing anything                  |
 | Timeout → Retry without its own overall deadline   | Warning | The limit covers the whole retry loop, which can be cut off in the middle. Often a Timeout per attempt was intended         |
 | Retry → Retry                                      | Warning | Attempts multiply: two retries of 3 attempts make up to 9 calls                                                             |
 | Timeout → Timeout, with nothing between them       | Warning | Both measure the same, so only the shorter one has any effect                                                               |

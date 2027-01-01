@@ -88,6 +88,7 @@ just the adjacent one. Two severities:
   - Timeout wrapping Retry: the limit covers the whole retry loop, not each attempt. A Retry with
     `RetryConfig.withOverallDeadline(...)` does not trigger it.
   - Bulkhead wrapping CircuitBreaker or RateLimiter: calls that will be rejected use up a permit first.
+  - Bulkhead wrapping Retry: the permit is held while the call waits to retry.
   - Retry wrapping Retry: the attempts multiply.
   - Timeout directly wrapping another Timeout: only the shorter one has any effect.
 
@@ -101,11 +102,14 @@ list. A `Policy` inside another one is checked as if its patterns were in a flat
 ## Call it
 
 `Policy` extends `Resilient`, the same class every individual pattern extends, so it
-supports all three call styles:
+supports the same ways to call it:
 
 ```java
 // Blocking
 var order = policy.call(() -> api.fetchOrder(orderId));
+
+// Blocking, for an operation that returns nothing
+policy.run(() -> mail.send(message));
 
 // Async
 CompletableFuture<Order> future = policy.callAsync(() -> api.fetchOrder(orderId));

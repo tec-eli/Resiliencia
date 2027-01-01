@@ -19,6 +19,9 @@ public final class OutcomeAssert<T> extends AbstractAssert<OutcomeAssert<T>, Out
         super(actual, OutcomeAssert.class);
     }
 
+    /**
+     * Verifies that the operation returned a value.
+     */
     public OutcomeAssert<T> isSuccess() {
         isNotNull();
         if (!(actual instanceof Outcome.Success<T>)) {
@@ -27,6 +30,9 @@ public final class OutcomeAssert<T> extends AbstractAssert<OutcomeAssert<T>, Out
         return this;
     }
 
+    /**
+     * Verifies that the operation returned the given value, which can be {@code null}.
+     */
     public OutcomeAssert<T> hasValue(T expected) {
         isSuccess();
         var value = ((Outcome.Success<T>) actual).value();
@@ -36,6 +42,9 @@ public final class OutcomeAssert<T> extends AbstractAssert<OutcomeAssert<T>, Out
         return this;
     }
 
+    /**
+     * Verifies that the call failed.
+     */
     public OutcomeAssert<T> isFailure() {
         isNotNull();
         if (!(actual instanceof Outcome.Failure<T>)) {
@@ -44,6 +53,9 @@ public final class OutcomeAssert<T> extends AbstractAssert<OutcomeAssert<T>, Out
         return this;
     }
 
+    /**
+     * Verifies that the call failed with an exception of the given type or a subtype.
+     */
     public OutcomeAssert<T> hasFailureOfType(Class<? extends Throwable> type) {
         isFailure();
         var cause = ((Outcome.Failure<T>) actual).cause();

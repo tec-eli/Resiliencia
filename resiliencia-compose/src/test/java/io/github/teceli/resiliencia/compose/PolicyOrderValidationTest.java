@@ -91,6 +91,16 @@ class PolicyOrderValidationTest {
     }
 
     @Test
+    void should_warn_when_bulkheadWrapsRetry() {
+        var policy = Policy.compose(fakePattern(PatternKind.BULKHEAD)).and(fakePattern(PatternKind.RETRY));
+
+        assertThat(policy.warnings()).singleElement().satisfies(warning -> {
+            assertThat(warning.problem()).startsWith("Bulkhead wraps Retry");
+            assertThat(warning.suggestedFix()).contains("Policy.compose(retry).and(bulkhead)");
+        });
+    }
+
+    @Test
     void should_warn_when_retryWrapsRetry() {
         var policy = Policy.compose(fakePattern(PatternKind.RETRY)).and(fakePattern(PatternKind.RETRY));
 

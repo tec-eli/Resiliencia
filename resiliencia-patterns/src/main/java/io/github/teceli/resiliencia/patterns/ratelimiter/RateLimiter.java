@@ -20,11 +20,11 @@ import java.util.concurrent.atomic.AtomicReference;
  * {@code limit} calls per {@code period}). Windows are aligned to the instant the limiter was
  * created and advance in whole periods, as measured by the {@link Clock}.
  *
- * Callers over the limit either fail fast with {@link RateLimitExceededException} (default,
+ * <p>Callers over the limit either fail fast with {@link RateLimitExceededException} (default,
  * {@code maxWait} zero) or wait via {@link Clock#sleep} for up to {@code maxWait} until the
  * next window opens; blocking a virtual thread is cheap.
  *
- * Holds live state (the current window and its used permits) and is thread-safe: create it once and
+ * <p>Holds live state (the current window and its used permits) and is thread-safe: create it once and
  * share it across all callers that must compete for the same budget.
  */
 public final class RateLimiter extends Resilient {
@@ -140,7 +140,9 @@ public final class RateLimiter extends Resilient {
 
         if (!acquireOutcome.acquired()) {
             events.emit(new RateLimiterEvent.Rejected(clock.instant(), name, acquireOutcome.estimatedWait()));
-            throw rejection(acquireOutcome.estimatedWait());
+            throw DeadlineScope.isExpired()
+                    ? rejectionByTimeout(acquireOutcome.estimatedWait())
+                    : rejection(acquireOutcome.estimatedWait());
         }
 
         events.emit(new RateLimiterEvent.Permitted(clock.instant(), name, acquireOutcome.remainingPermits()));
@@ -167,7 +169,8 @@ public final class RateLimiter extends Resilient {
             return immediate;
         }
 
-        var wait = DeadlineScope.startWaiting(operation, () -> rejection(rejectedNow().estimatedWait()));
+        var wait = DeadlineScope.startWaiting(operation,
+                () -> rejectionByTimeout(rejectedNow().estimatedWait()));
         AcquireOutcome outcome = null;
         InterruptedException interruption = null;
         try {
@@ -190,6 +193,11 @@ public final class RateLimiter extends Resilient {
 
     private RateLimitExceededException rejection(Duration estimatedWait) {
         return new RateLimitExceededException(name, limit, config.period(), config.maxWait(), estimatedWait);
+    }
+
+    private RateLimitExceededException rejectionByTimeout(Duration estimatedWait) {
+        return RateLimitExceededException.whenTimeoutExpired(
+                name, limit, config.period(), config.maxWait(), estimatedWait);
     }
 
     /**

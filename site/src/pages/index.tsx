@@ -105,7 +105,7 @@ function Patterns() {
         <p className="eyebrow">patterns</p>
         <h2>Five ways to fail on purpose</h2>
         <p className="section-lede">
-          Each one implements <code>Resilient</code> — <code>call()</code>, <code>callAsync()</code>, or{' '}
+          Each one implements <code>Resilient</code> — <code>call()</code>, <code>run()</code>, <code>callAsync()</code>, or{' '}
           <code>outcome()</code> if you&apos;d rather not deal with exceptions at all.
         </p>
 

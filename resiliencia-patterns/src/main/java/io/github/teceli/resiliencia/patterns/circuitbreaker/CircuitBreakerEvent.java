@@ -17,7 +17,8 @@ public sealed interface CircuitBreakerEvent extends ResilienceEvent {
     }
 
     /**
-     * Why the circuit opened.
+     * Why the circuit opened. A later version can add new reasons, so a {@code switch} over them needs a
+     * {@code default} branch to keep compiling.
      */
     enum Reason {
         /** The failure rate of the sliding window reached its threshold. */
@@ -31,10 +32,13 @@ public sealed interface CircuitBreakerEvent extends ResilienceEvent {
     }
 
     /**
-     * The state of the circuit that rejected a call.
+     * The state of the circuit that rejected a call. A later version can add new ones, so a {@code switch}
+     * over them needs a {@code default} branch to keep compiling.
      */
     enum RejectingPhase {
+        /** The wait before the next test call had not passed yet. */
         OPEN,
+        /** Every permitted test call had already been let through. */
         HALF_OPEN
     }
 

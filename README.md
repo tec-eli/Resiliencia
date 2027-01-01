@@ -56,6 +56,9 @@ var retry = Retry.of("api-fetch-retry", RetryConfig.defaults()
     .withInitialDelay(Duration.ofMillis(500)));
 
 String result = retry.call(() -> api.fetch());
+
+// For an operation that returns nothing
+retry.run(() -> mail.send(message));
 ```
 
 If the operation fails, `call` throws its exception unchanged, and declares it when it is a checked one. The library
@@ -164,7 +167,7 @@ OpenTelemetry API.
 - **Java 21 is the baseline.** No compatibility shims, no legacy paths.
 - **Virtual threads are not optional.** `Timeout` and `callAsync` run the operation on a new virtual thread. The rest runs
   on the thread that makes the call, and blocks it while waiting, which is cheap if it is a virtual one.
-- **Immutable configuration.** Pattern objects are created once and reused safely across threads.
+- **Immutable configuration.** Patterns are thread-safe: create each one once and reuse it.
 - **No global registry.** No hidden singletons. You own your instances.
 - **Your exceptions, unchanged.** A failure of the operation is never wrapped. The library's own exceptions are all
   unchecked.

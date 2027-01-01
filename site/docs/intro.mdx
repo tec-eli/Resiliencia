@@ -7,7 +7,7 @@ description: Add resiliencia-core and resiliencia-patterns, then wrap your first
 Add `resiliencia-core` and `resiliencia-patterns`, then wrap your first call in a `Retry`.
 
 <div className="section-lede">
-  There's no framework integration and no runtime magic — every pattern is a plain, immutable object you
+  There's no framework integration and no runtime magic — every pattern is a plain, thread-safe object you
   configure once and reuse. This guide covers the two modules you need for that: <code>resiliencia-core</code>{' '}
   (the <code>Resilient</code> contract) and <code>resiliencia-patterns</code> (Retry, Timeout, CircuitBreaker,
   Bulkhead, RateLimiter).
@@ -76,6 +76,12 @@ result or an exception, or `outcome(...)` if you'd rather not deal with exceptio
 
 ```java
 var order = retry.call(() -> api.fetchOrder(orderId));
+```
+
+If the operation returns nothing, use `run(...)`. It behaves the same:
+
+```java
+retry.run(() -> mail.send(message));
 ```
 
 If the last attempt fails, `call` throws the exception of that attempt unchanged, so you catch the same type you

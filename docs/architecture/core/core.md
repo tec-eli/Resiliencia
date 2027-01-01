@@ -6,15 +6,17 @@ These types are the foundation of the entire API. Every pattern depends on them.
 
 ## Resilient
 
-The abstract class extended by every pattern and by Policy. It offers three ways to run an operation:
+The abstract class extended by every pattern and by Policy. It offers four ways to run an operation:
 
 - **`call()`** — runs on the calling thread. Returns the value, or throws.
+- **`run()`** — same as `call()`, for an operation that returns nothing.
 - **`outcome()`** — same as `call()`, but returns a sealed `Outcome` instead of throwing.
 - **`callAsync()`** — same as `call()`, on a new virtual thread. Returns a `CompletableFuture`.
 
 ```java
 public abstract class Resilient {
     public abstract <T, X extends Exception> T call(Operation<T, X> operation) throws X;
+    public final <X extends Exception> void run(VoidOperation<X> operation) throws X;
     public final <T, X extends Exception> Outcome<T> outcome(Operation<T, X> operation);
     public final <T, X extends Exception> CompletableFuture<T> callAsync(Operation<T, X> operation);
 
@@ -24,11 +26,18 @@ public abstract class Resilient {
 
     @FunctionalInterface
     public interface Operation<T, X extends Exception> { T execute() throws X; }
+
+    @FunctionalInterface
+    public interface VoidOperation<X extends Exception> { void execute() throws X; }
 }
 ```
 
-A pattern implements only `call()`. `outcome()` and `callAsync()` are final and built on it, so the three can never
-report the same failure differently.
+A pattern implements only `call()`. The others are final and built on it, so they can never report the same failure
+differently.
+
+`run()` exists because a lambda that returns nothing, such as `() -> mail.send()`, is not an `Operation`. To the pattern
+it is a `call()` that returns `null`, so the `recordOnResult` of a CircuitBreaker never applies to it. `outcome()` and
+`callAsync()` have no such variant: there, the operation has to return `null`.
 
 Any single pattern and any composed Policy are interchangeable as a Resilient — callers do not need to know which they
 hold.
@@ -36,8 +45,9 @@ hold.
 The result type belongs to each call, not to the instance. One CircuitBreaker, Bulkhead or RateLimiter can therefore
 protect every operation of a service, whatever each one returns, and keep a single shared state.
 
-`patternKind()` returns a closed enum (`RETRY, TIMEOUT, CIRCUIT_BREAKER, BULKHEAD, RATE_LIMITER, CUSTOM`) that Policy
-uses to validate composition order. It is distinct from `patternName()`, a label for observability.
+`patternKind()` returns an enum (`RETRY, TIMEOUT, CIRCUIT_BREAKER, BULKHEAD, RATE_LIMITER, CUSTOM`) that Policy uses to
+validate composition order. Users cannot add values, but a minor version can, together with a new pattern. It is distinct
+from `patternName()`, a label for observability.
 
 `hasOwnDeadline()` tells Policy whether a pattern that retries has a limit for all its attempts together, so that a
 Timeout around it needs no warning. Retry overrides it (see `retry.md`), and Policy answers for the patterns it
@@ -48,7 +58,7 @@ contains. Timeout returns false on purpose: inside a Retry it limits each attemp
 `X` is the checked exception the operation can throw, and `call()` declares the same one. A lambda that throws none
 needs no `try`, and an `IOException` reaches the caller typed, also through a Policy.
 
-The type is only visible in `call()`. `outcome()` and `callAsync()` carry the exception as a `Throwable`.
+The type is only visible in `call()` and `run()`. `outcome()` and `callAsync()` carry the exception as a `Throwable`.
 
 **Accepted cost:** an operation that throws two unrelated checked exceptions is inferred as `Exception`.
 
@@ -202,7 +212,9 @@ listener shared by several patterns does not need to check each type.
 Every pattern exposes `events()`. Its behavior is the same in all of them:
 
 - Listeners run synchronously, on the thread that emits the event.
-- An `Exception` thrown by a listener is logged and ignored. It never affects the call or the other listeners.
+- An `Exception` thrown by a listener is logged and ignored. It never affects the call or the other listeners. The log
+  has the type of the event and the name of the pattern, but not the failure of the operation, which can contain personal
+  data.
 - `subscribe` and `close` can be called from any thread, also while calls are running.
 - `close()` removes only that subscription. Subscribing the same listener twice delivers each event twice.
 
@@ -250,6 +262,7 @@ operations must be able to throw them.
 | An interface with default methods                    | Any implementation could override `outcome()` and break the contract                   |
 | `Outcome.TimedOut`                                   | A second way of saying `Failure(ResilientTimeoutException)`                            |
 | A type parameter on the instance (`Resilient<T>`)    | Splits the state of a stateful pattern per result type                                 |
+| A second `call()` for operations that return nothing | `call(api::fetch)` would stop compiling when `fetch` has overloads                     |
 | Events as records                                    | Each new field would break constructors and record patterns                            |
 
 **Accepted costs:** a custom pattern has to extend `Resilient`, and the number of attempts is only available in events.

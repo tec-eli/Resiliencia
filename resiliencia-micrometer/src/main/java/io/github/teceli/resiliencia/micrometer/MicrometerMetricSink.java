@@ -23,6 +23,9 @@ public final class MicrometerMetricSink implements MetricSink {
 
     private final MeterRegistry registry;
 
+    /**
+     * Records in the given registry.
+     */
     public MicrometerMetricSink(MeterRegistry registry) {
         this.registry = Objects.requireNonNull(registry, "registry must not be null");
     }

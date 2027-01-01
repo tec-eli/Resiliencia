@@ -100,10 +100,10 @@ time series in Micrometer.
 
 <div className="detail-block">
 
-## Naming convention
+## All the metrics
 
 Metrics are dot-namespaced as `resilience.<pattern>.<metric>` — the separator both Micrometer and
-OTel already use natively. A few examples:
+OTel already use natively. These are all of them:
 
 <div className="table-scroll">
 <table className="bom-table">
@@ -111,16 +111,36 @@ OTel already use natively. A few examples:
     <tr><th>metric</th><th>type</th><th>notes</th></tr>
   </thead>
   <tbody>
-    <tr><td>resilience.retry.failed_attempts</td><td>counter</td><td>one per failed attempt</td></tr>
-    <tr><td>resilience.retry.success</td><td>counter</td><td>one per successful call</td></tr>
-    <tr><td>resilience.circuitbreaker.state</td><td>gauge</td><td>current phase</td></tr>
-    <tr><td>resilience.circuitbreaker.calls</td><td>timer</td><td>tag: successful</td></tr>
-    <tr><td>resilience.bulkhead.active_calls</td><td>gauge</td><td>current permits in use</td></tr>
-    <tr><td>resilience.ratelimiter.remaining_permits</td><td>gauge</td><td>—</td></tr>
-    <tr><td>resilience.policy.validation_warnings</td><td>counter</td><td>tags: outer, inner</td></tr>
+    <tr><td>resilience.retry.failed_attempts</td><td>counter</td><td>one per failed attempt. Tag: cause</td></tr>
+    <tr><td>resilience.retry.succeeded</td><td>counter</td><td>one per successful call</td></tr>
+    <tr><td>resilience.retry.exhausted</td><td>counter</td><td>calls that ran out of attempts. Tag: cause</td></tr>
+    <tr><td>resilience.retry.not_retryable</td><td>counter</td><td>calls whose failure is not retried. Tag: cause</td></tr>
+    <tr><td>resilience.retry.interrupted</td><td>counter</td><td>calls cancelled by an interrupt. Tag: cause</td></tr>
+    <tr><td>resilience.timeout.duration</td><td>timer</td><td>calls that finished in time</td></tr>
+    <tr><td>resilience.timeout.failed</td><td>counter</td><td>calls that failed before the limit. Tag: cause</td></tr>
+    <tr><td>resilience.timeout.timed_out</td><td>counter</td><td>calls that reached the limit</td></tr>
+    <tr><td>resilience.timeout.abandoned</td><td>counter</td><td>operations that finished after the limit. Tag: outcome (SUCCEEDED, FAILED)</td></tr>
+    <tr><td>resilience.circuitbreaker.state</td><td>gauge</td><td>0 is Closed, 1 is Open and 2 is HalfOpen</td></tr>
+    <tr><td>resilience.circuitbreaker.failure_rate</td><td>gauge</td><td>from 0 to 1</td></tr>
+    <tr><td>resilience.circuitbreaker.transitions</td><td>counter</td><td>tags: to (OPEN, HALF_OPEN, CLOSED) and reason, which is NONE unless the circuit opens</td></tr>
+    <tr><td>resilience.circuitbreaker.closed_test_calls</td><td>counter</td><td>successful test calls that closed the circuit</td></tr>
+    <tr><td>resilience.circuitbreaker.calls</td><td>timer</td><td>tag: outcome (SUCCEEDED, FAILED)</td></tr>
+    <tr><td>resilience.circuitbreaker.rejected</td><td>counter</td><td>calls that never ran. Tag: phase (OPEN, HALF_OPEN)</td></tr>
+    <tr><td>resilience.bulkhead.active_calls</td><td>gauge</td><td>permits in use</td></tr>
+    <tr><td>resilience.bulkhead.calls</td><td>counter</td><td>tag: outcome (PERMITTED, REJECTED)</td></tr>
+    <tr><td>resilience.ratelimiter.remaining_permits</td><td>gauge</td><td>permits left in the current window</td></tr>
+    <tr><td>resilience.ratelimiter.calls</td><td>counter</td><td>tag: outcome (PERMITTED, REJECTED)</td></tr>
+    <tr><td>resilience.policy.validation_warnings</td><td>counter</td><td>tags: outer, inner. It has no name tag</td></tr>
   </tbody>
 </table>
 </div>
+
+The `cause` tag is off by default. To turn it on, pass the exception types you want to tell apart. Any other exception
+is reported as `other`:
+
+```java
+var metrics = new ResilienceMetrics(sink, Set.of(IOException.class, ResilientTimeoutException.class));
+```
 
 A broken backend never breaks the call it's observing — a failure inside the sink is caught,
 logged at `WARN`, and the protected call proceeds unaffected.

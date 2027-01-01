@@ -19,6 +19,7 @@ beta.1, with examples.
 - One pattern instance can protect calls that return different types, such as a single `CircuitBreaker` for a whole
   service
 - Operations can throw checked exceptions, and `call` declares them
+- `run`, for operations that return nothing: `retry.run(() -> mail.send(message))`
 - `RejectedException`, to handle every rejection with one `catch`, and `CancelledException`, for interrupted calls
 - Listeners can be added and removed while a pattern is in use, with `events().subscribe(listener)`
 - `CircuitBreaker.failureRate()`, `Bulkhead.activeCalls()` and `RateLimiter.remainingPermits()`, to read the current
@@ -44,6 +45,7 @@ Everything in this section can break code written for beta.1.
 - A `null` operation always throws `NullPointerException`, and never counts as a failed call
 - `RateLimiterException` is now `RateLimitExceededException`, and its `estimatedWait()` tells how long until the next
   window. Its constructor takes it last
+- `openSince()` of `CircuitBreakerOpenException` is now `openedAt()`, as in `CircuitState.Open`
 - `InvalidPolicyException` extends `RuntimeException`, because it reports a mistake in the code. Its message also has the
   suggested fix
 
@@ -54,6 +56,8 @@ Everything in this section can break code written for beta.1.
 - `jitterFactor()` of `Retry` is now `jitter()`, like `withJitter`
 - `withRecordOn` and `withIgnoreOn` only take `Exception` types, because an `Error` was never matched against them: it
   always counts as a failure
+- The predicate of `withShouldRetry` receives an `Exception` instead of a `Throwable`, because an `Error` was never
+  retried
 - `CircuitBreaker` rejects a null or negative `waitDurationInOpenState` or `slowCallDurationThreshold`
 
 **Policy**
@@ -63,10 +67,12 @@ Everything in this section can break code written for beta.1.
 - The same instance can't be twice in a `Policy`. Each call took two permits from it, and a `CircuitBreaker` might
   never close again. Two instances of the same pattern are still valid
 - `Retry` around `CircuitBreaker` is valid, and `Bulkhead` around `CircuitBreaker` or `RateLimiter` is only a warning
+- `Bulkhead` around `Retry` is a warning, because the call keeps its permit while it waits to retry
 - A `Timeout` directly around another `Timeout` is a warning, because only the shorter one has any effect
 - If a `Timeout` expires while the call still waits for its first permit, you get the rejection of the `Bulkhead` or
   `RateLimiter`, and the operation never runs
 - A `Timeout` that does not cancel the operation still ends a wait for a permit, and starts no more retries
+- `Policy.patternName()` is `policy` instead of `custom`
 
 **Events**
 - `events().subscribe(listener)` replaces `withListener`, and a listener is a `Consumer`
@@ -80,11 +86,14 @@ Everything in this section can break code written for beta.1.
 **Metrics**
 - `new ResilienceMetrics(sink).bind(pattern)` connects a pattern, with a `MicrometerMetricSink` or an
   `OpenTelemetryMetricSink`
-- `resilience.retry.attempts` is now `resilience.retry.failed_attempts`, which is what it always counted, and
-  `resilience.retry.rejected` is now `resilience.retry.not_retryable`. The other names are the same
+- `resilience.retry.attempts` is now `resilience.retry.failed_attempts`, which is what it always counted,
+  `resilience.retry.rejected` is now `resilience.retry.not_retryable`, and `resilience.retry.success` is now
+  `resilience.retry.succeeded`. The other names are the same
 - `bind` returns a `Subscription`. Close it to disconnect a pattern that you replace or stop using
 - OpenTelemetry durations are in seconds instead of milliseconds, with the same names. Update your alerts
 - `DurationInstrumentationMode.DETAILED` needs OpenTelemetry 1.32 or later
+- The `successful` tag of `resilience.circuitbreaker.calls` is now `outcome`, like in the other metrics. Its values are
+  `SUCCEEDED` and `FAILED` instead of `true` and `false`
 - The `cause` tag has the full class name, such as `java.io.IOException`
 - Every `resilience.circuitbreaker.transitions` has a `reason` tag, which is `NONE` for `HALF_OPEN` and `CLOSED`
 
@@ -112,12 +121,14 @@ Everything in this section can break code written for beta.1.
 - A `recordOnResult` predicate that throws a `Throwable` that is neither an `Exception` nor an `Error` no longer leaves the
   circuit stuck in HalfOpen
 - An `Error` thrown by a listener no longer records a call twice or leaves the circuit stuck in HalfOpen
+- A large `slidingWindowSize` no longer makes every call slower
 
 **Retry**
 - `UncheckedIOException` is retried by default, like `IOException`
 - Jitter keeps spreading out the waits once they reach `maxDelay`. Before, half of them were exactly `maxDelay`
 - It no longer waits for an attempt that could not start before the overall deadline
 - A very long overall deadline no longer makes `outcome` throw
+- An `Error` of the operation is reported in the events and the metrics, so the call is no longer missing from them
 
 **Timeout, Bulkhead and RateLimiter**
 - `Timeout` logs an `Error` that the operation throws after the limit, which used to be lost
@@ -132,12 +143,14 @@ Everything in this section can break code written for beta.1.
 - Prometheus no longer loses the transitions of a circuit to `HALF_OPEN` and `CLOSED` with Micrometer 1.16 and earlier
 - A version of the metrics library that lacks a class or a method no longer breaks the calls. It is logged instead
 - Gauges exist as soon as a pattern is bound, and always have its current value
+- With OpenTelemetry, a gauge that fails no longer hides the ones of other patterns
 - Two `ResilienceMetrics` can share a Micrometer registry. Closing one does not remove the gauges of the other
 - Pattern names that are not static can no longer exhaust the memory of the metrics backend: after 10,000 combinations
   of metric and tags, new ones are dropped
 - `ManualClock` no longer fails when it advances by a very long duration
 
 **Every module**
+- When a listener fails, the log no longer has the exception message of your operation, which could contain personal data
 - The jars include the license
 - An operation that throws a `Throwable` that is neither an `Exception` nor an `Error`, which Kotlin or Scala can do, no
   longer leaves a `callAsync` future waiting forever

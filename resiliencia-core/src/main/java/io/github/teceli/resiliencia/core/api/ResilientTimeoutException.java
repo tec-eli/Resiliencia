@@ -18,6 +18,8 @@ public final class ResilientTimeoutException extends ResilientException {
     private final Duration timeout;
 
     /**
+     * An expired limit, with a message that names the instance and the limit.
+     *
      * @param name    the name of the pattern instance whose limit passed
      * @param timeout the configured limit
      */

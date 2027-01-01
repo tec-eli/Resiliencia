@@ -26,16 +26,40 @@ public final class RateLimitExceededException extends RejectedException {
     private final Duration maxWait;
     private final Duration estimatedWait;
 
+    /**
+     * A rejection by a rate limiter without permits left.
+     *
+     * @param name          the name of the rate limiter
+     * @param limit         the number of calls permitted per window
+     * @param period        the window length
+     * @param maxWait       the configured maximum wait for a permit
+     * @param estimatedWait how long until the next window opens
+     */
     public RateLimitExceededException(String name, int limit, Duration period, Duration maxWait,
                                       Duration estimatedWait) {
-        super(name, "Rate limiter '" + Objects.requireNonNull(name, "name must not be null") + "' exceeded: "
+        this("Rate limiter '" + Objects.requireNonNull(name, "name must not be null") + "' exceeded: "
                 + limit + " calls per " + Objects.requireNonNull(period, "period must not be null")
                 + (Objects.requireNonNull(maxWait, "maxWait must not be null").isZero()
-                        ? "" : ", no permit became available (maximum wait " + maxWait + ")"));
+                        ? "" : ", no permit became available (maximum wait " + maxWait + ")"),
+                name, limit, period, maxWait, estimatedWait);
+    }
+
+    private RateLimitExceededException(String message, String name, int limit, Duration period, Duration maxWait,
+                                       Duration estimatedWait) {
+        super(name, message);
         this.limit = limit;
         this.period = period;
         this.maxWait = maxWait;
         this.estimatedWait = Objects.requireNonNull(estimatedWait, "estimatedWait must not be null");
+    }
+
+    /** The maximum wait did not pass, so the message must not blame it. */
+    static RateLimitExceededException whenTimeoutExpired(String name, int limit, Duration period, Duration maxWait,
+                                                         Duration estimatedWait) {
+        return new RateLimitExceededException(
+                "Rate limiter '" + name + "' gave the call no permit before a timeout around it expired (limit of "
+                        + limit + " calls per " + period + ")",
+                name, limit, period, maxWait, estimatedWait);
     }
 
     /**

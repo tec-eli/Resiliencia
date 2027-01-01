@@ -43,6 +43,10 @@ This also applies when `shouldRetry` covers rejections and the attempts run out.
 Only `IOException` and `UncheckedIOException`, and their subclasses, which are assumed to be transient. Anything else is
 assumed to be permanent, since retrying a bug only delays the report. The cause chain is not inspected.
 
+The predicate receives an `Exception`, and not a `Throwable`, because an `Error` is never retried: it means that the JVM
+or the code is broken, and another attempt would not help. It is still reported with `AttemptFailed` and `NotRetryable`,
+so that the metrics count the call.
+
 `withShouldRetry` replaces the default entirely, so a custom predicate must still match I/O failures if they should be
 retried.
 
@@ -120,7 +124,7 @@ Every `RetryEvent` carries the timestamp and `name()`.
 | `AttemptFailed` | An attempt failed                                           | `attempt`, `failure`   |
 | `Succeeded`     | The call succeeded                                          | `attempt`              |
 | `Exhausted`     | No attempts left, or a deadline was reached                 | `attempt`, `failure`   |
-| `NotRetryable`  | `shouldRetry` declined the exception                        | `attempt`, `failure`   |
+| `NotRetryable`  | `shouldRetry` declined the exception, or it was an `Error`  | `attempt`, `failure`   |
 | `Interrupted`   | The call was cancelled during an attempt or a backoff       | `attempt`, `failure`   |
 
 `attempt()` is the number of the attempt the event refers to, starting at 1. In every event but `AttemptFailed` it is

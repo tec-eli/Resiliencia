@@ -16,6 +16,12 @@ public abstract non-sealed class RejectedException extends ResilientException {
 
     private final String name;
 
+    /**
+     * A rejection by the given pattern instance.
+     *
+     * @param name    the name of the pattern instance that rejected the call
+     * @param message why it was rejected
+     */
     protected RejectedException(String name, String message) {
         super(message);
         this.name = Objects.requireNonNull(name, "name must not be null");

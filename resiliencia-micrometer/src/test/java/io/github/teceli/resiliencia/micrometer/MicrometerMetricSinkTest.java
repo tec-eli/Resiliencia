@@ -128,7 +128,7 @@ class MicrometerMetricSinkTest {
         circuitBreaker.call(() -> "done");
 
         assertThat(registry.get("resilience.circuitbreaker.state").tag("name", "orders").gauge().value()).isZero();
-        assertThat(registry.get("resilience.circuitbreaker.calls").tag("successful", "true").timer().count())
+        assertThat(registry.get("resilience.circuitbreaker.calls").tag("outcome", "SUCCEEDED").timer().count())
                 .isEqualTo(1);
     }
 

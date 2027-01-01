@@ -8,8 +8,8 @@ resilience behavior itself — no Retry, no CircuitBreaker, nothing pattern-spec
 
 ## Scope
 
-- `Resilient` — the abstract class every pattern and `Policy` extend. They implement `call()`; `callAsync()` and
-  `outcome()` are final and built on it, so the three always report the same failure.
+- `Resilient` — the abstract class every pattern and `Policy` extend. They implement `call()`; `run()`,
+  `callAsync()` and `outcome()` are final and built on it, so they always report the same failure.
 - `Outcome<T>` — sealed result type with two variants, `Success` and `Failure`. A `Failure` carries exactly what `call()`
   would have thrown.
 - `ResilientException` — sealed root of the exceptions that the library decides: a rejection, an expired deadline or a

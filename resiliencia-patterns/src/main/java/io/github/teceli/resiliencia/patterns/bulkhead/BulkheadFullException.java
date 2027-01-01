@@ -23,13 +23,33 @@ public final class BulkheadFullException extends RejectedException {
     private final int maxConcurrentCalls;
     private final Duration maxWait;
 
+    /**
+     * A rejection by a full bulkhead.
+     *
+     * @param name               the name of the bulkhead
+     * @param maxConcurrentCalls the concurrency limit that was reached
+     * @param maxWait            the configured maximum wait for a permit
+     */
     public BulkheadFullException(String name, int maxConcurrentCalls, Duration maxWait) {
-        super(name, "Bulkhead '" + Objects.requireNonNull(name, "name must not be null") + "' is full: "
+        this("Bulkhead '" + Objects.requireNonNull(name, "name must not be null") + "' is full: "
                 + maxConcurrentCalls + " concurrent calls in flight"
                 + (Objects.requireNonNull(maxWait, "maxWait must not be null").isZero()
-                        ? "" : ", no permit became available (maximum wait " + maxWait + ")"));
+                        ? "" : ", no permit became available (maximum wait " + maxWait + ")"),
+                name, maxConcurrentCalls, maxWait);
+    }
+
+    private BulkheadFullException(String message, String name, int maxConcurrentCalls, Duration maxWait) {
+        super(name, message);
         this.maxConcurrentCalls = maxConcurrentCalls;
         this.maxWait = maxWait;
+    }
+
+    /** The maximum wait did not pass, so the message must not blame it. */
+    static BulkheadFullException whenTimeoutExpired(String name, int maxConcurrentCalls, Duration maxWait) {
+        return new BulkheadFullException(
+                "Bulkhead '" + name + "' gave the call no permit before a timeout around it expired (limit of "
+                        + maxConcurrentCalls + " concurrent calls)",
+                name, maxConcurrentCalls, maxWait);
     }
 
     /**

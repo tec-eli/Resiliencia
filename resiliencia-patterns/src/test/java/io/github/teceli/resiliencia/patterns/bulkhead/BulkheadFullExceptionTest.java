@@ -33,5 +33,6 @@ class BulkheadFullExceptionTest {
         assertThat(exception.name()).isEqualTo("bulkhead");
         assertThat(exception.maxConcurrentCalls()).isEqualTo(3);
         assertThat(exception.maxWait()).isEqualTo(Duration.ofMillis(50));
+        assertThat(exception).hasMessageContaining("maximum wait PT0.05S");
     }
 }

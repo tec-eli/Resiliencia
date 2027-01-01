@@ -1,6 +1,7 @@
 package io.github.teceli.resiliencia.compose;
 
 import io.github.teceli.resiliencia.core.api.Outcome;
+import io.github.teceli.resiliencia.core.api.PatternKind;
 import io.github.teceli.resiliencia.core.api.Resilient;
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreaker;
 import io.github.teceli.resiliencia.patterns.retry.Retry;
@@ -30,6 +31,32 @@ class PolicyTest {
 
         assertThat(text).isEqualTo("a");
         assertThat(number).isEqualTo(1);
+    }
+
+    @Test
+    void should_identifyItselfAsAPolicy_when_patternNameAndKindQueried() {
+        var policy = Policy.compose(Retry.of("retry"));
+
+        assertThat(policy.patternName()).isEqualTo("policy");
+        assertThat(policy.patternKind()).isEqualTo(PatternKind.CUSTOM);
+    }
+
+    @Test
+    void should_goThroughEveryPattern_when_operationReturnsNothing() {
+        var attempts = new AtomicInteger();
+        var retry = Retry.of("retry", RetryConfig.defaults()
+                .withInitialDelay(Duration.ofMillis(1))
+                .withShouldRetry(e -> true));
+        var breaker = CircuitBreaker.of("breaker");
+
+        Policy.compose(retry).and(breaker).run(() -> {
+            if (attempts.incrementAndGet() < 2) {
+                throw new IllegalStateException("boom");
+            }
+        });
+
+        assertThat(attempts).hasValue(2);
+        assertThat(breaker.failureRate()).isEqualTo(0.5);
     }
 
     @Test

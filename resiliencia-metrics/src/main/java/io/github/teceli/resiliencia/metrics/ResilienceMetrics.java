@@ -70,6 +70,8 @@ public final class ResilienceMetrics {
     private static final String NO_REASON = "NONE";
     private static final String PERMITTED = "PERMITTED";
     private static final String REJECTED = "REJECTED";
+    private static final String SUCCEEDED = "SUCCEEDED";
+    private static final String FAILED = "FAILED";
 
     private final MetricSink sink;
     private final Set<Class<? extends Throwable>> causeAllowlist;
@@ -102,6 +104,8 @@ public final class ResilienceMetrics {
     }
 
     /**
+     * Reports the attempts and the final result of each call.
+     *
      * @return closing it stops recording the metrics of this pattern
      */
     public Subscription bind(Retry retry) {
@@ -110,6 +114,8 @@ public final class ResilienceMetrics {
     }
 
     /**
+     * Reports how long the calls take, and the ones that fail or time out.
+     *
      * @return closing it stops recording the metrics of this pattern
      */
     public Subscription bind(Timeout timeout) {
@@ -118,6 +124,8 @@ public final class ResilienceMetrics {
     }
 
     /**
+     * Reports the state, the failure rate, the calls and the transitions.
+     *
      * @return closing it stops recording the metrics of this pattern and removes its gauges
      */
     public Subscription bind(CircuitBreaker circuitBreaker) {
@@ -130,6 +138,8 @@ public final class ResilienceMetrics {
     }
 
     /**
+     * Reports the active calls, and the ones let through or rejected.
+     *
      * @return closing it stops recording the metrics of this pattern and removes its gauge
      */
     public Subscription bind(Bulkhead bulkhead) {
@@ -140,6 +150,8 @@ public final class ResilienceMetrics {
     }
 
     /**
+     * Reports the permits left, and the calls let through or rejected.
+     *
      * @return closing it stops recording the metrics of this pattern and removes its gauge
      */
     public Subscription bind(RateLimiter rateLimiter) {
@@ -170,7 +182,7 @@ public final class ResilienceMetrics {
             case RetryEvent.AttemptFailed e ->
                     count("resilience.retry.failed_attempts", tagsWithCause(e.name(), e.failure()));
             case RetryEvent.Succeeded e ->
-                    count("resilience.retry.success", Map.of(TAG_NAME, e.name()));
+                    count("resilience.retry.succeeded", Map.of(TAG_NAME, e.name()));
             case RetryEvent.Exhausted e ->
                     count("resilience.retry.exhausted", tagsWithCause(e.name(), e.failure()));
             case RetryEvent.NotRetryable e ->
@@ -190,9 +202,9 @@ public final class ResilienceMetrics {
             case TimeoutEvent.TimedOut e ->
                     count("resilience.timeout.timed_out", Map.of(TAG_NAME, e.name()));
             case TimeoutEvent.AbandonedWorkerSucceeded e ->
-                    count("resilience.timeout.abandoned", Map.of(TAG_NAME, e.name(), TAG_OUTCOME, "SUCCEEDED"));
+                    count("resilience.timeout.abandoned", Map.of(TAG_NAME, e.name(), TAG_OUTCOME, SUCCEEDED));
             case TimeoutEvent.AbandonedWorkerFailed e ->
-                    count("resilience.timeout.abandoned", Map.of(TAG_NAME, e.name(), TAG_OUTCOME, "FAILED"));
+                    count("resilience.timeout.abandoned", Map.of(TAG_NAME, e.name(), TAG_OUTCOME, FAILED));
             default -> { /* an event without a metric */ }
         }
     }
@@ -215,7 +227,7 @@ public final class ResilienceMetrics {
             }
             case CircuitBreakerEvent.CallRecorded e ->
                     time("resilience.circuitbreaker.calls",
-                            Map.of(TAG_NAME, e.name(), "successful", String.valueOf(e.successful())), e.elapsed());
+                            Map.of(TAG_NAME, e.name(), TAG_OUTCOME, e.successful() ? SUCCEEDED : FAILED), e.elapsed());
             case CircuitBreakerEvent.Rejected e ->
                     count("resilience.circuitbreaker.rejected",
                             Map.of(TAG_NAME, e.name(), "phase", e.phase().name()));

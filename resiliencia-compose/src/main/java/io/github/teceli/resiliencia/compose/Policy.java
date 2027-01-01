@@ -64,6 +64,12 @@ public final class Policy extends Resilient {
                     "Compose RateLimiter before Bulkhead, e.g. Policy.compose(rateLimiter).and(bulkhead), or "
                             + "use Policy.useOptimumOrder(...)",
                     NEVER_SUPPRESS),
+            new OrderingRule(PatternKind.BULKHEAD, PatternKind.RETRY, OrderingRule.Severity.WARN,
+                    "Bulkhead wraps Retry: a call keeps its permit while it waits to retry, so a few failing calls "
+                            + "can fill the Bulkhead without doing anything",
+                    "Compose Retry before Bulkhead, e.g. Policy.compose(retry).and(bulkhead), or use "
+                            + "Policy.useOptimumOrder(...)",
+                    NEVER_SUPPRESS),
             new OrderingRule(PatternKind.TIMEOUT, PatternKind.RETRY, OrderingRule.Severity.WARN,
                     "Timeout wraps Retry: the limit covers all the attempts and waits together, so the retry "
                             + "loop can be cut off in the middle",
@@ -242,6 +248,11 @@ public final class Policy extends Resilient {
 
     private static List<Resilient> flatten(Resilient pattern) {
         return pattern instanceof Policy nested ? nested.patterns : List.of(pattern);
+    }
+
+    @Override
+    public String patternName() {
+        return "policy";
     }
 
     /**
