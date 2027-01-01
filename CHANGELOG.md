@@ -89,6 +89,8 @@ Everything in this section can break code written for beta.1.
 - `recordOn` and `ignoreOn` work when the circuit wraps a `Retry`
 - Exceptions in `ignoreOn` no longer count as successful calls
 - With `recordOn` set, a call cut off by an outer `Timeout` no longer counts as successful
+- A `recordOnResult` predicate that throws a `Throwable` that is neither an `Exception` nor an `Error` no longer leaves the
+  circuit stuck in HalfOpen
 - An `Error` thrown by a listener no longer records a call twice or leaves the circuit stuck in HalfOpen
 
 **Retry**

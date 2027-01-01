@@ -191,15 +191,15 @@ public final class CircuitBreaker extends Resilient {
 
     /**
      * Records a call whose operation returned normally, as a failure only if {@code recordOnResult}
-     * says so. A predicate throwing an {@code Error} is treated as {@code false}, the same as one
-     * throwing an {@code Exception}: the call is still recorded as successful, resolving any
-     * HalfOpen permit it holds, before the {@code Error} propagates.
+     * says so. A predicate throwing an {@code Error}, or any other {@code Throwable} that is not an
+     * {@code Exception}, is treated as {@code false}, the same as one throwing an {@code Exception}: the
+     * call is still recorded as successful, resolving any HalfOpen permit it holds, before it propagates.
      */
     private void recordSuccessfulCall(StateSlot admittedBy, Object result, long startNanos) {
         boolean failed;
         try {
             failed = testRecordOnResult(result);
-        } catch (Error e) {
+        } catch (Throwable e) {
             recordOutcome(admittedBy, false, startNanos);
             throw e;
         }

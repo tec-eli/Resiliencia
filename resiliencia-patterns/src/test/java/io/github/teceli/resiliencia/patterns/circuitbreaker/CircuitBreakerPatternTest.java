@@ -911,6 +911,23 @@ class CircuitBreakerPatternTest {
     }
 
     @Test
+    void should_resolveHalfOpenPermitAndClose_when_recordOnResultThrowsThrowableThatIsNotAnException() {
+        var clock = new ManualClock();
+        var boom = new Throwable("boom");
+        var circuitBreaker = openCircuit(CircuitBreaker.of("test", baseConfig(clock)
+                .withPermittedCallsInHalfOpenState(1)
+                .withRecordOnResult(String.class, result -> {
+                    throw Failures.<RuntimeException>rethrow(boom);
+                })));
+        clock.advance(WAIT_DURATION);
+
+        var thrown = assertThrows(Throwable.class, () -> circuitBreaker.call(() -> "done"));
+
+        assertThat(thrown).isSameAs(boom);
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Closed.class);
+    }
+
+    @Test
     void should_countErrorTowardFailureRate_when_thrownWhileClosed() {
         // An Error is never wrapped into Outcome, but it is still recorded into the sliding
         // window as a failed call. This

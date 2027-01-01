@@ -182,8 +182,8 @@ In the recommended order, the breaker sits inside Retry and outside Timeout, so 
 A result predicate (`recordOnResult`) can also record a failure based on the return value, even if no exception was
 thrown. A predicate that throws is treated as returning `false`: the call is recorded as successful, so a broken
 predicate never turns a successful call into a reported failure. If the predicate throws an `Exception`, it is
-logged as a warning. If it throws an `Error`, the call is recorded as successful first and the `Error` then
-propagates.
+logged as a warning. If it throws an `Error`, or any other `Throwable` that is not an `Exception`, the call is
+recorded as successful first and what it threw then propagates.
 
 The result predicate is configured with the result type it applies to, `withRecordOnResult(Response.class, r ->
 r.status() >= 500)`, because one circuit can protect calls with different result types. A result of any other type, or
