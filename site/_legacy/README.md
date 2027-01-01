@@ -11,15 +11,16 @@ The rest (`index.html`, `patterns/` and `assets/`) is kept for reference and is 
 
 The Javadoc is not committed. Every deploy generates it from the source. `resiliencia-stress` and `resiliencia-examples`
 are excluded: both fail `javadoc:aggregate` on a JPMS module-path conflict, and neither is part of the public API.
+`resiliencia-spring` is excluded too, because it is not published yet.
 
 ```bash
 # from the repository root
-mvn -pl '!resiliencia-stress,!resiliencia-examples' javadoc:aggregate -Dstylesheetfile="$(pwd)/site/_legacy/resiliencia-javadoc.css"
+mvn -pl '!resiliencia-stress,!resiliencia-examples,!resiliencia-spring' javadoc:aggregate -Dstylesheetfile="$(pwd)/site/_legacy/resiliencia-javadoc.css"
 ```
 
 ```powershell
 # from the repository root (PowerShell)
-mvn -pl '!resiliencia-stress,!resiliencia-examples' javadoc:aggregate "-Dstylesheetfile=$PWD\site\_legacy\resiliencia-javadoc.css"
+mvn -pl '!resiliencia-stress,!resiliencia-examples,!resiliencia-spring' javadoc:aggregate "-Dstylesheetfile=$PWD\site\_legacy\resiliencia-javadoc.css"
 ```
 
 The output is in `target/reports/apidocs/`. Maven does not notice a change in the stylesheet alone, so delete that folder

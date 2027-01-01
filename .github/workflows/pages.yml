@@ -30,7 +30,7 @@ jobs:
 
       - name: Generate aggregated Javadoc
         run: |
-          mvn -B -pl '!resiliencia-stress,!resiliencia-examples' \
+          mvn -B -pl '!resiliencia-stress,!resiliencia-examples,!resiliencia-spring' \
             javadoc:aggregate \
             -Dstylesheetfile="${{ github.workspace }}/site/_legacy/resiliencia-javadoc.css"
 
