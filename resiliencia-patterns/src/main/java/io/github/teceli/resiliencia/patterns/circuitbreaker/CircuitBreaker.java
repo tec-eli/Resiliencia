@@ -172,7 +172,8 @@ public final class CircuitBreaker extends Resilient {
             if (isIgnored(e) || (interrupted && !DeadlineScope.isExpired())) {
                 releaseHalfOpenPermit(admittedBy);
             } else {
-                recordOutcome(admittedBy, isFailure(e), startNanos);
+                // The exception of an expired deadline is only the interruption, so recordOn can't judge it.
+                recordOutcome(admittedBy, interrupted || isFailure(e), startNanos);
             }
             if (interrupted) {
                 throw Failures.cancelled(e);

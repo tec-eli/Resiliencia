@@ -10,8 +10,11 @@ import io.github.teceli.resiliencia.patterns.timeout.Timeout;
 import io.github.teceli.resiliencia.patterns.timeout.TimeoutConfig;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -55,6 +58,31 @@ class PolicyCancellationTest {
         policy.outcome(() -> blockUntilInterrupted(new CountDownLatch(1)));
 
         assertThat(opened.await(5, TimeUnit.SECONDS)).isTrue();
+    }
+
+    @Test
+    void should_reopenCircuit_when_outerTimeoutInterruptsATestCallThatRecordOnDoesNotCover()
+            throws InterruptedException {
+        var reasons = new LinkedBlockingQueue<CircuitBreakerEvent.Reason>();
+        var circuitBreaker = CircuitBreaker.of("breaker", CircuitBreakerConfig.defaults()
+                .withSlidingWindowSize(1)
+                .withPermittedCallsInHalfOpenState(1)
+                .withWaitDurationInOpenState(Duration.ZERO)
+                .withRecordOn(List.of(IOException.class)));
+        circuitBreaker.events().subscribe(event -> {
+            if (event instanceof CircuitBreakerEvent.Opened opened) {
+                reasons.add(opened.reason());
+            }
+        });
+        circuitBreaker.outcome(() -> {
+            throw new IOException("down");
+        });
+        assertThat(reasons.poll(5, TimeUnit.SECONDS)).isEqualTo(CircuitBreakerEvent.Reason.FAILURE_RATE_EXCEEDED);
+        var policy = Policy.compose(Timeout.of("timeout", TimeoutConfig.of(SHORT))).and(circuitBreaker);
+
+        policy.outcome(() -> blockUntilInterrupted(new CountDownLatch(1)));
+
+        assertThat(reasons.poll(5, TimeUnit.SECONDS)).isEqualTo(CircuitBreakerEvent.Reason.TEST_CALL_FAILED);
     }
 
     private static CircuitBreaker breakerSignalling(CountDownLatch opened) {

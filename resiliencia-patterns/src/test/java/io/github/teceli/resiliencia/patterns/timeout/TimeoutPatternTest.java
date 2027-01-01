@@ -270,6 +270,42 @@ class TimeoutPatternTest {
     }
 
     @Test
+    void should_logErrorWithoutEvents_when_operationThrowsOneAfterItsCallerIsCancelled() throws InterruptedException {
+        var timeout = Timeout.of("payments", TimeoutConfig.of(GENEROUS_TIMEOUT));
+        var events = Collections.synchronizedList(new ArrayList<TimeoutEvent>());
+        timeout.events().subscribe(events::add);
+        var worker = new AtomicReference<Thread>();
+        var operationStarted = new CountDownLatch(1);
+        var releaseOperation = new CountDownLatch(1);
+        var outcome = new AtomicReference<Outcome<String>>();
+        var original = System.err;
+        var log = new ByteArrayOutputStream();
+        System.setErr(new PrintStream(log, true, StandardCharsets.UTF_8));
+
+        try {
+            var caller = Thread.ofVirtual().start(() -> outcome.set(timeout.outcome(() -> {
+                worker.set(Thread.currentThread());
+                operationStarted.countDown();
+                awaitUninterruptibly(releaseOperation);
+                throw new OutOfMemoryError("late error");
+            })));
+            assertThat(operationStarted.await(5, TimeUnit.SECONDS)).isTrue();
+            caller.interrupt();
+            assertThat(caller.join(Duration.ofSeconds(5))).isTrue();
+            releaseOperation.countDown();
+            assertThat(worker.get().join(Duration.ofSeconds(5))).isTrue();
+        } finally {
+            System.setErr(original);
+        }
+
+        assertThat(outcome.get()).isInstanceOfSatisfying(Outcome.Failure.class, failure ->
+                assertThat(failure.cause()).isInstanceOf(CancelledException.class));
+        assertThat(log.toString(StandardCharsets.UTF_8))
+                .contains("ERROR", "'payments'", "after its caller was cancelled", "late error");
+        assertThat(events).isEmpty();
+    }
+
+    @Test
     void should_emitAbandonedWorkerSucceededEvent_when_interruptedWorkerEventuallyReturns()
             throws InterruptedException {
         var events = Collections.synchronizedList(new ArrayList<TimeoutEvent>());
@@ -412,6 +448,17 @@ class TimeoutPatternTest {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("interrupted", e);
+        }
+    }
+
+    private static void awaitUninterruptibly(CountDownLatch latch) {
+        while (true) {
+            try {
+                latch.await();
+                return;
+            } catch (InterruptedException e) {
+                // Keeps waiting: the operation under test ignores the interruption.
+            }
         }
     }
 

@@ -51,6 +51,17 @@ class ManualClockTest {
     }
 
     @Test
+    void should_stopAtTheFurthestTime_when_advancedByAnUnrepresentableDuration() {
+        var clock = ManualClock.create();
+
+        clock.advance(Duration.ofSeconds(Long.MAX_VALUE));
+        clock.advance(Duration.ofSeconds(1));
+
+        assertThat(clock.instant()).isEqualTo(Instant.MAX);
+        assertThat(clock.nanoTime()).isEqualTo(Long.MAX_VALUE);
+    }
+
+    @Test
     void should_advanceInsteadOfBlocking_when_sleepCalled() throws InterruptedException {
         var clock = ManualClock.create();
         var before = clock.instant();

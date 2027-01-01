@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Released]
+## [Unreleased]
 
 ## [1.0.0-beta.2] - 2026-12-31
 
@@ -116,6 +116,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     Before, a circuit opened by slow calls closed again while the downstream was still slow
   - It no longer counts calls cancelled by the caller as failures. Calls interrupted by an outer `Timeout` still count,
     unless they were waiting for their first permit
+  - With `recordOn` set, a call interrupted by an outer `Timeout` is no longer counted as successful, which could close
+    the circuit in front of a hung service
   - `ignoreOn` and `recordOn` now apply when the breaker wraps a `Retry`
   - Exceptions listed in `ignoreOn` are no longer counted as successful calls
   - A failure recorded right after the circuit closes is no longer lost
@@ -124,8 +126,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     circuit stuck in HalfOpen
   - A `NaN` rate threshold is now rejected
 - `Timeout`:
-  - It logs an `Error`, such as `OutOfMemoryError`, that the operation throws after the limit has passed. Before, it was
-    lost unless you subscribed to the events
+  - It logs an `Error`, such as `OutOfMemoryError`, that the operation throws after the limit has passed or after the
+    caller was cancelled. Before, it was lost unless you subscribed to the events
   - It no longer drops the abandoned-worker event when the operation finishes right at the limit
 - `Bulkhead`:
   - A listener that throws no longer leaks a permit
@@ -137,6 +139,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - Gauges now exist as soon as a pattern is bound and always report its current value
   - The limit of 10,000 combinations of metric and tags now covers counters and timers too, so pattern names that are
     not static cannot exhaust the memory of the metrics backend
+- `ManualClock` no longer fails when it advances by a duration too long to represent
 - Changing the system clock (for example, an NTP adjustment) no longer distorts timeouts, waits or measured durations
 - Module path users no longer need to add `requires` for modules that appear in another module's public API
 - `resiliencia-micronaut` now uses Micronaut 4.10.38, because Micronaut 5 requires Java 25.

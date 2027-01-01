@@ -78,6 +78,9 @@ Timeout never turns an `Error` into an `Outcome`. It catches the `Error` on the 
 If the deadline had already passed, the caller has its answer, so the `Error` is reported with `AbandonedWorkerFailed`
 and also logged, so that a fatal JVM condition leaves a trace even without listeners.
 
+If the caller was cancelled, nobody receives the `Error` either. It is only logged, because a cancelled call emits no
+`TimeoutEvent`.
+
 ---
 
 ## Configuration surface

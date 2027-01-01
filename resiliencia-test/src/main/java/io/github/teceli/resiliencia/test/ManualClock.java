@@ -2,6 +2,7 @@ package io.github.teceli.resiliencia.test;
 
 import io.github.teceli.resiliencia.core.spi.Clock;
 
+import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
@@ -79,7 +80,8 @@ public final class ManualClock implements Clock {
     }
 
     /**
-     * Move the clock forward by the given duration.
+     * Move the clock forward by the given duration. A duration too long to represent moves it to the
+     * furthest time it can hold.
      */
     public void advance(Duration duration) {
         Objects.requireNonNull(duration, "duration must not be null");
@@ -88,16 +90,24 @@ public final class ManualClock implements Clock {
         }
         lock.lock();
         try {
-            now = now.plus(duration);
-            nanos += saturatedNanos(duration);
+            now = saturatedPlus(now, duration);
+            nanos = saturatedPlus(nanos, duration);
         } finally {
             lock.unlock();
         }
     }
 
-    private static long saturatedNanos(Duration duration) {
+    private static Instant saturatedPlus(Instant instant, Duration duration) {
         try {
-            return duration.toNanos();
+            return instant.plus(duration);
+        } catch (ArithmeticException | DateTimeException e) {
+            return Instant.MAX;
+        }
+    }
+
+    private static long saturatedPlus(long nanos, Duration duration) {
+        try {
+            return Math.addExact(nanos, duration.toNanos());
         } catch (ArithmeticException e) {
             return Long.MAX_VALUE;
         }

@@ -106,6 +106,7 @@ public final class Timeout extends Resilient {
         try {
             finished = worker.join(config.timeout());
         } catch (InterruptedException e) {
+            execution.abandonByCancelledCaller();
             worker.interrupt();
             var rejection = execution.deadline.rejection();
             if (rejection.isPresent()) {
@@ -170,6 +171,8 @@ public final class Timeout extends Resilient {
         private T value;
         private Exception failure;
         private Error error;
+        // Written before settling by the caller, and read by the worker only after failing to settle.
+        private boolean callerCancelled;
 
         private Execution(Operation<T, X> operation) {
             this.operation = operation;
@@ -183,6 +186,17 @@ public final class Timeout extends Resilient {
             return settled.compareAndSet(false, true);
         }
 
+        /**
+         * The caller leaves without a result. Whichever side settles last logs the {@code Error} of the
+         * operation, if any, because nobody else will ever see it.
+         */
+        private void abandonByCancelledCaller() {
+            callerCancelled = true;
+            if (!settle()) {
+                logUnseenError("after its caller was cancelled");
+            }
+        }
+
         @Override
         public void run() {
             deadline.enter();
@@ -194,21 +208,30 @@ public final class Timeout extends Resilient {
                 // Rethrown on the thread of the caller, or reported as abandoned below.
                 error = e;
             }
-            if (!settle() && deadline.rejection().isEmpty()) {
+            if (settle()) {
+                return;
+            }
+            if (callerCancelled) {
+                logUnseenError("after its caller was cancelled");
+            } else if (deadline.rejection().isEmpty()) {
                 reportAbandoned();
             }
         }
 
         private void reportAbandoned() {
-            if (error != null) {
-                // The caller already has its answer, so without this an OutOfMemoryError could go unnoticed.
-                log.error("The operation of timeout '{}' threw an Error after its limit had passed", name, error);
-            }
+            logUnseenError("after its limit had passed");
             var now = config.clock().instant();
             var thrown = error != null ? error : failure;
             events.emit(thrown == null
                     ? new TimeoutEvent.AbandonedWorkerSucceeded(now, name)
                     : new TimeoutEvent.AbandonedWorkerFailed(now, name, thrown));
+        }
+
+        private void logUnseenError(String when) {
+            if (error != null) {
+                // The caller already has its answer, so without this an OutOfMemoryError could go unnoticed.
+                log.error("The operation of timeout '{}' threw an Error {}", name, when, error);
+            }
         }
     }
 }
