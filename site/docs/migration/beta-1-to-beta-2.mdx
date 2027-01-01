@@ -182,7 +182,8 @@ The events and the three types of `CircuitState` are no longer records:
 
 - Replace record patterns with a type pattern: `case CircuitState.Open open -> open.openedAt()`.
 - In `CircuitState.HalfOpen`, `successes()` is now `successfulTestCalls()`, like in the `Closed` event.
-- Add a `default` branch to a `switch` over events, because new ones can appear in any version.
+- Add a `default` branch to a `switch` over events, over `PatternKind`, or over the `Reason` and `RejectingPhase` of a
+  circuit, because new ones can appear in any version.
 
 </div>
 

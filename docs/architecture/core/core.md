@@ -45,8 +45,9 @@ hold.
 The result type belongs to each call, not to the instance. One CircuitBreaker, Bulkhead or RateLimiter can therefore
 protect every operation of a service, whatever each one returns, and keep a single shared state.
 
-`patternKind()` returns a closed enum (`RETRY, TIMEOUT, CIRCUIT_BREAKER, BULKHEAD, RATE_LIMITER, CUSTOM`) that Policy
-uses to validate composition order. It is distinct from `patternName()`, a label for observability.
+`patternKind()` returns an enum (`RETRY, TIMEOUT, CIRCUIT_BREAKER, BULKHEAD, RATE_LIMITER, CUSTOM`) that Policy uses to
+validate composition order. Users cannot add values, but a minor version can, together with a new pattern. It is distinct
+from `patternName()`, a label for observability.
 
 `hasOwnDeadline()` tells Policy whether a pattern that retries has a limit for all its attempts together, so that a
 Timeout around it needs no warning. Retry overrides it (see `retry.md`), and Policy answers for the patterns it

@@ -6,6 +6,9 @@ package io.github.teceli.resiliencia.core.api;
  *
  * <p>This is not an observability concept: human-readable identification (events, metrics, logs)
  * uses {@link Resilient#patternName()} instead.
+ *
+ * <p>A later version can add new kinds, so a {@code switch} over them needs a {@code default} branch to
+ * keep compiling.
  */
 public enum PatternKind {
     /**
