@@ -65,6 +65,8 @@ public final class ResilienceMetrics {
     private static final String TAG_CAUSE = "cause";
     private static final String TAG_OUTCOME = "outcome";
     private static final String TAG_TO = "to";
+    private static final String TAG_REASON = "reason";
+    private static final String NO_REASON = "NONE";
     private static final String PERMITTED = "PERMITTED";
     private static final String REJECTED = "REJECTED";
 
@@ -194,15 +196,19 @@ public final class ResilienceMetrics {
         }
     }
 
+    /**
+     * Every transition has the same tags, even those without a reason: Prometheus drops a series whose tags
+     * are not the ones of the first series with that name.
+     */
     private void onCircuitBreakerEvent(CircuitBreakerEvent event) {
         var transitions = "resilience.circuitbreaker.transitions";
         switch (event) {
             case CircuitBreakerEvent.Opened e ->
-                    count(transitions, Map.of(TAG_NAME, e.name(), TAG_TO, "OPEN", "reason", e.reason().name()));
+                    count(transitions, Map.of(TAG_NAME, e.name(), TAG_TO, "OPEN", TAG_REASON, e.reason().name()));
             case CircuitBreakerEvent.HalfOpened e ->
-                    count(transitions, Map.of(TAG_NAME, e.name(), TAG_TO, "HALF_OPEN"));
+                    count(transitions, Map.of(TAG_NAME, e.name(), TAG_TO, "HALF_OPEN", TAG_REASON, NO_REASON));
             case CircuitBreakerEvent.Closed e -> {
-                count(transitions, Map.of(TAG_NAME, e.name(), TAG_TO, "CLOSED"));
+                count(transitions, Map.of(TAG_NAME, e.name(), TAG_TO, "CLOSED", TAG_REASON, NO_REASON));
                 count("resilience.circuitbreaker.closed_test_calls", Map.of(TAG_NAME, e.name()),
                         e.successfulTestCalls());
             }

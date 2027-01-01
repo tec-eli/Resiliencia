@@ -129,7 +129,7 @@ when exporting to Prometheus. All metrics carry the `name` tag, except the Polic
 | Timeout        | `AbandonedWorkerSucceeded`, `AbandonedWorkerFailed`    | `resilience.timeout.abandoned`                | counter | `outcome`                           |
 | CircuitBreaker | `state()`                                              | `resilience.circuitbreaker.state`             | gauge   | — (Closed 0, Open 1, HalfOpen 2)    |
 | CircuitBreaker | `failureRate()`                                        | `resilience.circuitbreaker.failure_rate`      | gauge   | —                                   |
-| CircuitBreaker | `Opened`, `HalfOpened`, `Closed`                       | `resilience.circuitbreaker.transitions`       | counter | `to`, and `reason` for `Opened`     |
+| CircuitBreaker | `Opened`, `HalfOpened`, `Closed`                       | `resilience.circuitbreaker.transitions`       | counter | `to`, `reason` (`NONE` if not OPEN) |
 | CircuitBreaker | `Closed` (adds `successfulTestCalls`)                  | `resilience.circuitbreaker.closed_test_calls` | counter | —                                   |
 | CircuitBreaker | `CallRecorded`                                         | `resilience.circuitbreaker.calls`             | timer   | `successful`                        |
 | CircuitBreaker | `Rejected`                                             | `resilience.circuitbreaker.rejected`          | counter | `phase`                             |
@@ -141,6 +141,9 @@ when exporting to Prometheus. All metrics carry the `name` tag, except the Polic
 
 `resilience.retry.failed_attempts` counts attempts and `resilience.retry.success` counts calls, so they cannot be
 combined directly into a success rate.
+
+Every series of a metric has the same tags, with a fixed value such as `NONE` when one does not apply. Prometheus
+requires it, and with Micrometer 1.16 and earlier the series that arrive with other tags are lost.
 
 Events added in a later version have no metric until the mapping covers them. The mapping ignores unknown ones.
 

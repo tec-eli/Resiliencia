@@ -22,6 +22,7 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -148,15 +149,41 @@ class ResilienceMetricsTest {
         assertThat(sink.gauge("resilience.circuitbreaker.state", "name", "orders")).isZero();
         assertThat(sink.counter("resilience.circuitbreaker.transitions",
                 "name", "orders", "to", "OPEN", "reason", "FAILURE_RATE_EXCEEDED")).isEqualTo(1);
-        assertThat(sink.counter("resilience.circuitbreaker.transitions", "name", "orders", "to", "HALF_OPEN"))
-                .isEqualTo(1);
-        assertThat(sink.counter("resilience.circuitbreaker.transitions", "name", "orders", "to", "CLOSED"))
-                .isEqualTo(1);
+        assertThat(sink.counter("resilience.circuitbreaker.transitions",
+                "name", "orders", "to", "HALF_OPEN", "reason", "NONE")).isEqualTo(1);
+        assertThat(sink.counter("resilience.circuitbreaker.transitions",
+                "name", "orders", "to", "CLOSED", "reason", "NONE")).isEqualTo(1);
         assertThat(sink.counter("resilience.circuitbreaker.closed_test_calls", "name", "orders")).isEqualTo(1);
         assertThat(sink.counter("resilience.circuitbreaker.rejected", "name", "orders", "phase", "OPEN"))
                 .isEqualTo(1);
         assertThat(sink.timer("resilience.circuitbreaker.calls", "name", "orders", "successful", "false")).hasSize(2);
         assertThat(sink.timer("resilience.circuitbreaker.calls", "name", "orders", "successful", "true")).hasSize(1);
+    }
+
+    @Test
+    void should_useTheSameTagsInEveryTransition_when_circuitOpensAndCloses() {
+        var tagKeys = new ArrayList<Set<String>>();
+        var recording = new RecordingSink() {
+            @Override
+            public void count(String metric, Map<String, String> tags, long amount) {
+                if (metric.endsWith("transitions")) {
+                    tagKeys.add(tags.keySet());
+                }
+            }
+        };
+        var clock = new TestClock();
+        var circuitBreaker = CircuitBreaker.of("orders", CircuitBreakerConfig.defaults()
+                .withSlidingWindowSize(1)
+                .withPermittedCallsInHalfOpenState(1)
+                .withWaitDurationInOpenState(Duration.ofSeconds(1))
+                .withClock(clock));
+        new ResilienceMetrics(recording).bind(circuitBreaker);
+
+        circuitBreaker.outcome(() -> fail(new IllegalStateException("down")));
+        clock.advance(Duration.ofSeconds(2));
+        circuitBreaker.call(() -> "recovered");
+
+        assertThat(tagKeys).hasSize(3).containsOnly(Set.of("name", "to", "reason"));
     }
 
     @Test

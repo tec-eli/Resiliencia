@@ -303,6 +303,7 @@ Update your dashboards and alerts if they use any of these:
 - The `cause` tag has the full class name: `java.io.IOException` instead of `IOException`.
 - The `reason` tag, in `resilience.circuitbreaker.transitions`, is `TEST_CALL_FAILED` or `HALF_OPEN_TIMEOUT` when a
   HalfOpen circuit reopens for those reasons. It was always `FAILURE_RATE_EXCEEDED`.
+  The transitions to `HALF_OPEN` and `CLOSED` have the tag too, with the value `NONE`.
 
 </div>
 
