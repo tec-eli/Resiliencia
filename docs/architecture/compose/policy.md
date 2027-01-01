@@ -63,7 +63,8 @@ validation. Patterns of the same kind keep their relative order. Custom patterns
 unknown.
 
 Patterns of the same kind end up next to each other. For Timeouts this means that only the shorter one has any effect,
-because both are inside the Retry. A limit for the whole retry loop is the `overallDeadline` of the Retry.
+because both are inside the Retry, and it is reported as a warning. A limit for the whole retry loop is the
+`overallDeadline` of the Retry.
 
 It rejects a nested Policy with an `InvalidPolicyException` that says so: a Policy already has an order, which cannot be
 mixed with this one without reordering it. Pass its patterns one by one, or use `compose`.
@@ -79,6 +80,7 @@ came from a nested Policy.
 | Bulkhead → CircuitBreaker, Bulkhead → RateLimiter  | Warning | Calls that will be rejected use up a permit first                                                                           |
 | Timeout → Retry without its own overall deadline   | Warning | The limit covers the whole retry loop, which can be cut off in the middle. Often a Timeout per attempt was intended         |
 | Retry → Retry                                      | Warning | Attempts multiply: two retries of 3 attempts make up to 9 calls                                                             |
+| Timeout → Timeout, with nothing between them       | Warning | Both measure the same, so only the shorter one has any effect                                                               |
 | Retry → CircuitBreaker, RateLimiter or Bulkhead    | Allowed | It is the recommended order                                                                                                 |
 
 An **error** throws `InvalidPolicyException`. It is reserved for a chain that breaks a pattern's guarantee. A
@@ -97,6 +99,9 @@ too. Each call would go through its state twice:
 Two different instances of the same kind are allowed, because they are often needed: a limit per second and another per
 hour, or a Bulkhead for the whole service and another for one client. A custom pattern can be repeated, because it may
 have no state, such as one that only logs. The same instance can also be in several policies.
+
+Two Timeouts with another pattern between them are not reported, because they measure different things: with a Retry, the
+whole loop and each attempt, and with a RateLimiter, the wait for quota is only inside the outer one.
 
 The Timeout → Retry warning is evaluated **for each Retry**. A Retry with an overall deadline does not trigger it, but
 it does not silence it for another Retry in the chain.

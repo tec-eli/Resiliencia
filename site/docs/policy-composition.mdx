@@ -89,6 +89,7 @@ just the adjacent one. Two severities:
     `RetryConfig.withOverallDeadline(...)` does not trigger it.
   - Bulkhead wrapping CircuitBreaker or RateLimiter: calls that will be rejected use up a permit first.
   - Retry wrapping Retry: the attempts multiply.
+  - Timeout directly wrapping another Timeout: only the shorter one has any effect.
 
 In every case the message names the exact problem and the suggested fix, so there's no need to memorize the
 list. A `Policy` inside another one is checked as if its patterns were in a flat chain.

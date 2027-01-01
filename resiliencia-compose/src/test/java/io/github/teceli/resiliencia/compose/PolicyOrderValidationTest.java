@@ -327,7 +327,7 @@ class PolicyOrderValidationTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = PatternKind.class, names = "RETRY", mode = EnumSource.Mode.EXCLUDE)
+    @EnumSource(value = PatternKind.class, names = {"RETRY", "TIMEOUT"}, mode = EnumSource.Mode.EXCLUDE)
     void should_constructWithoutWarning_when_twoInstancesHaveTheSameKind(PatternKind kind) {
         var policy = Policy.compose(fakePattern(kind)).and(fakePattern(kind));
 
@@ -371,7 +371,45 @@ class PolicyOrderValidationTest {
 
         assertThat(callOrder).containsExactly("retry-1", "limiter-1", "limiter-2", "timeout-1", "timeout-2",
                 "bulkhead-1", "bulkhead-2");
+    }
+
+    @Test
+    void should_warn_when_useOptimumOrderReceivesTwoTimeouts() {
+        var policy = Policy.useOptimumOrder(
+                fakePattern(PatternKind.TIMEOUT), fakePattern(PatternKind.RETRY), fakePattern(PatternKind.TIMEOUT));
+
+        assertThat(policy.warnings()).singleElement()
+                .extracting(PolicyValidationWarning::problem).asString().contains("Timeout directly wraps Timeout");
+    }
+
+    @Test
+    void should_warnOnce_when_nestedPolicyStartsWithATimeoutAfterAnother() {
+        var nested = Policy.compose(fakePattern(PatternKind.TIMEOUT)).and(fakePattern(PatternKind.BULKHEAD));
+
+        var policy = Policy.compose(fakePattern(PatternKind.TIMEOUT)).and(nested);
+
+        assertThat(policy.warnings()).singleElement()
+                .extracting(PolicyValidationWarning::problem).asString().contains("Timeout directly wraps Timeout");
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = PatternKind.class, names = {"RATE_LIMITER", "CIRCUIT_BREAKER", "CUSTOM"})
+    void should_constructWithoutWarning_when_thereIsAPatternBetweenTwoTimeouts(PatternKind between) {
+        var policy = Policy.compose(fakePattern(PatternKind.TIMEOUT))
+                .and(fakePattern(between))
+                .and(fakePattern(PatternKind.TIMEOUT));
+
         assertThat(policy.warnings()).isEmpty();
+    }
+
+    @Test
+    void should_warnOnlyAboutTheRetry_when_itIsBetweenTwoTimeouts() {
+        var policy = Policy.compose(fakePattern(PatternKind.TIMEOUT))
+                .and(fakePattern(PatternKind.RETRY))
+                .and(fakePattern(PatternKind.TIMEOUT));
+
+        assertThat(policy.warnings()).singleElement()
+                .extracting(PolicyValidationWarning::inner).isEqualTo(PatternKind.RETRY);
     }
 
     @Test

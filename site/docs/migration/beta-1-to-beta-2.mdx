@@ -191,6 +191,7 @@ The rules for the order changed too:
 | `Bulkhead` around `CircuitBreaker` or `RateLimiter` | Rejected | Warning |
 | `Retry` around `RateLimiter` or `Bulkhead` | Warning | Valid, and recommended |
 | `Retry` around `Retry` | Valid | Warning |
+| `Timeout` directly around another `Timeout` | Valid | Warning |
 
 If `Policy` now throws `InvalidPolicyException`, put the `Timeout` outside the `Bulkhead`. When a timeout expires, the
 operation may still be running, and a `Bulkhead` around it would already have released the permit.

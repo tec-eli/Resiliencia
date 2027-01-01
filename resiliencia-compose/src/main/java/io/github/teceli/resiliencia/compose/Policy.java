@@ -77,6 +77,14 @@ public final class Policy extends Resilient {
                     "Keep a single Retry in the chain",
                     NEVER_SUPPRESS));
 
+    /** Not an ordering rule: two Timeouts are only a mistake if there is nothing between them. */
+    private static final PolicyValidationWarning REDUNDANT_TIMEOUT = new PolicyValidationWarning(
+            PatternKind.TIMEOUT, PatternKind.TIMEOUT,
+            "Timeout directly wraps Timeout: both measure the same, so only the shorter one has any effect",
+            "Keep only the shorter one. To also limit all the attempts of a Retry, configure an overall deadline "
+                    + "on it, or compose the longer Timeout outside, e.g. "
+                    + "Policy.compose(total).and(retry).and(perAttempt)");
+
     private final List<Resilient> patterns;
     private final List<PolicyValidationWarning> warnings;
 
@@ -120,7 +128,8 @@ public final class Policy extends Resilient {
      * and then any custom pattern. Patterns of the same kind keep the order they were passed in.
      *
      * <p>Two Timeouts therefore end up next to each other, inside the Retry, and only the shorter one has
-     * any effect. To limit all the attempts together, set an overall deadline on the Retry.
+     * any effect, which is reported as a warning. To limit all the attempts together, set an overall
+     * deadline on the Retry.
      *
      * <p>To limit incoming calls, compose the RateLimiter outermost by hand instead.
      *
@@ -189,6 +198,9 @@ public final class Policy extends Resilient {
     private List<PolicyValidationWarning> validateOrdering(Resilient added) {
         var outerKinds = patterns.stream().map(Resilient::patternKind).collect(Collectors.toSet());
         var found = new ArrayList<PolicyValidationWarning>();
+        if (isTimeout(patterns.getLast()) && isTimeout(flatten(added).getFirst())) {
+            found.add(REDUNDANT_TIMEOUT);
+        }
 
         for (var inner : flatten(added)) {
             rejectRepeated(inner);
@@ -222,6 +234,10 @@ public final class Policy extends Resilient {
                             + "through it twice",
                     "Keep it only once, or create another instance if the chain needs two");
         }
+    }
+
+    private static boolean isTimeout(Resilient pattern) {
+        return pattern.patternKind() == PatternKind.TIMEOUT;
     }
 
     private static List<Resilient> flatten(Resilient pattern) {
