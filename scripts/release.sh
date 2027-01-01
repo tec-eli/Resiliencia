@@ -63,7 +63,8 @@ if [[ "$CONFIRM" != "y" && "$CONFIRM" != "Y" ]]; then
 fi
 
 git tag -a "$TAG" -m "Release $VERSION"
-git push origin main "$TAG"
+# Atomic, so the tag is not pushed alone if main is rejected, for example because it is out of date.
+git push --atomic origin main "$TAG"
 
 echo "Pushed $TAG. Approve the run: https://github.com/tec-eli/resiliencia/actions/workflows/release.yml."
 echo "The Release workflow passes once $VERSION is published: https://central.sonatype.com/publishing."
