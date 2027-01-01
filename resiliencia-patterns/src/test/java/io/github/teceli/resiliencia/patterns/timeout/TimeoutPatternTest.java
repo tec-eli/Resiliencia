@@ -420,14 +420,14 @@ class TimeoutPatternTest {
 
     @Test
     void should_throwNullPointerException_when_timeoutIsNull() {
-        assertThrows(NullPointerException.class, () ->
-            Timeout.of("timeout-under-test", TimeoutConfig.of(null)));
+        assertThrows(NullPointerException.class, () -> TimeoutConfig.of(null));
     }
 
     @Test
     void should_throwNullPointerException_when_nameIsNull() {
-        assertThrows(NullPointerException.class, () ->
-            Timeout.of(null, TimeoutConfig.of(GENEROUS_TIMEOUT)));
+        var config = TimeoutConfig.of(GENEROUS_TIMEOUT);
+
+        assertThrows(NullPointerException.class, () -> Timeout.of(null, config));
     }
 
     @Test

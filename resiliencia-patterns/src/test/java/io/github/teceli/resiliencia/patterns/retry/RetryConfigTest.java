@@ -62,7 +62,7 @@ class RetryConfigTest {
 
     @Test
     void should_acceptAPredicateOfThrowable_when_shouldRetryConfigured() {
-        Predicate<Throwable> isIoFailure = failure -> failure instanceof IOException;
+        Predicate<Throwable> isIoFailure = IOException.class::isInstance;
 
         Predicate<Exception> shouldRetry = RetryConfig.defaults().withShouldRetry(isIoFailure).shouldRetry();
 

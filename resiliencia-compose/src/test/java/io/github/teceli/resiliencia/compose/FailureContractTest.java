@@ -272,8 +272,7 @@ class FailureContractTest {
                 || shape.kinds().equals(List.of(PatternKind.TIMEOUT, PatternKind.RATE_LIMITER));
     }
 
-    private static void assertExpiresWaitingForPermit(Shape shape, Mode mode, Class<? extends Exception> expected)
-            throws InterruptedException {
+    private static void assertExpiresWaitingForPermit(Shape shape, Mode mode, Class<? extends Exception> expected) {
         var settings = Settings.healthy().withTimeout(SHORT).withPermitWait(PatternChain.LONG);
         try (var chain = shape.build(settings)) {
             chain.useUpInnermost();

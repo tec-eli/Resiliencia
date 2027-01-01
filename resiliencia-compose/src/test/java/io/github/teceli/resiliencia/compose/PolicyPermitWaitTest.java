@@ -66,7 +66,7 @@ class PolicyPermitWaitTest {
     }
 
     @Test
-    void should_keepCircuitClosed_when_timeoutExpiresWaitingForAPermit() throws Exception {
+    void should_keepCircuitClosed_when_timeoutExpiresWaitingForAPermit() {
         fillBulkhead();
         var circuitBreaker = CircuitBreaker.of("breaker", CircuitBreakerConfig.defaults().withSlidingWindowSize(1));
         var policy = Policy.useOptimumOrder(circuitBreaker, timeout(true), bulkhead);
@@ -100,7 +100,7 @@ class PolicyPermitWaitTest {
     }
 
     @Test
-    void should_blameTheTimeoutInTheMessage_when_itEndsTheWaitForAPermit() throws Exception {
+    void should_blameTheTimeoutInTheMessage_when_itEndsTheWaitForAPermit() {
         fillBulkhead();
         var rateLimiter = spentRateLimiter(LONG);
 
@@ -194,7 +194,7 @@ class PolicyPermitWaitTest {
     }
 
     @Test
-    void should_reportTheTimeout_when_onlyTheOuterTimeoutSawAnAttemptRun() throws Exception {
+    void should_reportTheTimeout_when_onlyTheOuterTimeoutSawAnAttemptRun() {
         var inner = Timeout.of("inner", TimeoutConfig.of(LONG));
         var retry = retryOnAnything();
         var firstAttemptFailed = new CountDownLatch(1);
@@ -278,7 +278,7 @@ class PolicyPermitWaitTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void should_reportTheTimeout_when_theOperationUsesABulkheadByHand(boolean cancelOnTimeout) throws Exception {
+    void should_reportTheTimeout_when_theOperationUsesABulkheadByHand(boolean cancelOnTimeout) {
         fillBulkhead();
         var timeout = timeout(cancelOnTimeout);
 
@@ -292,7 +292,7 @@ class PolicyPermitWaitTest {
     }
 
     @Test
-    void should_reportTheTimeout_when_theOperationOfAPolicyUsesABulkheadByHand() throws Exception {
+    void should_reportTheTimeout_when_theOperationOfAPolicyUsesABulkheadByHand() {
         fillBulkhead();
         var policy = Policy.compose(timeout(true)).and(CircuitBreaker.of("breaker"));
 

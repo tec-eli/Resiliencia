@@ -35,9 +35,9 @@ class PolicyOrderValidationTest {
     @Test
     void should_throwInvalidPolicyException_when_bulkheadWrapsTimeout() {
         var bulkhead = Policy.compose(fakePattern(PatternKind.BULKHEAD));
+        var timeout = fakePattern(PatternKind.TIMEOUT);
 
-        var exception = assertThrows(InvalidPolicyException.class,
-                () -> bulkhead.and(fakePattern(PatternKind.TIMEOUT)));
+        var exception = assertThrows(InvalidPolicyException.class, () -> bulkhead.and(timeout));
 
         assertThat(exception)
                 .hasMessageStartingWith("Bulkhead wraps Timeout")
@@ -48,8 +48,9 @@ class PolicyOrderValidationTest {
     @Test
     void should_throwInvalidPolicyException_when_bulkheadWrapsTimeoutTransitively() {
         var policy = Policy.compose(fakePattern(PatternKind.BULKHEAD)).and(fakePattern(PatternKind.RETRY));
+        var timeout = fakePattern(PatternKind.TIMEOUT);
 
-        assertThrows(InvalidPolicyException.class, () -> policy.and(fakePattern(PatternKind.TIMEOUT)));
+        assertThrows(InvalidPolicyException.class, () -> policy.and(timeout));
     }
 
     @Test
@@ -198,8 +199,9 @@ class PolicyOrderValidationTest {
     void should_throwInvalidPolicyException_when_policyContainingBulkheadWrapsTimeout() {
         var nested = Policy.compose(fakePattern(PatternKind.RETRY)).and(fakePattern(PatternKind.BULKHEAD));
         var policy = Policy.compose(nested);
+        var timeout = fakePattern(PatternKind.TIMEOUT);
 
-        assertThrows(InvalidPolicyException.class, () -> policy.and(fakePattern(PatternKind.TIMEOUT)));
+        assertThrows(InvalidPolicyException.class, () -> policy.and(timeout));
     }
 
     @Test
@@ -239,9 +241,9 @@ class PolicyOrderValidationTest {
     @Test
     void should_throwInvalidPolicyException_when_useOptimumOrderReceivesAPolicy() {
         var nested = Policy.compose(fakePattern(PatternKind.TIMEOUT));
+        var retry = fakePattern(PatternKind.RETRY);
 
-        var exception = assertThrows(InvalidPolicyException.class,
-                () -> Policy.useOptimumOrder(fakePattern(PatternKind.RETRY), nested));
+        var exception = assertThrows(InvalidPolicyException.class, () -> Policy.useOptimumOrder(retry, nested));
 
         assertThat(exception).hasMessageContaining("cannot sort a Policy");
     }
@@ -321,9 +323,10 @@ class PolicyOrderValidationTest {
     @Test
     void should_throwInvalidPolicyException_when_useOptimumOrderReceivesTheSameInstanceTwice() {
         var circuitBreaker = fakePattern(PatternKind.CIRCUIT_BREAKER);
+        var retry = fakePattern(PatternKind.RETRY);
 
-        var exception = assertThrows(InvalidPolicyException.class, () -> Policy.useOptimumOrder(
-                circuitBreaker, fakePattern(PatternKind.RETRY), circuitBreaker));
+        var exception = assertThrows(InvalidPolicyException.class,
+                () -> Policy.useOptimumOrder(circuitBreaker, retry, circuitBreaker));
 
         assertThat(exception).hasMessageContaining("twice in the chain");
     }

@@ -6,6 +6,7 @@ import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.metrics.Meter;
 import io.opentelemetry.sdk.metrics.SdkMeterProvider;
+import io.opentelemetry.sdk.metrics.data.DoublePointData;
 import io.opentelemetry.sdk.metrics.data.MetricData;
 import io.opentelemetry.sdk.testing.exporter.InMemoryMetricReader;
 import org.junit.jupiter.api.Test;
@@ -74,7 +75,7 @@ class OpenTelemetryMetricSinkTest {
         orders.set(3);
 
         assertThat(exported("active").getDoubleGaugeData().getPoints())
-                .extracting(point -> point.getAttributes().get(NAME), point -> point.getValue())
+                .extracting(point -> point.getAttributes().get(NAME), DoublePointData::getValue)
                 .containsExactlyInAnyOrder(
                         tuple("orders", 3.0),
                         tuple("payments", 5.0));
