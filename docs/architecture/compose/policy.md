@@ -62,6 +62,9 @@ This order assumes **outgoing calls**. To limit incoming calls, put the RateLimi
 validation. Patterns of the same kind keep their relative order. Custom patterns go innermost, because their behavior is
 unknown.
 
+Patterns of the same kind end up next to each other. For Timeouts this means that only the shorter one has any effect,
+because both are inside the Retry. A limit for the whole retry loop is the `overallDeadline` of the Retry.
+
 It rejects a nested Policy with an `InvalidPolicyException` that says so: a Policy already has an order, which cannot be
 mixed with this one without reordering it. Pass its patterns one by one, or use `compose`.
 
@@ -78,8 +81,22 @@ came from a nested Policy.
 | Retry → Retry                                      | Warning | Attempts multiply: two retries of 3 attempts make up to 9 calls                                                             |
 | Retry → CircuitBreaker, RateLimiter or Bulkhead    | Allowed | It is the recommended order                                                                                                 |
 
-An **error** throws `InvalidPolicyException`. It is reserved for an order that breaks a pattern's guarantee. A
+An **error** throws `InvalidPolicyException`. It is reserved for a chain that breaks a pattern's guarantee. A
 **warning** is for an order that is valid but often a mistake, and construction proceeds.
+
+The same **instance** of a built-in pattern can't be twice in a chain, whatever is between them, and that is an error
+too. Each call would go through its state twice:
+
+- CircuitBreaker: a test call takes two permits. When only one is left, the inner layer rejects the call, the outer one
+  counts that as a failure, and the circuit opens again although the service is healthy.
+- Bulkhead: a call takes two permits. With a limit of 1, no call can ever run.
+- RateLimiter: a call uses up twice the quota.
+- Retry: the attempts multiply.
+- Timeout: the inner one has no effect.
+
+Two different instances of the same kind are allowed, because they are often needed: a limit per second and another per
+hour, or a Bulkhead for the whole service and another for one client. A custom pattern can be repeated, because it may
+have no state, such as one that only logs. The same instance can also be in several policies.
 
 The Timeout → Retry warning is evaluated **for each Retry**. A Retry with an overall deadline does not trigger it, but
 it does not silence it for another Retry in the chain.
@@ -114,7 +131,8 @@ long Retry keeps trying.
 `InvalidPolicyException` is thrown when the Policy is built, never when it is called:
 
 - the pattern list is empty,
-- a Bulkhead wraps a Timeout, anywhere in the flattened chain, or
+- a Bulkhead wraps a Timeout, anywhere in the flattened chain,
+- the same instance of a built-in pattern is twice in the flattened chain, or
 - `useOptimumOrder` receives a nested Policy.
 
 Fields: problem description, suggested fix. It extends `RuntimeException` directly.

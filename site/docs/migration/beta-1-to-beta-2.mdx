@@ -182,6 +182,7 @@ The rules for the order changed too:
 | Order | beta.1 | beta.2 |
 |---|---|---|
 | `Bulkhead` around `Timeout` | Valid | **Rejected** |
+| The same instance twice | Valid | **Rejected** |
 | `Retry` around `CircuitBreaker` | Rejected | Valid, and recommended |
 | `Bulkhead` around `CircuitBreaker` or `RateLimiter` | Rejected | Warning |
 | `Retry` around `RateLimiter` or `Bulkhead` | Warning | Valid, and recommended |
@@ -189,6 +190,9 @@ The rules for the order changed too:
 
 If `Policy` now throws `InvalidPolicyException`, put the `Timeout` outside the `Bulkhead`. When a timeout expires, the
 operation may still be running, and a `Bulkhead` around it would already have released the permit.
+
+It is also thrown if the same instance is twice in the chain, even inside another `Policy`. Remove one of them, or
+create another instance if you need two, such as a limit per second and another per hour.
 
 `useOptimumOrder` no longer accepts another `Policy`. Pass its patterns one by one.
 

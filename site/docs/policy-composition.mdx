@@ -80,6 +80,9 @@ just the adjacent one. Two severities:
   // throws InvalidPolicyException — compose Timeout before Bulkhead instead
   ```
 
+  The same instance of a pattern can't be twice in the chain either, because each call would take two permits from it.
+  Two instances of the same pattern are fine, such as a limit per second and another per hour.
+
 - **Reported and allowed.** An order that is valid but often a mistake is logged at `WARN` via SLF4J and kept in
   `policy.warnings()`:
   - Timeout wrapping Retry: the limit covers the whole retry loop, not each attempt. A Retry with

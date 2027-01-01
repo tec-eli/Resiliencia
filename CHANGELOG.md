@@ -52,6 +52,8 @@ Everything in this section can break code written for beta.1.
 - `useOptimumOrder` builds `Retry`, `CircuitBreaker`, `RateLimiter`, `Timeout`, `Bulkhead`, from the outside in. The
   circuit counts every attempt, and each attempt uses up rate limit. It no longer accepts another `Policy`
 - `Bulkhead` around `Timeout` is rejected, because more calls than the limit could run at once
+- The same instance can't be twice in a `Policy`. Each call took two permits from it, and a `CircuitBreaker` might
+  never close again. Two instances of the same pattern are still valid
 - `Retry` around `CircuitBreaker` is valid, and `Bulkhead` around `CircuitBreaker` or `RateLimiter` is only a warning
 - If a `Timeout` expires while the call still waits for its first permit, you get the rejection of the `Bulkhead` or
   `RateLimiter`, and the operation never runs
