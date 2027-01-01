@@ -201,6 +201,7 @@ The rules for the order changed too:
 | `Retry` around `CircuitBreaker` | Rejected | Valid, and recommended |
 | `Bulkhead` around `CircuitBreaker` or `RateLimiter` | Rejected | Warning |
 | `Retry` around `RateLimiter` or `Bulkhead` | Warning | Valid, and recommended |
+| `Bulkhead` around `Retry` | Valid | Warning |
 | `Retry` around `Retry` | Valid | Warning |
 | `Timeout` directly around another `Timeout` | Valid | Warning |
 

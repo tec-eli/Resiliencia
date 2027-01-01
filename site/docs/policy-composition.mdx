@@ -88,6 +88,7 @@ just the adjacent one. Two severities:
   - Timeout wrapping Retry: the limit covers the whole retry loop, not each attempt. A Retry with
     `RetryConfig.withOverallDeadline(...)` does not trigger it.
   - Bulkhead wrapping CircuitBreaker or RateLimiter: calls that will be rejected use up a permit first.
+  - Bulkhead wrapping Retry: the permit is held while the call waits to retry.
   - Retry wrapping Retry: the attempts multiply.
   - Timeout directly wrapping another Timeout: only the shorter one has any effect.
 

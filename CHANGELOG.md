@@ -67,6 +67,7 @@ Everything in this section can break code written for beta.1.
 - The same instance can't be twice in a `Policy`. Each call took two permits from it, and a `CircuitBreaker` might
   never close again. Two instances of the same pattern are still valid
 - `Retry` around `CircuitBreaker` is valid, and `Bulkhead` around `CircuitBreaker` or `RateLimiter` is only a warning
+- `Bulkhead` around `Retry` is a warning, because the call keeps its permit while it waits to retry
 - A `Timeout` directly around another `Timeout` is a warning, because only the shorter one has any effect
 - If a `Timeout` expires while the call still waits for its first permit, you get the rejection of the `Bulkhead` or
   `RateLimiter`, and the operation never runs
