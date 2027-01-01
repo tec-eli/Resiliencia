@@ -5,11 +5,18 @@ Spring Framework / Spring Boot integration: auto-configuration and declarative a
 
 Depends on `resiliencia-patterns` and `resiliencia-compose`.
 
-## Scope
+## Available now
+
+- `@Retry("beanName")`, which applies a `Retry` bean to a method through Spring AOP. Its auto-configuration is picked
+  up from the classpath.
+
+An early preview, not published to Maven Central.
+
+## Planned scope
 
 - Spring Boot auto-configuration wiring `Policy`/pattern beans from `application.yml`/`.properties`.
-- Declarative annotations (e.g. `@Retry`, `@CircuitBreaker`) for method-level application via AOP, as a
-  convenience layer over the fluent builder API — the fluent API remains fully usable without this module.
+- Annotations for the other patterns (e.g. `@CircuitBreaker`), as a convenience layer over the fluent builder API —
+  the fluent API remains fully usable without this module.
 - Optional auto-binding to `resiliencia-micrometer`/`resiliencia-opentelemetry` when those are on the
   classpath.
 

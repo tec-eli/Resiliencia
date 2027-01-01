@@ -7,7 +7,7 @@ import java.time.Instant;
 
 /**
  * Default {@link Clock} implementation, backed by the system wall clock.
- * Package-private and not exported: obtain it via {@link Clock#systemClock()}.
+ * In a package that is not exported: obtain it via {@link Clock#systemClock()}.
  */
 public final class SystemClock implements Clock {
 

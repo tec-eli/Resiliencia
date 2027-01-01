@@ -5,7 +5,7 @@ from this directory (`site/`), not the repository root.
 
 ## Prerequisites
 
-- Node.js `>= 20.0` (see the `engines` field in `package.json`)
+- Node.js `>= 20.19` (see the `engines` field in `package.json`)
 - A Node package manager: `npm`, `yarn`, or `pnpm` — examples below use `npm`, substitute your own
 
 ## Quick start
@@ -43,27 +43,15 @@ npm run serve
 
 ## Deployment
 
-Using SSH:
-
-```bash
-USE_SSH=true npm run deploy
-```
-
-Not using SSH:
-
-```bash
-GIT_USER=<your GitHub username> npm run deploy
-```
-
-If the site is hosted on GitHub Pages, `npm run deploy` builds the site and pushes the result to the `gh-pages`
-branch.
+Run the "Deploy GitHub Pages" workflow by hand from the Actions tab. It generates the aggregated Javadoc, builds the
+site and deploys both to GitHub Pages.
 
 ## Troubleshooting
 
 - **Nothing happens / errors when running from an IDE run configuration**: run the commands directly in a terminal
   (integrated or external) instead of through a preconfigured IDE run/npm configuration — those can silently use the
   wrong working directory or a different Node version than the one on your `PATH`.
-- **`npm run start` fails immediately**: confirm `node -v` reports `20.0` or higher, and that `npm install` completed
+- **`npm run start` fails immediately**: confirm `node -v` reports `20.19` or higher, and that `npm install` completed
   without errors before starting the server.
 - **Stale content after pulling changes**: run `npm run clear` to wipe the Docusaurus cache, then `npm run start`
   again.

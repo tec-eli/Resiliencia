@@ -80,7 +80,8 @@ Records remain in use for closed values that will not grow, such as `Outcome.Suc
 ## Java Module System (JPMS) from day one
 
 Every module has `module-info.java` from its first commit, since Java 21 makes JPMS always available. `internal/`
-packages are never exported — enforced by the compiler, not by convention. Only `api/` and `spi/` are exported.
+packages are never exported — enforced by the compiler, not by convention. Core exports `api/` and
+`spi/`, and `resiliencia-patterns` exports one package per pattern.
 
 Tests may need `--add-opens` to reach package-private internals; production code must never do this. If a framework
 integration needs `opens` for reflection, that goes in the integration module, not in core.

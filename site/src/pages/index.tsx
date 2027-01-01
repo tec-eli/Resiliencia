@@ -89,7 +89,7 @@ function Hero() {
 
       <ul className={styles.specStrip}>
         <li>jdk 21+</li>
-        <li>0 deps · core / patterns / compose</li>
+        <li>0 deps in core · only slf4j-api in patterns / compose</li>
         <li>5 patterns</li>
         <li>virtual threads</li>
       </ul>
@@ -211,7 +211,7 @@ function Guides() {
           <Link className={styles.guideCard} to="/docs/testing-manual-clock">
             <p className={styles.guideIndex}>03</p>
             <h3>Testing with ManualClock</h3>
-            <p>Drive retries and timeouts deterministically with resiliencia-test — no <code>Thread.sleep</code> in your test suite.</p>
+            <p>Drive retry backoff and rate limit windows deterministically with resiliencia-test — no <code>Thread.sleep</code> in your test suite.</p>
           </Link>
           <Link className={styles.guideCard} to="/docs/metrics-micrometer">
             <p className={styles.guideIndex}>04</p>

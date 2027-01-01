@@ -21,10 +21,8 @@ import java.util.function.Function;
  * annotation can also be on the interface or superclass method that the advised one implements or
  * overrides; the one closest to the implementation wins.
  *
- * <p>One instance covers one annotation type. Each of the five single-pattern annotations
- * ({@code @Retry}, {@code @CircuitBreaker}, {@code @Timeout}, {@code @Bulkhead},
- * {@code @RateLimiter}) is wired with its own {@code AnnotationResilientAdvisor} bean, since a
- * method carries at most one such annotation, resolving one named pattern bean.
+ * <p>One instance covers one annotation type, so each single-pattern annotation needs its own
+ * {@code AnnotationResilientAdvisor} bean. {@code @Retry} is the only one available so far.
  */
 public final class AnnotationResilientAdvisor extends DefaultPointcutAdvisor {
 

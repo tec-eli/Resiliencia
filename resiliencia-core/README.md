@@ -16,8 +16,8 @@ resilience behavior itself — no Retry, no CircuitBreaker, nothing pattern-spec
   cancellation. A failure of the operation is never wrapped in it.
 - `RejectedException` — base of the exceptions that mean that the operation never ran.
 - `ResilientTimeoutException` and `CancelledException` — a deadline expired, or the thread was interrupted.
-- `ResilienceEvent` — the SPI (marker interface + `Listener`) that patterns implement their typed event
-  hierarchies against. No logging or metrics backend lives here — only the contract.
+- `ResilienceEvent` and `EventStream` — the SPI that patterns implement their typed event hierarchies against, and
+  the way to subscribe to them. No logging or metrics backend lives here — only the contract.
 - `module-info.java` — no dependencies exported beyond `java.base`.
 
 ## Non-goals

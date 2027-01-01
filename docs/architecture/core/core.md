@@ -39,8 +39,8 @@ protect every operation of a service, whatever each one returns, and keep a sing
 `patternKind()` returns a closed enum (`RETRY, TIMEOUT, CIRCUIT_BREAKER, BULKHEAD, RATE_LIMITER, CUSTOM`) that Policy
 uses to validate composition order. It is distinct from `patternName()`, a label for observability.
 
-`hasOwnDeadline()` tells Policy whether this instance already limits its own total duration. Only Retry overrides it
-(see `retry.md`).
+`hasOwnDeadline()` tells Policy whether this instance already limits its own total duration. Retry overrides it
+(see `retry.md`), and Policy answers for the patterns it contains.
 
 ### Checked exceptions
 
