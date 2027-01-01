@@ -44,7 +44,10 @@ public final class EventEmitter<E extends ResilienceEvent> implements EventStrea
             try {
                 registration.listener.accept(event);
             } catch (Exception ex) {
-                log.warn("Listener threw while handling {}", event, ex);
+                // Never the event itself: it has the message of the operation's exception, which can contain
+                // personal data or line breaks that forge log entries.
+                log.warn("Listener threw while handling {} of '{}'", event.getClass().getSimpleName(), event.name(),
+                        ex);
             }
         }
     }

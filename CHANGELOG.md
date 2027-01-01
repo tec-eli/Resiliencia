@@ -150,6 +150,7 @@ Everything in this section can break code written for beta.1.
 - `ManualClock` no longer fails when it advances by a very long duration
 
 **Every module**
+- When a listener fails, the log no longer has the exception message of your operation, which could contain personal data
 - The jars include the license
 - An operation that throws a `Throwable` that is neither an `Exception` nor an `Error`, which Kotlin or Scala can do, no
   longer leaves a `callAsync` future waiting forever

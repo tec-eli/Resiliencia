@@ -5,6 +5,9 @@ import io.github.teceli.resiliencia.core.spi.Subscription;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -73,6 +76,25 @@ class EventEmitterTest {
         emitter.emit(EVENT);
 
         assertThat(received).containsExactly(EVENT);
+    }
+
+    @Test
+    void should_notLogTheContentOfTheEvent_when_listenerThrowsException() {
+        emitter.subscribe(event -> {
+            throw new IllegalStateException("broken listener");
+        });
+        var original = System.err;
+        var log = new ByteArrayOutputStream();
+        System.setErr(new PrintStream(log, true, StandardCharsets.UTF_8));
+        try {
+            emitter.emit(new TestEvent("card 4111"));
+        } finally {
+            System.setErr(original);
+        }
+
+        assertThat(log.toString(StandardCharsets.UTF_8))
+                .contains("Listener threw while handling TestEvent of 'test'", "broken listener")
+                .doesNotContain("4111");
     }
 
     @Test

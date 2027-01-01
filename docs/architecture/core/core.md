@@ -211,7 +211,9 @@ listener shared by several patterns does not need to check each type.
 Every pattern exposes `events()`. Its behavior is the same in all of them:
 
 - Listeners run synchronously, on the thread that emits the event.
-- An `Exception` thrown by a listener is logged and ignored. It never affects the call or the other listeners.
+- An `Exception` thrown by a listener is logged and ignored. It never affects the call or the other listeners. The log
+  has the type of the event and the name of the pattern, but not the failure of the operation, which can contain personal
+  data.
 - `subscribe` and `close` can be called from any thread, also while calls are running.
 - `close()` removes only that subscription. Subscribing the same listener twice delivers each event twice.
 
