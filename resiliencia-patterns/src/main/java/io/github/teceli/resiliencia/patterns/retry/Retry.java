@@ -169,6 +169,7 @@ public final class Retry extends Resilient {
         if (attempt == config.maxAttempts() || deadlineReachedWithin(waitNanos, startNanos)) {
             return exhausted(attempt, failure);
         }
+        DeadlineScope.continueAfterRejection();
         try {
             clock.sleep(Duration.ofNanos(waitNanos));
         } catch (InterruptedException e) {

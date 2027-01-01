@@ -1,6 +1,7 @@
 package io.github.teceli.resiliencia.compose;
 
 import io.github.teceli.resiliencia.core.api.Outcome;
+import io.github.teceli.resiliencia.core.api.PatternKind;
 import io.github.teceli.resiliencia.core.api.Resilient;
 import io.github.teceli.resiliencia.core.api.ResilientTimeoutException;
 import io.github.teceli.resiliencia.core.spi.ResilienceEvent;
@@ -330,12 +331,108 @@ class PolicyPermitWaitTest {
         assertThat(runs).hasValue(1);
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void should_reportTheRejection_when_timeoutExpiresRightAfterTheWaitForAPermit(boolean cancelOnTimeout)
+            throws Exception {
+        var returned = new CountDownLatch(1);
+        var circuitBreaker = CircuitBreaker.of("breaker", CircuitBreakerConfig.defaults().withSlidingWindowSize(1));
+        var timeout = timeout(cancelOnTimeout);
+        timeout.events().subscribe(events::add);
+        var policy = Policy.compose(circuitBreaker).and(timeout)
+                .and(new SignalWhenDone(returned, PatternKind.CIRCUIT_BREAKER)).and(bulkheadLeavingLate());
+
+        var outcome = policy.outcome(runs::incrementAndGet);
+
+        assertFailedWith(outcome, BulkheadFullException.class);
+        assertThat(circuitBreaker.failureRate()).isZero();
+        released.countDown();
+        assertThat(returned.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(runs).hasValue(0);
+        assertThat(events).singleElement().isInstanceOfSatisfying(TimeoutEvent.Failed.class,
+                failed -> assertThat(failed.failure()).isInstanceOf(BulkheadFullException.class));
+    }
+
+    @Test
+    void should_keepCircuitClosed_when_aTimeoutOutsideItExpiresRightAfterTheWaitForAPermit() throws Exception {
+        var circuitBreaker = CircuitBreaker.of("breaker", CircuitBreakerConfig.defaults().withSlidingWindowSize(1));
+        var inner = Timeout.of("inner", TimeoutConfig.of(LONG));
+        inner.events().subscribe(events::add);
+        var returned = new CountDownLatch(1);
+        var policy = Policy.compose(timeout(true)).and(new SignalWhenDone(returned, PatternKind.CIRCUIT_BREAKER))
+                .and(circuitBreaker).and(inner).and(bulkheadLeavingLate());
+
+        var outcome = policy.outcome(runs::incrementAndGet);
+
+        assertFailedWith(outcome, BulkheadFullException.class);
+        assertThat(returned.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(events).singleElement().isInstanceOf(TimeoutEvent.Failed.class);
+        assertThat(circuitBreaker.failureRate()).isZero();
+        assertThat(runs).hasValue(0);
+    }
+
+    @Test
+    void should_reportTheTimeout_when_itExpiresDuringTheBackoffAfterARejection() throws Exception {
+        var retry = Retry.of("retry", RetryConfig.defaults().withInitialDelay(LONG).withShouldRetry(e -> true));
+        var policy = Policy.compose(timeout(true)).and(retry).and(fullBulkhead(Duration.ofMillis(1)));
+
+        var outcome = policy.outcome(runs::incrementAndGet);
+
+        assertFailedWith(outcome, ResilientTimeoutException.class);
+        assertThat(runs).hasValue(0);
+    }
+
+    @Test
+    void should_reportTheTimeout_when_aCustomPatternHandlesTheRejection() throws Exception {
+        var policy = Policy.compose(timeout(true)).and(new SlowFallback(released))
+                .and(fullBulkhead(Duration.ofMillis(1)));
+
+        var outcome = policy.outcome(runs::incrementAndGet);
+
+        assertFailedWith(outcome, ResilientTimeoutException.class);
+        assertThat(runs).hasValue(0);
+    }
+
+    private static final class SlowFallback extends Resilient {
+
+        private final CountDownLatch released;
+
+        private SlowFallback(CountDownLatch released) {
+            this.released = released;
+        }
+
+        @Override
+        public <T, X extends Exception> T call(Operation<T, X> operation) throws X {
+            try {
+                return operation.execute();
+            } catch (BulkheadFullException e) {
+                try {
+                    released.await();
+                } catch (InterruptedException interruption) {
+                    Thread.currentThread().interrupt();
+                }
+                throw e;
+            }
+        }
+    }
+
     private static final class SignalWhenDone extends Resilient {
 
         private final CountDownLatch done;
+        private final PatternKind patternKind;
 
         private SignalWhenDone(CountDownLatch done) {
+            this(done, PatternKind.CUSTOM);
+        }
+
+        private SignalWhenDone(CountDownLatch done, PatternKind patternKind) {
             this.done = done;
+            this.patternKind = patternKind;
+        }
+
+        @Override
+        public PatternKind patternKind() {
+            return patternKind;
         }
 
         @Override
@@ -365,6 +462,32 @@ class PolicyPermitWaitTest {
     private static void assertFailedWith(Outcome<?> outcome, Class<? extends Exception> type) {
         assertThat(outcome).isInstanceOfSatisfying(Outcome.Failure.class,
                 failure -> assertThat(failure.cause()).isInstanceOf(type));
+    }
+
+    private Bulkhead fullBulkhead(Duration maxWait) throws InterruptedException {
+        var full = Bulkhead.of("full", BulkheadConfig.of(1).withMaxWait(maxWait));
+        var occupied = new CountDownLatch(1);
+        full.callAsync(() -> {
+            occupied.countDown();
+            released.await();
+            return "holder";
+        });
+        occupied.await();
+        return full;
+    }
+
+    private Bulkhead bulkheadLeavingLate() throws InterruptedException {
+        var full = fullBulkhead(Duration.ofMillis(1));
+        full.events().subscribe(event -> {
+            if (event instanceof BulkheadEvent.Rejected) {
+                try {
+                    released.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        });
+        return full;
     }
 
     private void fillBulkhead() {

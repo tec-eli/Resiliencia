@@ -34,6 +34,11 @@ public final class DeadlineScope {
      * that operation, so the deadlines further out do not end it.
      */
     private final boolean operation;
+    /**
+     * Whether a rejected wait inside this scope ends the whole call. A custom pattern further in could catch
+     * the rejection and do something else, so then it is not known.
+     */
+    private final boolean endsWhenRejected;
     /** Shared by nested scopes, because one permit counts for all of them at once. */
     private final ReentrantLock lock;
     private volatile boolean expired;
@@ -42,16 +47,25 @@ public final class DeadlineScope {
     private boolean started;
     private RejectedException rejection;
     private PermitWait wait;
+    /** The last wait that ended without a permit, while its rejection is still on its way to the caller. */
+    private PermitWait rejectedWait;
 
-    private DeadlineScope(DeadlineScope parent, boolean operation) {
+    private DeadlineScope(DeadlineScope parent, boolean operation, boolean endsWhenRejected) {
         this.parent = parent;
         this.operation = operation;
+        this.endsWhenRejected = endsWhenRejected;
         this.lock = parent != null ? parent.lock : new ReentrantLock();
     }
 
-    /** A new scope nested in the calling thread's scope, if it has one. */
-    public static DeadlineScope create() {
-        return new DeadlineScope(CURRENT.get(), false);
+    /**
+     * A new scope nested in the calling thread's scope, if it has one.
+     *
+     * @param operation what the deadline limits
+     */
+    public static DeadlineScope create(Operation<?, ?> operation) {
+        var endsWhenRejected = operation instanceof ComposedOperation<?, ?> composed
+                && !composed.goesThrough(PatternKind.CUSTOM);
+        return new DeadlineScope(CURRENT.get(), false, endsWhenRejected);
     }
 
     /**
@@ -66,8 +80,11 @@ public final class DeadlineScope {
      * Marks the deadline as passed and ends the wait for a permit inside it, if there is one. Must
      * happen before the thread is interrupted, because it explains that interruption.
      *
-     * @return the rejection to report if the operation was still waiting for its first permit, or empty
-     *         if it ran or may have run
+     * <p>A wait that ended without a permit just before the deadline counts too, because its rejection may
+     * not have reached the caller yet. Calling this again returns the same result.
+     *
+     * @return the rejection to report if the operation never got its first permit, or empty if it ran or
+     *         may have run
      */
     public Optional<RejectedException> expire() {
         lock.lock();
@@ -76,6 +93,8 @@ public final class DeadlineScope {
             if (wait != null) {
                 wait.end();
                 rejectUnstarted(wait);
+            } else if (rejection == null && rejectedWait != null) {
+                rejectUnstarted(rejectedWait);
             }
             return Optional.ofNullable(rejection);
         } finally {
@@ -139,6 +158,23 @@ public final class DeadlineScope {
     }
 
     /**
+     * Records that the call goes on after a rejected wait, for example to try again. A deadline that passes
+     * from now on did not pass because of that rejection.
+     */
+    public static void continueAfterRejection() {
+        var scope = CURRENT.get();
+        if (scope == null) {
+            return;
+        }
+        scope.lock.lock();
+        try {
+            scope.replaceRejectedWait(null);
+        } finally {
+            scope.lock.unlock();
+        }
+    }
+
+    /**
      * Announces that the calling thread is about to wait for a permit, until {@link PermitWait#finish}.
      *
      * @param operation what the permit is for
@@ -172,7 +208,7 @@ public final class DeadlineScope {
             return operation.execute();
         }
         scope.markStarted();
-        CURRENT.set(new DeadlineScope(scope, true));
+        CURRENT.set(new DeadlineScope(scope, true, false));
         try {
             return operation.execute();
         } finally {
@@ -231,6 +267,12 @@ public final class DeadlineScope {
         }
     }
 
+    private void replaceRejectedWait(PermitWait replacement) {
+        for (var scope = this; scope != null && !scope.operation; scope = scope.parent) {
+            scope.rejectedWait = scope.endsWhenRejected ? replacement : null;
+        }
+    }
+
     /** One wait for a permit, which an expired deadline can end. */
     public static final class PermitWait {
 
@@ -272,7 +314,11 @@ public final class DeadlineScope {
                     Thread.interrupted();
                     return false;
                 }
-                return acquired && scope.start(operation);
+                if (!acquired) {
+                    scope.replaceRejectedWait(this);
+                    return false;
+                }
+                return scope.start(operation);
             } finally {
                 scope.lock.unlock();
             }
