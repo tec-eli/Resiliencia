@@ -38,7 +38,8 @@ Everything in this section can break code written for beta.1.
   sealed, so extend `RejectedException` for the rejections of your own pattern
 - `Outcome.TimedOut` is gone. An expired timeout is a `Failure` with a `ResilientTimeoutException`
 - `ResilientTimeoutException` has the `name()` of the `Timeout` that expired, which its constructor takes first
-- An interrupted call throws `CancelledException` and is never retried
+- An interrupted call throws `CancelledException` and is never retried. If the thread was already interrupted, the
+  operation never runs
 - A `null` operation always throws `NullPointerException`, and never counts as a failed call
 - `RateLimiterException` is now `RateLimitExceededException`
 - `InvalidPolicyException` extends `RuntimeException`, because it reports a mistake in the code

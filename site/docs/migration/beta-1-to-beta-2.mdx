@@ -287,6 +287,10 @@ These changes compile without errors, but your code behaves differently:
 - **`Retry` also retries `UncheckedIOException` by default.** If you set your own `shouldRetry`, nothing changes.
 - **`Timeout` with `withCancelOnTimeout(false)`** now also ends a wait for a permit, and starts no more retries after it
   expires.
+- **If the thread was already interrupted, the operation never runs.** You get `CancelledException`. `Retry`,
+  `CircuitBreaker` and `RateLimiter` used to run it anyway. Check any cleanup that runs during a shutdown.
+- **`CircuitBreaker` no longer accepts a null or negative duration** in `withWaitDurationInOpenState` or
+  `withSlowCallDurationThreshold`. To not count slow calls, don't set the threshold.
 - **A `null` operation always throws `NullPointerException`,** also from `outcome`.
 
 Update your dashboards and alerts if they use these tags:
