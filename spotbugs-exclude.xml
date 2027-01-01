@@ -20,24 +20,13 @@
     </Match>
 
     <!--
-        List-typed record components (e.g. the `listeners` field on every pattern) are defensively
-        copied with List.copyOf in the compact constructor, so the returned reference is already
-        unmodifiable — SpotBugs can't see through that factory call to know it's safe.
+        List fields returned by an accessor, such as the warnings of a Policy, are already unmodifiable.
+        SpotBugs can't see that.
     -->
     <Match>
         <Bug pattern="EI_EXPOSE_REP" />
         <Class name="~.*" />
         <Field type="java.util.List" />
-    </Match>
-
-    <!--
-        The MeterRegistry is a shared service owned by the application: the adapter must record into
-        that same instance, so copying it would defeat its purpose.
-    -->
-    <Match>
-        <Bug pattern="EI_EXPOSE_REP2" />
-        <Class name="io.github.teceli.resiliencia.micrometer.MicrometerResilienceMetrics" />
-        <Field name="registry" />
     </Match>
 
 </FindBugsFilter>

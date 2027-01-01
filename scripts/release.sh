@@ -4,8 +4,8 @@ set -euo pipefail
 # Cuts a resiliencia release: bumps the reactor version, commits, tags, and pushes the tag.
 # Pushing the tag triggers .github/workflows/release.yml, which builds, signs, and publishes the
 # publishable modules (core, patterns, compose, metrics, micrometer, opentelemetry, test) to Maven
-# Central. There is no manual step after the tag, and a published version can never be changed or
-# removed.
+# Central. The workflow waits for the approval of the `release` environment, and after that nothing
+# else stops it. A published version can never be changed or removed.
 #
 # Usage: scripts/release.sh <version>   e.g. scripts/release.sh 1.0.0-beta.1
 
@@ -53,7 +53,7 @@ if ! git diff --cached --quiet; then
   BUMPED=true
 fi
 
-read -r -p "About to tag $TAG and push it, which publishes $VERSION to Maven Central for good. Continue? [y/N] " CONFIRM
+read -r -p "About to tag $TAG and push it. Once approved in GitHub, $VERSION is published to Maven Central for good. Continue? [y/N] " CONFIRM
 if [[ "$CONFIRM" != "y" && "$CONFIRM" != "Y" ]]; then
   echo "Aborted before tagging." >&2
   if [ "$BUMPED" = true ]; then
@@ -65,4 +65,5 @@ fi
 git tag -a "$TAG" -m "Release $VERSION"
 git push origin main "$TAG"
 
-echo "Pushed $TAG. The Release workflow passes once $VERSION is published: https://central.sonatype.com/publishing."
+echo "Pushed $TAG. Approve the run: https://github.com/tec-eli/resiliencia/actions/workflows/release.yml."
+echo "The Release workflow passes once $VERSION is published: https://central.sonatype.com/publishing."
