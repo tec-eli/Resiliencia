@@ -5,6 +5,7 @@ import io.github.teceli.resiliencia.core.api.RejectedException;
 import java.io.Serial;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -38,8 +39,10 @@ public final class CircuitBreakerOpenException extends RejectedException {
      */
     public static CircuitBreakerOpenException forOpenState(String name, Instant openedAt, Duration remainingWait) {
         return new CircuitBreakerOpenException(
-            "Circuit breaker '" + name + "' is open, remaining wait " + remainingWait,
-            name, openedAt, remainingWait);
+            "Circuit breaker '" + Objects.requireNonNull(name, "name must not be null")
+                + "' is open, remaining wait "
+                + Objects.requireNonNull(remainingWait, "remainingWait must not be null"),
+            name, Objects.requireNonNull(openedAt, "openedAt must not be null"), remainingWait);
     }
 
     /**
@@ -48,7 +51,8 @@ public final class CircuitBreakerOpenException extends RejectedException {
      */
     public static CircuitBreakerOpenException forHalfOpenState(String name) {
         return new CircuitBreakerOpenException(
-            "Circuit breaker '" + name + "' is half-open with no test-call permits left",
+            "Circuit breaker '" + Objects.requireNonNull(name, "name must not be null")
+                + "' is half-open with no test-call permits left",
             name, null, null);
     }
 
