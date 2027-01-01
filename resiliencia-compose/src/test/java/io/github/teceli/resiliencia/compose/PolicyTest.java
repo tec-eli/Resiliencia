@@ -33,6 +33,24 @@ class PolicyTest {
     }
 
     @Test
+    void should_goThroughEveryPattern_when_operationReturnsNothing() {
+        var attempts = new AtomicInteger();
+        var retry = Retry.of("retry", RetryConfig.defaults()
+                .withInitialDelay(Duration.ofMillis(1))
+                .withShouldRetry(e -> true));
+        var breaker = CircuitBreaker.of("breaker");
+
+        Policy.compose(retry).and(breaker).run(() -> {
+            if (attempts.incrementAndGet() < 2) {
+                throw new IllegalStateException("boom");
+            }
+        });
+
+        assertThat(attempts).hasValue(2);
+        assertThat(breaker.failureRate()).isEqualTo(0.5);
+    }
+
+    @Test
     void should_composeRetryPattern_and_executeSuccessfully() {
         var counter = new AtomicInteger(0);
 

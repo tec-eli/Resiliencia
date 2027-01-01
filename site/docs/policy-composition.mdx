@@ -101,11 +101,14 @@ list. A `Policy` inside another one is checked as if its patterns were in a flat
 ## Call it
 
 `Policy` extends `Resilient`, the same class every individual pattern extends, so it
-supports all three call styles:
+supports the same ways to call it:
 
 ```java
 // Blocking
 var order = policy.call(() -> api.fetchOrder(orderId));
+
+// Blocking, for an operation that returns nothing
+policy.run(() -> mail.send(message));
 
 // Async
 CompletableFuture<Order> future = policy.callAsync(() -> api.fetchOrder(orderId));

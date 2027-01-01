@@ -249,8 +249,8 @@ void should_calculateTotal_when_discountApplied() {
 ## Module Responsibilities
 
 ### resiliencia-core
-Foundation: `Resilient` (call, callAsync, outcome), sealed `Outcome<T>`, exception hierarchy, `PatternKind`, SPI
-(`Clock`, events), internal utilities. **Zero external dependencies. Never add any.**
+Foundation: `Resilient` (call, run, callAsync, outcome), sealed `Outcome<T>`, exception hierarchy, `PatternKind`,
+SPI (`Clock`, events), internal utilities. **Zero external dependencies. Never add any.**
 
 ### resiliencia-patterns
 The 5 resilience patterns — Retry, Timeout, CircuitBreaker, Bulkhead, RateLimiter. Each implements `Resilient`, emits

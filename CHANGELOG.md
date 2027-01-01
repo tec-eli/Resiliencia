@@ -19,6 +19,7 @@ beta.1, with examples.
 - One pattern instance can protect calls that return different types, such as a single `CircuitBreaker` for a whole
   service
 - Operations can throw checked exceptions, and `call` declares them
+- `run`, for operations that return nothing: `retry.run(() -> mail.send(message))`
 - `RejectedException`, to handle every rejection with one `catch`, and `CancelledException`, for interrupted calls
 - Listeners can be added and removed while a pattern is in use, with `events().subscribe(listener)`
 - `CircuitBreaker.failureRate()`, `Bulkhead.activeCalls()` and `RateLimiter.remainingPermits()`, to read the current

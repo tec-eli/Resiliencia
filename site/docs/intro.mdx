@@ -78,6 +78,12 @@ result or an exception, or `outcome(...)` if you'd rather not deal with exceptio
 var order = retry.call(() -> api.fetchOrder(orderId));
 ```
 
+If the operation returns nothing, use `run(...)`. It behaves the same:
+
+```java
+retry.run(() -> mail.send(message));
+```
+
 If the last attempt fails, `call` throws the exception of that attempt unchanged, so you catch the same type you
 would catch without the pattern. When the operation throws a checked exception, `call` declares it too:
 

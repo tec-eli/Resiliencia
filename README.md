@@ -56,6 +56,9 @@ var retry = Retry.of("api-fetch-retry", RetryConfig.defaults()
     .withInitialDelay(Duration.ofMillis(500)));
 
 String result = retry.call(() -> api.fetch());
+
+// For an operation that returns nothing
+retry.run(() -> mail.send(message));
 ```
 
 If the operation fails, `call` throws its exception unchanged, and declares it when it is a checked one. The library

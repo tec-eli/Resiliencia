@@ -259,8 +259,8 @@ metrics.bind(circuitBreaker);
 
 ## 7. Only if you extend the library
 
-- **Your own pattern** extends `Resilient`, which is now an abstract class, and implements only `call`. `outcome` and
-  `callAsync` are built on it:
+- **Your own pattern** extends `Resilient`, which is now an abstract class, and implements only `call`. `run`,
+  `outcome` and `callAsync` are built on it:
 
   ```java title="beta.2"
   public final class Logged extends Resilient {
