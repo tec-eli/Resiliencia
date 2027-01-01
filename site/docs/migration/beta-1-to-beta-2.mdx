@@ -228,7 +228,8 @@ var circuitBreaker = CircuitBreaker.of("orders");
 metrics.bind(circuitBreaker);
 ```
 
-- For OpenTelemetry, use `new OpenTelemetryMetricSink(meter)`. Its durations are now in seconds.
+- For OpenTelemetry, use `new OpenTelemetryMetricSink(meter)`. Its durations are now in seconds, and the `DETAILED`
+  mode needs OpenTelemetry 1.32 or later.
 - The list of exceptions for the `cause` tag is now the second argument of `ResilienceMetrics`.
 - If you replace a pattern while the application runs, close what `bind` returned for the old one. Otherwise it stays in
   memory.

@@ -23,7 +23,7 @@ Depends on `resiliencia-metrics`.
     default one in older versions such as 1.63.0, but not in 1.69.1. Only opt in if you control the
     SDK version and the `View` configuration of the `MeterProvider`. See `DurationInstrumentationMode`'s
     Javadoc and `docs/architecture/metrics/metrics.md`'s "Backend audit" section for the full
-    rationale.
+    rationale. Needs `opentelemetry-api` 1.32 or later, which Spring Boot 3.3 and later include.
 
 ## Non-goals
 

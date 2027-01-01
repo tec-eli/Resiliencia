@@ -24,6 +24,8 @@ public enum DurationInstrumentationMode {
      * Duration recorded via {@code DoubleHistogram.record(...)}, yielding full percentile/
      * distribution data. Each call can pin its virtual thread if the aggregation synchronizes, which
      * depends on the version and configuration of the SDK. Explicit opt-in only.
+     *
+     * <p>Needs {@code opentelemetry-api} 1.32 or later. With an older one, no duration is recorded.
      */
     DETAILED
 }

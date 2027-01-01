@@ -318,6 +318,8 @@ Boot, and it can be older than the one these modules are compiled with.
 
 - **Micrometer 1.13 or later.** `resiliencia-micrometer` must not call methods added after that version. Its compiled
   tests run a second time with 1.13.0 in every build, because compiling with the old version would hide the problem.
+- **OpenTelemetry 1.32 or later, only for `DETAILED`.** That version added the method that sets the buckets of the
+  histogram. `SAFE` does not use it.
 
 ---
 
