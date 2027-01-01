@@ -33,6 +33,9 @@ Each layer sees exactly what a caller of the layer inside it would see: a value,
 library exception when the inner layer made the decision. Policy never wraps, unwraps or translates failures (see
 "Failure contract" in `core.md`).
 
+`patternName()` is `"policy"`. `patternKind()` stays `CUSTOM`, because a Policy is never one layer of a chain: only its
+patterns are.
+
 A nested Policy is flattened into the chain, so nesting never changes the behavior or hides an ordering problem.
 
 `Policy` **never reorders a chain built by hand**.

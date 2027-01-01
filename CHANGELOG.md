@@ -71,6 +71,7 @@ Everything in this section can break code written for beta.1.
 - If a `Timeout` expires while the call still waits for its first permit, you get the rejection of the `Bulkhead` or
   `RateLimiter`, and the operation never runs
 - A `Timeout` that does not cancel the operation still ends a wait for a permit, and starts no more retries
+- `Policy.patternName()` is `policy` instead of `custom`
 
 **Events**
 - `events().subscribe(listener)` replaces `withListener`, and a listener is a `Consumer`

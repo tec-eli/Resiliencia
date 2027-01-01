@@ -244,6 +244,11 @@ public final class Policy extends Resilient {
         return pattern instanceof Policy nested ? nested.patterns : List.of(pattern);
     }
 
+    @Override
+    public String patternName() {
+        return "policy";
+    }
+
     /**
      * Whether any pattern in this chain has a limit for all its attempts together, such as a Retry with an
      * overall deadline. A Timeout in the chain does not count.

@@ -311,6 +311,7 @@ These changes compile without errors, but your code behaves differently:
   `CircuitBreaker` and `RateLimiter` used to run it anyway. Check any cleanup that runs during a shutdown.
 - **`CircuitBreaker` no longer accepts a null or negative duration** in `withWaitDurationInOpenState` or
   `withSlowCallDurationThreshold`. To not count slow calls, don't set the threshold.
+- **`Policy.patternName()` is `policy`.** It was `custom`, the same as your own patterns.
 - **A `null` operation always throws `NullPointerException`,** also from `outcome`.
 
 Update your dashboards and alerts if they use any of these:
