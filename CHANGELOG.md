@@ -134,6 +134,7 @@ Everything in this section can break code written for beta.1.
 - Prometheus no longer loses the transitions of a circuit to `HALF_OPEN` and `CLOSED` with Micrometer 1.16 and earlier
 - A version of the metrics library that lacks a class or a method no longer breaks the calls. It is logged instead
 - Gauges exist as soon as a pattern is bound, and always have its current value
+- With OpenTelemetry, a gauge that fails no longer hides the ones of other patterns
 - Two `ResilienceMetrics` can share a Micrometer registry. Closing one does not remove the gauges of the other
 - Pattern names that are not static can no longer exhaust the memory of the metrics backend: after 10,000 combinations
   of metric and tags, new ones are dropped

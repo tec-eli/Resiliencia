@@ -36,6 +36,7 @@ public interface MetricSink {
   it. One `ResilienceMetrics` never registers the same metric and tags again before closing the previous one. Two of them
   over the same backend can, and then closing one must not remove the gauge of the other. Micrometer keeps the gauge
   that was registered first.
+- Reading a gauge can fail, for example with a faulty custom `Clock`. The other gauges must still be reported.
 
 **Requirements for every implementation:**
 

@@ -7,6 +7,7 @@ import io.opentelemetry.api.metrics.DoubleCounter;
 import io.opentelemetry.api.metrics.DoubleHistogram;
 import io.opentelemetry.api.metrics.LongCounter;
 import io.opentelemetry.api.metrics.Meter;
+import io.opentelemetry.api.metrics.ObservableDoubleMeasurement;
 
 import java.time.Duration;
 import java.util.List;
@@ -86,9 +87,26 @@ public final class OpenTelemetryMetricSink implements MetricSink {
 
     private List<GaugeReading> registerGauge(String metric) {
         var readings = new CopyOnWriteArrayList<GaugeReading>();
-        meter.gaugeBuilder(metric).buildWithCallback(measurement -> readings.forEach(
-                reading -> measurement.record(reading.value().getAsDouble(), reading.attributes())));
+        meter.gaugeBuilder(metric).buildWithCallback(measurement -> recordAll(readings, measurement));
         return readings;
+    }
+
+    /**
+     * Records every reading, even if one of them fails. The first failure is thrown at the end, because
+     * OpenTelemetry logs what a callback throws and keeps what it had already recorded.
+     */
+    private static void recordAll(List<GaugeReading> readings, ObservableDoubleMeasurement measurement) {
+        RuntimeException failure = null;
+        for (var reading : readings) {
+            try {
+                measurement.record(reading.value().getAsDouble(), reading.attributes());
+            } catch (RuntimeException e) {
+                failure = failure == null ? e : failure;
+            }
+        }
+        if (failure != null) {
+            throw failure;
+        }
     }
 
     private LongCounter counter(String name) {
