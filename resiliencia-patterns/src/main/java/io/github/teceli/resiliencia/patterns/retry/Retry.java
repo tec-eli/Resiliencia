@@ -207,14 +207,14 @@ public final class Retry extends Resilient {
     }
 
     /**
-     * Shifts the delay by a uniformly random offset of up to {@code delay * jitterFactor} in each
+     * Shifts the delay by a uniformly random offset of up to {@code delay * jitter} in each
      * direction, but never above the maximum delay. The range itself is cut there, and not the result:
      * otherwise half of the waits would be exactly the maximum once the delay reaches it, and clients
      * that failed together would retry together.
      */
     private long applyJitter(long delayNanos) {
         // A double cannot hold every long, so the product can end up slightly above a very long delay.
-        var below = Math.min((long) (delayNanos * config.jitterFactor()), delayNanos);
+        var below = Math.min((long) (delayNanos * config.jitter()), delayNanos);
         if (below <= 0) {
             return delayNanos;
         }

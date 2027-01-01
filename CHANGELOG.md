@@ -46,6 +46,7 @@ Everything in this section can break code written for beta.1.
 - The options moved to an immutable configuration: `Bulkhead.of("db", BulkheadConfig.of(10).withMaxWait(maxWait))`
 - The patterns and `Policy` have no type parameter. `withRecordOnResult` takes the result type instead
 - `Retry.create` is now `Retry.of`, and its delays and deadline are a `Duration` instead of milliseconds
+- `jitterFactor()` of `Retry` is now `jitter()`, like `withJitter`
 - `CircuitBreaker` rejects a null or negative `waitDurationInOpenState` or `slowCallDurationThreshold`
 
 **Policy**

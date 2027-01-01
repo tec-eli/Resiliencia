@@ -65,7 +65,8 @@ Retry retry = Retry.of("orders", RetryConfig.defaults()
   `TimeoutConfig.of(timeout)`, `BulkheadConfig.of(maxConcurrentCalls)` and `RateLimiterConfig.of(limit, period)`.
 - `withRecordOnResult` also takes the type of the result:
   `withRecordOnResult(Response.class, r -> r.status() >= 500)`.
-- Read the configured values from `config()`, such as `bulkhead.config().maxWait()`.
+- Read the configured values from `config()`, such as `bulkhead.config().maxWait()`. In `Retry`, `jitterFactor()` is now
+  `jitter()`, like `withJitter`.
 
 </div>
 

@@ -50,9 +50,9 @@ exponentially: the first retry waits `initialDelay`, and every subsequent delay 
 `backoffMultiplier`. `maxDelay` is a hard limit for every wait, including the first one — a delay above it is
 capped, not rejected.
 
-Jitter shifts each delay by a uniformly random offset within `[delay * (1 - jitterFactor), delay * (1 + jitterFactor)]`,
+Jitter shifts each delay by a uniformly random offset within `[delay * (1 - jitter), delay * (1 + jitter)]`,
 spreading out retries from clients that failed at the same moment (thundering herd). Once the delay reaches `maxDelay`,
-jitter only shortens it, so the waits keep spreading out. A `jitterFactor` of `0.0` (the
+jitter only shortens it, so the waits keep spreading out. A `jitter` of `0.0` (the
 default) disables jitter.
 
 An optional overall deadline (`withOverallDeadline`) bounds the total wall-clock time spent across all attempts and
