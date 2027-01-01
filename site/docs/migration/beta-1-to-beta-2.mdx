@@ -1,0 +1,296 @@
+---
+title: From beta.1 to beta.2
+description: What to change in your code to update from 1.0.0-beta.1 to 1.0.0-beta.2, step by step.
+---
+
+What to change in your code to update from `1.0.0-beta.1` to `1.0.0-beta.2`.
+
+<div className="section-lede">
+  beta.2 settles the public API before 1.0, so most code written for beta.1 needs changes. Nearly all of them are
+  compile errors with a direct replacement. A few change what your code does without any error: read{' '}
+  <a href="#what-the-compiler-does-not-tell-you">that section</a> even if everything compiles.
+</div>
+
+<div className="detail-block">
+
+## Quick reference
+
+| beta.1 | beta.2 |
+|---|---|
+| `CircuitBreaker<Order>`, `Policy<Order>`, … | `CircuitBreaker`, `Policy`, … |
+| `Retry.create("api")` | `Retry.of("api")` |
+| `pattern.withX(...)` | `XConfig.withX(...)`, passed to `of(name, config)` |
+| `pattern.withListener(listener)` | `pattern.events().subscribe(listener)` |
+| `policy.withListener(listener)` | `policy.warnings()` |
+| `Outcome.TimedOut` | `Outcome.Failure` with a `ResilientTimeoutException` |
+| `RetryExhaustedException`, `RetryRejectedException` | The exception of your operation |
+| `RetryInterruptedException` | `CancelledException` |
+| `RateLimiterException` | `RateLimitExceededException` |
+| `ResilienceMetricsListener` | `ResilienceMetrics` |
+| `MicrometerResilienceMetrics` | `MicrometerMetricSink` |
+| `OpenTelemetryResilienceMetrics` | `OpenTelemetryMetricSink` |
+| `FakeResilienceMetrics` | `FakeMetricSink` |
+
+</div>
+
+<div className="detail-block">
+
+## 1. Create the patterns
+
+The options moved out of the pattern into an immutable configuration, and the result type moved from the pattern to each
+call. One instance can now protect calls that return different types.
+
+```java title="beta.1"
+CircuitBreaker<Order> circuitBreaker = CircuitBreaker.<Order>of("orders")
+        .withFailureRateThreshold(0.3)
+        .withWaitDurationInOpenState(Duration.ofSeconds(30));
+
+Retry<Order> retry = Retry.<Order>create("orders")
+        .withMaxAttempts(5)
+        .withInitialDelay(200);
+```
+
+```java title="beta.2"
+CircuitBreaker circuitBreaker = CircuitBreaker.of("orders", CircuitBreakerConfig.defaults()
+        .withFailureRateThreshold(0.3)
+        .withWaitDurationInOpenState(Duration.ofSeconds(30)));
+
+Retry retry = Retry.of("orders", RetryConfig.defaults()
+        .withMaxAttempts(5)
+        .withInitialDelay(Duration.ofMillis(200)));
+```
+
+- `Retry` takes a `Duration` in `withInitialDelay`, `withMaxDelay` and `withOverallDeadline`. They were milliseconds.
+- `Timeout`, `Bulkhead` and `RateLimiter` have no defaults for their limits, so these go in the configuration:
+  `TimeoutConfig.of(timeout)`, `BulkheadConfig.of(maxConcurrentCalls)` and `RateLimiterConfig.of(limit, period)`.
+- `withRecordOnResult` also takes the type of the result:
+  `withRecordOnResult(Response.class, r -> r.status() >= 500)`.
+- Read the configured values from `config()`, such as `bulkhead.config().maxWait()`.
+
+</div>
+
+<div className="detail-block">
+
+## 2. Handle failures
+
+If the operation fails, you now get its own exception, unchanged. It used to arrive inside a `RetryExhaustedException`
+or, if it was checked, a `ResilientException`. Operations can also throw checked exceptions, and `call` declares them.
+
+```java title="beta.1"
+try {
+    return retry.call(() -> {
+        try {
+            return api.fetchOrder(id);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    });
+} catch (RetryExhaustedException e) {
+    return cachedOrder(id);
+}
+```
+
+```java title="beta.2"
+try {
+    return retry.call(() -> api.fetchOrder(id));
+} catch (IOException e) {
+    return cachedOrder(id);
+}
+```
+
+The library throws an exception of its own only when it makes the decision. All of them extend `ResilientException`:
+
+| Exception | When |
+|---|---|
+| `RejectedException` | The operation never ran. Covers an open circuit, a full bulkhead and an exceeded rate limit |
+| `ResilientTimeoutException` | A `Timeout` expired |
+| `CancelledException` | The thread was interrupted |
+
+`InvalidPolicyException` no longer extends `ResilientException`, because it reports a mistake in the code.
+
+With `outcome`, an expired timeout is one more `Failure`:
+
+```java title="beta.1"
+switch (policy.outcome(() -> api.fetchOrder(id))) {
+    case Outcome.Success<Order>(var order) -> show(order);
+    case Outcome.TimedOut<Order>(var timeout) -> showTimeout();
+    case Outcome.Failure<Order>(var cause) -> showError(cause);
+}
+```
+
+```java title="beta.2"
+switch (policy.outcome(() -> api.fetchOrder(id))) {
+    case Outcome.Success<Order>(var order) -> show(order);
+    case Outcome.Failure<Order>(ResilientTimeoutException e) -> showTimeout();
+    case Outcome.Failure<Order>(var cause) -> showError(cause);
+}
+```
+
+</div>
+
+<div className="detail-block">
+
+## 3. Listen to events
+
+Subscribe to the events of a pattern after creating it. A listener is a `Consumer`, and receives only the events of that
+type of pattern.
+
+```java title="beta.1"
+var retry = Retry.<Order>create("orders").withListener(event -> {
+    if (event instanceof RetryEvent.Exhausted exhausted) {
+        log.warn("Gave up after {} attempts", exhausted.totalAttempts(), exhausted.lastError());
+    }
+});
+```
+
+```java title="beta.2"
+var retry = Retry.of("orders");
+retry.events().subscribe(event -> {
+    if (event instanceof RetryEvent.Exhausted exhausted) {
+        log.warn("Gave up after {} attempts", exhausted.attempt(), exhausted.failure());
+    }
+});
+```
+
+The same data now has the same name in every event:
+
+| beta.1 | beta.2 |
+|---|---|
+| `error()`, `lastError()`, `cause()` | `failure()` |
+| `attemptNumber()`, `totalAttempts()` | `attempt()` |
+| `elapsedTime()` | `elapsed()` |
+| `isSuccessful()` | `successful()` |
+| `currentFailureRate()` | `failureRate()` |
+| `numberOfSuccessfulTestCalls()` | `successfulTestCalls()` |
+| `RetryEvent.Success` | `RetryEvent.Succeeded` |
+
+The events and the three types of `CircuitState` are no longer records:
+
+- Replace record patterns with a type pattern: `case CircuitState.Open open -> open.openedAt()`.
+- Add a `default` branch to a `switch` over events, because new ones can appear in any version.
+
+</div>
+
+<div className="detail-block">
+
+## 4. Check your policies
+
+`Policy` has no type parameter and no listeners. What it used to report to them is in `policy.warnings()`.
+
+The rules for the order changed too:
+
+| Order | beta.1 | beta.2 |
+|---|---|---|
+| `Bulkhead` around `Timeout` | Valid | **Rejected** |
+| `Retry` around `CircuitBreaker` | Rejected | Valid, and recommended |
+| `Bulkhead` around `CircuitBreaker` or `RateLimiter` | Rejected | Warning |
+| `Retry` around `RateLimiter` or `Bulkhead` | Warning | Valid, and recommended |
+| `Retry` around `Retry` | Valid | Warning |
+
+If `Policy` now throws `InvalidPolicyException`, put the `Timeout` outside the `Bulkhead`. When a timeout expires, the
+operation may still be running, and a `Bulkhead` around it would already have released the permit.
+
+`useOptimumOrder` no longer accepts another `Policy`. Pass its patterns one by one.
+
+</div>
+
+<div className="detail-block">
+
+## 5. Connect the metrics
+
+Bind each pattern once instead of adding a listener to it. The names of the metrics are the same.
+
+```java title="beta.1"
+var metrics = new MicrometerResilienceMetrics(meterRegistry);
+var listener = new ResilienceMetricsListener(metrics);
+
+var circuitBreaker = CircuitBreaker.<Order>of("orders").withListener(listener);
+```
+
+```java title="beta.2"
+var metrics = new ResilienceMetrics(new MicrometerMetricSink(meterRegistry));
+
+var circuitBreaker = CircuitBreaker.of("orders");
+metrics.bind(circuitBreaker);
+```
+
+- For OpenTelemetry, use `new OpenTelemetryMetricSink(meter)`.
+- The list of exceptions for the `cause` tag is now the second argument of `ResilienceMetrics`.
+- If you used `NoOpMetrics`, remove it. A pattern that is not bound records nothing.
+- If you implemented `ResilienceMetrics` for your own backend, implement `MetricSink` instead. It has three methods:
+  `count`, `time` and `gauge`.
+
+</div>
+
+<div className="detail-block">
+
+## 6. Update the tests
+
+- `FakeMetricSink` replaces `FakeResilienceMetrics`. Look up each metric by name and tags:
+  `sink.counter("resilience.retry.success", Map.of("name", "orders"))`.
+- Connect a `CapturingListener` with `pattern.events().subscribe(listener)`.
+- `ManualClock.sleep` takes a `Duration` and throws `InterruptedException`, like `Thread.sleep`. `advance` has not changed.
+- `resiliencia-test` no longer brings JUnit. If you relied on that, declare your own dependency.
+
+</div>
+
+<div className="detail-block">
+
+## 7. Only if you extend the library
+
+- **Your own pattern** extends `Resilient`, which is now an abstract class, and implements only `call`. `outcome` and
+  `callAsync` are built on it:
+
+  ```java title="beta.2"
+  public final class Logged extends Resilient {
+      @Override
+      public <T, X extends Exception> T call(Operation<T, X> operation) throws X {
+          log.debug("Calling");
+          return operation.execute();
+      }
+  }
+  ```
+
+- **Your own rejections** extend `RejectedException`. `ResilientException` can no longer be extended.
+- **Your own `Clock`** needs a `nanoTime()` method, and its `sleep` takes a `Duration`.
+- **Your own events** need a `name()` method.
+
+</div>
+
+<div className="detail-block">
+
+## What the compiler does not tell you
+
+These changes compile without errors, but your code behaves differently:
+
+- **`catch (ResilientException e)` no longer catches the failures of your operation.** It did when a `Retry` wrapped
+  them. Catch the exception of the operation too.
+- **`useOptimumOrder` builds a different chain:** `Retry`, `CircuitBreaker`, `RateLimiter`, `Timeout`, `Bulkhead`, from
+  the outside in. It was `RateLimiter`, `CircuitBreaker`, `Bulkhead`, `Retry`, `Timeout`. Now the circuit counts every
+  attempt, and each attempt uses up rate limit.
+- **Waiting for a permit is not a timeout.** In a `Policy`, if a `Timeout` expires while the call still waits for its first
+  permit, you get `BulkheadFullException` or `RateLimitExceededException`, and the operation never runs.
+- **A `CircuitBreaker` ignores rejections and cancelled calls.** They no longer open the circuit.
+- **A HalfOpen circuit can reopen in two more cases:** if its test calls are too slow, or if they do not finish within 60
+  seconds. Change that limit with `withMaxWaitDurationInHalfOpenState`.
+- **`Retry` also retries `UncheckedIOException` by default.** If you set your own `shouldRetry`, nothing changes.
+- **`Timeout` with `withCancelOnTimeout(false)`** now also ends a wait for a permit, and starts no more retries after it
+  expires.
+- **A `null` operation always throws `NullPointerException`,** also from `outcome`.
+
+Update your dashboards and alerts if they use these tags:
+
+- `cause` has the full class name: `java.io.IOException` instead of `IOException`.
+- `reason`, in `resilience.circuitbreaker.transitions`, is `TEST_CALL_FAILED` or `HALF_OPEN_TIMEOUT` when a HalfOpen circuit
+  reopens for those reasons. It was always `FAILURE_RATE_EXCEEDED`.
+
+</div>
+
+<div className="detail-block">
+
+## Something missing?
+
+The [changelog](https://github.com/tec-eli/resiliencia/blob/main/CHANGELOG.md) has the full list of changes and fixes. If
+you hit a problem that is not covered here, [open an issue](https://github.com/tec-eli/resiliencia/issues).
+
+</div>
