@@ -14,7 +14,7 @@ given, regardless of which module produced them.
     or the same instance twice).
   - **A valid order that is often a mistake** → logged via SLF4J at `WARN` and kept in `warnings()`, and construction
     proceeds (Timeout wrapping a Retry without an overall deadline, Bulkhead wrapping CircuitBreaker, RateLimiter or
-    Retry, Retry wrapping Retry).
+    Retry, Retry wrapping Retry, Timeout directly wrapping another Timeout).
 - `useOptimumOrder(...)` — factory accepting patterns in any order, applies the recommended order internally
   (Retry → CircuitBreaker → RateLimiter → Timeout → Bulkhead, outermost to innermost) and the same validation. It does
   not accept a nested `Policy`, which already has an order.
