@@ -115,6 +115,20 @@ class ResilientMethodInterceptorTest {
     }
 
     @Test
+    void should_propagateThrowableUnchanged_when_itIsNeitherAnExceptionNorAnError() throws Throwable {
+        givenResilientBean();
+        var throwable = new Throwable("boom");
+        when(invocation.proceed()).thenThrow(throwable);
+        when(resilient.call(any())).thenAnswer(inv -> {
+            Resilient.Operation<Object, Exception> operation = inv.getArgument(0);
+            return operation.execute();
+        });
+
+        assertThatThrownBy(() -> interceptor.invoke(invocation))
+                .isSameAs(throwable);
+    }
+
+    @Test
     void should_resolveResilientBeanByName_from_beanFactory() throws Throwable {
         givenResilientBean();
         when(invocation.proceed()).thenReturn("result");
