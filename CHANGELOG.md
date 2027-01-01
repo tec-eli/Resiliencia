@@ -121,6 +121,7 @@ Everything in this section can break code written for beta.1.
 - Micrometer 1.13, 1.14 and 1.15 work, which are the versions of Spring Boot 3.3, 3.4 and 3.5. Before, the calls of a
   pattern connected to the metrics failed with `NoSuchMethodError`
 - Prometheus no longer loses the transitions of a circuit to `HALF_OPEN` and `CLOSED` with Micrometer 1.16 and earlier
+- A version of the metrics library that lacks a class or a method no longer breaks the calls. It is logged instead
 - Gauges exist as soon as a pattern is bound, and always have its current value
 - Pattern names that are not static can no longer exhaust the memory of the metrics backend: after 10,000 combinations
   of metric and tags, new ones are dropped

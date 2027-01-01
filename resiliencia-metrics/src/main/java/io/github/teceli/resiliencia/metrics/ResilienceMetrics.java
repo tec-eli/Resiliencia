@@ -52,7 +52,8 @@ import java.util.function.DoubleSupplier;
  * can exhaust the memory of the backend. As a last resort, new combinations of metric and tags are
  * dropped once there are 10,000 of them, and the ones already in use keep working.
  *
- * <p>A backend that fails is logged and never affects a call.
+ * <p>A backend that fails is logged and never affects a call, also if it is a version of the library that
+ * lacks a class or a method. Any other {@link Error}, such as running out of memory, is not hidden.
  */
 public final class ResilienceMetrics {
 
@@ -316,7 +317,7 @@ public final class ResilienceMetrics {
         try {
             gauge.registration = sink.gauge(series.metric(), series.tags(), gauge);
             return true;
-        } catch (Exception e) {
+        } catch (Exception | LinkageError e) {
             log.warn("Could not register the gauge {}", series.metric(), e);
             return false;
         }
@@ -332,7 +333,7 @@ public final class ResilienceMetrics {
             gauges.remove(series);
             knownSeries.remove(series);
             gauge.registration.close();
-        } catch (Exception e) {
+        } catch (Exception | LinkageError e) {
             log.warn("Could not remove the gauge {}", series.metric(), e);
         } finally {
             gaugesLock.unlock();
@@ -357,7 +358,7 @@ public final class ResilienceMetrics {
         }
         try {
             recording.run();
-        } catch (Exception e) {
+        } catch (Exception | LinkageError e) {
             log.warn("Could not record the metric {}", metric, e);
         }
     }

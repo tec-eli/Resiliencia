@@ -85,9 +85,13 @@ Bulkhead, `remainingPermits()` on RateLimiter. Therefore:
 
 ### A failing backend never affects a call
 
-Each call to the sink is isolated. If it throws an `Exception`, it is logged at `WARN` and ignored, and when an event
-feeds two metrics, the second one is still recorded. The log is not throttled: a backend that fails on every call is
-rare, and throttling would add state to a module meant to stay minimal.
+Each call to the sink is isolated. If it throws an `Exception` or a `LinkageError`, it is logged at `WARN` and ignored,
+and when an event feeds two metrics, the second one is still recorded. A `LinkageError` is what Java throws when the
+library of the backend is a version without a class or method the sink uses. Any other `Error`, such as
+`OutOfMemoryError`, is about the whole application, so it is not hidden.
+
+The log is not throttled: a backend that fails on every call is rare, and throttling would add state to a module meant
+to stay minimal.
 
 ### Bind each instance once
 

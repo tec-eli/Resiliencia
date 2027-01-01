@@ -33,6 +33,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.DoubleSupplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 class ResilienceMetricsTest {
@@ -411,6 +412,40 @@ class ResilienceMetricsTest {
 
         assertThat(failing.timer("resilience.circuitbreaker.calls", "name", "orders", "successful", "true"))
                 .hasSize(1);
+    }
+
+    @Test
+    void should_keepTheCall_when_sinkUsesAnIncompatibleLibrary() {
+        var incompatible = new MetricSink() {
+            @Override
+            public void count(String metric, Map<String, String> tags, long amount) {
+                throw new NoSuchMethodError("count");
+            }
+
+            @Override
+            public void time(String metric, Map<String, String> tags, Duration elapsed) {
+                throw new NoClassDefFoundError("Timer");
+            }
+
+            @Override
+            public Subscription gauge(String metric, Map<String, String> tags, DoubleSupplier value) {
+                if (metric.endsWith("state")) {
+                    throw new NoSuchMethodError("gauge");
+                }
+                return () -> {
+                    throw new NoSuchMethodError("remove");
+                };
+            }
+        };
+        var circuitBreaker = CircuitBreaker.of("orders");
+        var retry = Retry.of("orders");
+        var incompatibleMetrics = new ResilienceMetrics(incompatible);
+        var binding = incompatibleMetrics.bind(circuitBreaker);
+        incompatibleMetrics.bind(retry);
+
+        assertThat(circuitBreaker.call(() -> "timed")).isEqualTo("timed");
+        assertThat(retry.call(() -> "counted")).isEqualTo("counted");
+        assertThatNoException().isThrownBy(binding::close);
     }
 
     @Test
