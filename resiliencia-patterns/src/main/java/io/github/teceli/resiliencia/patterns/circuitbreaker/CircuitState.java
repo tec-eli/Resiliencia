@@ -65,11 +65,11 @@ public sealed interface CircuitState {
     final class HalfOpen implements CircuitState {
 
         private final int permitsIssued;
-        private final int successes;
+        private final int successfulTestCalls;
 
-        HalfOpen(int permitsIssued, int successes) {
+        HalfOpen(int permitsIssued, int successfulTestCalls) {
             this.permitsIssued = permitsIssued;
-            this.successes = successes;
+            this.successfulTestCalls = successfulTestCalls;
         }
 
         /**
@@ -82,13 +82,13 @@ public sealed interface CircuitState {
         /**
          * How many of those test calls succeeded.
          */
-        public int successes() {
-            return successes;
+        public int successfulTestCalls() {
+            return successfulTestCalls;
         }
 
         @Override
         public String toString() {
-            return "HalfOpen[permitsIssued=" + permitsIssued + ", successes=" + successes + "]";
+            return "HalfOpen[permitsIssued=" + permitsIssued + ", successfulTestCalls=" + successfulTestCalls + "]";
         }
     }
 }

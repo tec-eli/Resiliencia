@@ -39,8 +39,9 @@ protect every operation of a service, whatever each one returns, and keep a sing
 `patternKind()` returns a closed enum (`RETRY, TIMEOUT, CIRCUIT_BREAKER, BULKHEAD, RATE_LIMITER, CUSTOM`) that Policy
 uses to validate composition order. It is distinct from `patternName()`, a label for observability.
 
-`hasOwnDeadline()` tells Policy whether this instance already limits its own total duration. Retry overrides it
-(see `retry.md`), and Policy answers for the patterns it contains.
+`hasOwnDeadline()` tells Policy whether a pattern that retries has a limit for all its attempts together, so that a
+Timeout around it needs no warning. Retry overrides it (see `retry.md`), and Policy answers for the patterns it
+contains. Timeout returns false on purpose: inside a Retry it limits each attempt, and not the whole call.
 
 ### Checked exceptions
 
@@ -149,8 +150,8 @@ public abstract sealed class ResilientException extends RuntimeException
 | `RejectedException`           | Abstract. The operation never ran                       | name                                 |
 | `CircuitBreakerOpenException` | Rejected by a CircuitBreaker                            | name, open since, remaining wait     |
 | `BulkheadFullException`       | Rejected by a Bulkhead                                  | name, max concurrent calls, max wait |
-| `RateLimitExceededException`  | Rejected by a RateLimiter                               | name, limit, period, max wait        |
-| `ResilientTimeoutException`   | The deadline passed. The operation may still be running | configured limit                     |
+| `RateLimitExceededException`  | Rejected by a RateLimiter                               | name, limit, period, max wait, estimated wait |
+| `ResilientTimeoutException`   | The deadline passed. The operation may still be running | instance name, configured limit      |
 | `CancelledException`          | The thread was interrupted                              | cause: the operation's failure, if any |
 
 `RejectedException` is `non-sealed`, so a custom pattern can add its own rejection. The other two are final.
@@ -192,6 +193,8 @@ public interface EventStream<E extends ResilienceEvent> {
 
 public interface Subscription extends AutoCloseable { void close(); }
 ```
+
+Metrics use `Subscription` too, for a pattern that is bound to them.
 
 `ResilienceEvent` is open, so custom patterns can define their own events. `name()` identifies the instance, so a
 listener shared by several patterns does not need to check each type.

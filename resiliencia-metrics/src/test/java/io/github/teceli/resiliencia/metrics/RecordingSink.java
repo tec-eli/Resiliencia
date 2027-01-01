@@ -1,5 +1,7 @@
 package io.github.teceli.resiliencia.metrics;
 
+import io.github.teceli.resiliencia.core.spi.Subscription;
+
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
@@ -25,8 +27,12 @@ class RecordingSink implements MetricSink {
     }
 
     @Override
-    public void gauge(String metric, Map<String, String> tags, DoubleSupplier value) {
-        gauges.put(new Id(metric, tags), value);
+    public Subscription gauge(String metric, Map<String, String> tags, DoubleSupplier value) {
+        var id = new Id(metric, tags);
+        if (gauges.putIfAbsent(id, value) != null) {
+            throw new IllegalStateException("registered twice: " + id);
+        }
+        return () -> gauges.remove(id);
     }
 
     long counter(String metric, String... tags) {

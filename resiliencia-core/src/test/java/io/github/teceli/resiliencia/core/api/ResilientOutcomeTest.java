@@ -36,7 +36,7 @@ class ResilientOutcomeTest {
 
     @Test
     void should_returnFailureWithTheSameException_when_patternThrowsItsOwn() {
-        var expired = new ResilientTimeoutException(Duration.ofSeconds(1));
+        var expired = new ResilientTimeoutException("orders", Duration.ofSeconds(1));
 
         var outcome = passthrough.outcome(() -> {
             throw expired;

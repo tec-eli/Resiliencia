@@ -103,8 +103,9 @@ public abstract class Resilient {
     }
 
     /**
-     * Whether this instance already limits its own total duration. Policy uses it to decide whether
-     * a Timeout around it deserves a warning. Default: false.
+     * Whether this pattern retries and has a limit for all its attempts together. Policy only asks it of
+     * a pattern of kind {@link PatternKind#RETRY}, to decide whether a Timeout around it deserves a
+     * warning. Default: false, which is also what a Timeout returns.
      */
     public boolean hasOwnDeadline() {
         return false;

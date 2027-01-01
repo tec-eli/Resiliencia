@@ -4,12 +4,11 @@ package io.github.teceli.resiliencia.opentelemetry;
  * How {@link OpenTelemetryMetricSink} records duration metrics
  * ({@code resilience.timeout.duration}, {@code resilience.circuitbreaker.calls}).
  *
- * <p>Unlike Micrometer's percentile histograms, there is no "don't opt in" lever available to
- * resiliencia's own code for the OTel SDK's default histogram aggregation: {@code
- * DoubleExplicitBucketHistogramAggregator} synchronizes on every recorded value, unconditionally.
- * This closed,
- * two-value enum keeps the safe default enforced by the API shape itself, rather than a
- * consumer-supplied strategy that could reintroduce the same unbounded risk.
+ * <p>The application chooses the OpenTelemetry SDK and how it aggregates a histogram. Some aggregations
+ * synchronize on every recorded value, which can pin a virtual thread: the exponential one, and the
+ * default one in older versions of the SDK. Version 1.69.1 no longer does it by default.
+ *
+ * <p>This library can't tell which one is in use, so histograms are opt-in.
  */
 public enum DurationInstrumentationMode {
 
@@ -23,8 +22,10 @@ public enum DurationInstrumentationMode {
 
     /**
      * Duration recorded via {@code DoubleHistogram.record(...)}, yielding full percentile/
-     * distribution data, with the documented per-call {@code synchronized} pinning risk from the
-     * OTel SDK's default explicit-bucket histogram aggregation. Explicit opt-in only.
+     * distribution data. Each call can pin its virtual thread if the aggregation synchronizes, which
+     * depends on the version and configuration of the SDK. Explicit opt-in only.
+     *
+     * <p>Needs {@code opentelemetry-api} 1.32 or later. With an older one, no duration is recorded.
      */
     DETAILED
 }

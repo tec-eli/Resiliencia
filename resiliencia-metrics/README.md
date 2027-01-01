@@ -12,7 +12,7 @@ Depends on `resiliencia-core`, `resiliencia-patterns`, **and** `resiliencia-comp
 
 - `MetricSink`: the interface each backend implements (`count`, `time`, `gauge`). It knows nothing about patterns.
 - `ResilienceMetrics`: `bind(pattern)` subscribes to its events for counters and timers, and registers gauges that read
-  the live value. `bind(policy)` counts its `warnings()`.
+  the live value, until the `Subscription` it returns is closed. `bind(policy)` counts its `warnings()`.
 
 ## Non-goals
 

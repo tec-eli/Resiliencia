@@ -118,7 +118,9 @@ configuration can be shared by several instances. Each instance keeps its own st
 
 <div style={{marginTop: '1rem'}}>
   Throws <code>RateLimitExceededException</code> when a call is rejected because no permit became available
-  within <code>maxWait</code>. Fields: name, limit, period, max wait. The <code>name</code> carried
+  within <code>maxWait</code>. Fields: name, limit, period, max wait, and{' '}
+  <code>estimatedWait()</code>, the time left until the next window, which you can use for a{' '}
+  <code>Retry-After</code> header. The <code>name</code> carried
   here must be a static, compile-time-known string, since it is used as a cardinality-bounded key in
   metrics and logging.
 </div>

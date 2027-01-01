@@ -77,6 +77,14 @@ public final class Policy extends Resilient {
                     "Keep a single Retry in the chain",
                     NEVER_SUPPRESS));
 
+    /** Not an ordering rule: two Timeouts are only a mistake if there is nothing between them. */
+    private static final PolicyValidationWarning REDUNDANT_TIMEOUT = new PolicyValidationWarning(
+            PatternKind.TIMEOUT, PatternKind.TIMEOUT,
+            "Timeout directly wraps Timeout: both measure the same, so only the shorter one has any effect",
+            "Keep only the shorter one. To also limit all the attempts of a Retry, configure an overall deadline "
+                    + "on it, or compose the longer Timeout outside, e.g. "
+                    + "Policy.compose(total).and(retry).and(perAttempt)");
+
     private final List<Resilient> patterns;
     private final List<PolicyValidationWarning> warnings;
 
@@ -101,7 +109,8 @@ public final class Policy extends Resilient {
      * <p>The new pattern is checked against every pattern already in the chain, not only the last
      * one, including those inside a nested Policy.
      *
-     * @throws InvalidPolicyException if a Bulkhead would wrap a Timeout
+     * @throws InvalidPolicyException if a Bulkhead would wrap a Timeout, or if this same instance of a
+     *                                built-in pattern is already in the chain
      */
     public Policy and(Resilient inner) {
         Objects.requireNonNull(inner, PATTERN_MUST_NOT_BE_NULL);
@@ -115,13 +124,18 @@ public final class Policy extends Resilient {
 
     /**
      * A policy with the given patterns in the recommended order for outgoing calls, whatever order
-     * they are passed in. From the outside in: Retry, CircuitBreaker, RateLimiter, Timeout, Bulkhead
+     * they are passed in. From the outside in: Retry, CircuitBreaker, RateLimiter, Timeout, Bulkhead,
      * and then any custom pattern. Patterns of the same kind keep the order they were passed in.
+     *
+     * <p>Two Timeouts therefore end up next to each other, inside the Retry, and only the shorter one has
+     * any effect, which is reported as a warning. To limit all the attempts together, set an overall
+     * deadline on the Retry.
      *
      * <p>To limit incoming calls, compose the RateLimiter outermost by hand instead.
      *
-     * @throws InvalidPolicyException if there are no patterns, or if one of them is a Policy: it
-     *                                already has an order, which would have to be changed
+     * @throws InvalidPolicyException if there are no patterns, if one of them is a Policy, which already
+     *                                has an order that would have to be changed, or if the same instance
+     *                                of a built-in pattern is passed twice
      */
     public static Policy useOptimumOrder(Resilient... patterns) {
         Objects.requireNonNull(patterns, PATTERN_MUST_NOT_BE_NULL);
@@ -184,8 +198,12 @@ public final class Policy extends Resilient {
     private List<PolicyValidationWarning> validateOrdering(Resilient added) {
         var outerKinds = patterns.stream().map(Resilient::patternKind).collect(Collectors.toSet());
         var found = new ArrayList<PolicyValidationWarning>();
+        if (isTimeout(patterns.getLast()) && isTimeout(flatten(added).getFirst())) {
+            found.add(REDUNDANT_TIMEOUT);
+        }
 
         for (var inner : flatten(added)) {
+            rejectRepeated(inner);
             for (var rule : ORDERING_RULES) {
                 if (rule.inner() != inner.patternKind() || !outerKinds.contains(rule.outer())) {
                     continue;
@@ -204,12 +222,31 @@ public final class Policy extends Resilient {
         return found;
     }
 
+    /**
+     * Rejects an instance already present in the chain. Each call would go through its state twice: it
+     * would take two permits of one limit, or keep a circuit from ever closing again. Two instances of
+     * the same kind are fine. So is repeating a custom pattern, because it may have no state.
+     */
+    private void rejectRepeated(Resilient added) {
+        if (added.patternKind() != PatternKind.CUSTOM && patterns.stream().anyMatch(pattern -> pattern == added)) {
+            throw new InvalidPolicyException(
+                    "The same " + added.patternName() + " instance is twice in the chain, so each call would go "
+                            + "through it twice",
+                    "Keep it only once, or create another instance if the chain needs two");
+        }
+    }
+
+    private static boolean isTimeout(Resilient pattern) {
+        return pattern.patternKind() == PatternKind.TIMEOUT;
+    }
+
     private static List<Resilient> flatten(Resilient pattern) {
         return pattern instanceof Policy nested ? nested.patterns : List.of(pattern);
     }
 
     /**
-     * Whether any pattern in this chain limits its own total duration.
+     * Whether any pattern in this chain has a limit for all its attempts together, such as a Retry with an
+     * overall deadline. A Timeout in the chain does not count.
      */
     @Override
     public boolean hasOwnDeadline() {

@@ -24,7 +24,7 @@ import useBaseUrl from '@docusaurus/useBaseUrl';
 - **Attempt** — the operation runs.
 - **Success** — returns immediately; a `Succeeded` event is emitted and no further attempts are made.
 - **Failure** — an `AttemptFailed` event is emitted, then `shouldRetry` is tested against the thrown exception.
-- **Not retryable** — `shouldRetry` returns `false` → a `Rejected` event is emitted and the failure is
+- **Not retryable** — `shouldRetry` returns `false` → a `NotRetryable` event is emitted and the failure is
   thrown unchanged, even if this was the last available attempt.
 - **Retryable, but out of budget** — the attempt count has reached `maxAttempts`, or the overall deadline has
   already elapsed → an `Exhausted` event is emitted and the failure of the last attempt is thrown
@@ -50,9 +50,9 @@ exponentially: the first retry waits `initialDelay`, and every subsequent delay 
 `backoffMultiplier`. `maxDelay` is a hard limit for every wait, including the first one — a delay above it is
 capped, not rejected.
 
-Jitter shifts each delay by a uniformly random offset within `[delay * (1 - jitterFactor), delay * (1 + jitterFactor)]`,
+Jitter shifts each delay by a uniformly random offset within `[delay * (1 - jitter), delay * (1 + jitter)]`,
 spreading out retries from clients that failed at the same moment (thundering herd). Once the delay reaches `maxDelay`,
-jitter only shortens it, so the waits keep spreading out. A `jitterFactor` of `0.0` (the
+jitter only shortens it, so the waits keep spreading out. A `jitter` of `0.0` (the
 default) disables jitter.
 
 An optional overall deadline (`withOverallDeadline`) bounds the total wall-clock time spent across all attempts and
@@ -61,7 +61,7 @@ already in progress, which stays a per-attempt `Timeout`'s responsibility. Once 
 if the attempt budget itself had run out.
 
 `shouldRetry` is evaluated before the attempt count and the deadline are checked. This means a non-retryable
-exception always emits `Rejected`, even on the last attempt, rather than `Exhausted`. By default, `shouldRetry` retries only `IOException`, `UncheckedIOException` and their
+exception always emits `NotRetryable`, even on the last attempt, rather than `Exhausted`. By default, `shouldRetry` retries only `IOException`, `UncheckedIOException` and their
 subclasses — other exceptions are treated as permanent failures. The cause chain is not inspected.
 
 </div>
@@ -106,8 +106,8 @@ configuration can be shared by several instances. Each instance keeps its own st
 
 - **Succeeded** — the operation succeeded. Carries: timestamp, name, `attempt`: how many attempts were made.
 - **AttemptFailed** — an attempt was made and failed. Carries: timestamp, name, `attempt`, `failure`: the thrown exception.
-- **Rejected** — `shouldRetry` declined to retry a failure before the attempt budget was exhausted. Carries:
-  timestamp, name, `attempt`, `failure`: the rejected exception.
+- **NotRetryable** — `shouldRetry` declined to retry a failure. Carries: timestamp, name, `attempt`, `failure`: the
+  exception that was not retried.
 - **Exhausted** — all attempts failed, whether because `maxAttempts` was reached or the overall deadline elapsed.
   Carries: timestamp, name, `attempt`: how many attempts were made, `failure`: the last exception.
 - **Interrupted** — the thread was interrupted during an attempt or a backoff delay. Carries: timestamp, name,

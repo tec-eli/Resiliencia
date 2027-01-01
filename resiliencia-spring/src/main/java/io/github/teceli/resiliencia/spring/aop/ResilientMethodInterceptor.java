@@ -8,7 +8,6 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.aop.ProxyMethodInvocation;
 import org.springframework.beans.factory.BeanFactory;
 
-import java.lang.reflect.UndeclaredThrowableException;
 import java.util.Objects;
 
 /**
@@ -37,7 +36,7 @@ public final class ResilientMethodInterceptor implements MethodInterceptor {
     @Override
     public @Nullable Object invoke(MethodInvocation invocation) throws Throwable {
         Resilient resilient = beanFactory.getBean(resilientBeanName, Resilient.class);
-        return resilient.call(() -> proceed(freshCopyOf(invocation)));
+        return resilient.call(() -> ResilientMethodInterceptor.<Exception>proceed(freshCopyOf(invocation)));
     }
 
     /**
@@ -49,17 +48,15 @@ public final class ResilientMethodInterceptor implements MethodInterceptor {
     }
 
     /**
-     * Narrows the {@code Throwable} declared by {@link MethodInvocation#proceed()} to {@code Exception},
-     * so the pattern and the caller see the exception of the method as it is.
+     * Runs the method and throws whatever it throws, unchanged. An operation can only declare an
+     * {@code Exception}, but a method can throw any {@code Throwable}.
      */
-    private static @Nullable Object proceed(MethodInvocation invocation) throws Exception {
+    @SuppressWarnings("unchecked") // Not checked at run time, which is what lets any Throwable through
+    private static <E extends Throwable> @Nullable Object proceed(MethodInvocation invocation) throws E {
         try {
             return invocation.proceed();
-        } catch (Exception | Error e) {
-            throw e;
         } catch (Throwable e) {
-            // Only a direct subclass of Throwable gets here.
-            throw new UndeclaredThrowableException(e);
+            throw (E) e;
         }
     }
 }

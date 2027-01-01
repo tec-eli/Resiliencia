@@ -55,6 +55,11 @@ A rejection would say that nothing happened downstream, and repeating the call c
 
 - Getting the permit and the deadline passing are decided against each other exactly once. An operation reported as
   rejected never starts later.
+- A wait that ended without a permit right before the limit counts too, because its rejection may still be on its way to
+  the caller. Otherwise, a `maxWait` close to the limit would sometimes turn a full Bulkhead into a timeout. It stops
+  counting once a Retry decides to try again.
+- With a custom pattern inside the Timeout, only the limit passing **during** the wait gives a rejection. A custom
+  pattern may catch the rejection and do something else, so afterwards the result is a timeout.
 - When in doubt about whether the operation ran, the result is a timeout.
 - This only applies to patterns combined with `Policy`. For patterns nested by hand, as in
   `timeout.call(() -> bulkhead.call(...))`, the lambda is the user's own code and may have done something before it
@@ -117,5 +122,5 @@ is reported either as on time or as abandoned, never as both or neither.
 
 ## Failure
 
-Throws `ResilientTimeoutException` when the limit passes, with the configured limit in `timeout()`. The operation may
-still be running.
+Throws `ResilientTimeoutException` when the limit passes, with the name of the instance in `name()` and the configured
+limit in `timeout()`. The operation may still be running.

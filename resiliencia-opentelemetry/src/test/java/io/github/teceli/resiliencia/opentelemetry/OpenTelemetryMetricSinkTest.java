@@ -46,8 +46,8 @@ class OpenTelemetryMetricSinkTest {
         assertThat(exported("duration.count").getLongSumData().getPoints()).singleElement()
                 .satisfies(point -> assertThat(point.getValue()).isEqualTo(2));
         assertThat(exported("duration.sum").getDoubleSumData().getPoints()).singleElement()
-                .satisfies(point -> assertThat(point.getValue()).isEqualTo(3.5));
-        assertThat(exported("duration.sum").getUnit()).isEqualTo("ms");
+                .satisfies(point -> assertThat(point.getValue()).isEqualTo(0.0035));
+        assertThat(exported("duration.sum").getUnit()).isEqualTo("s");
         assertThat(reader.collectAllMetrics()).extracting(MetricData::getName).doesNotContain("duration");
     }
 
@@ -59,8 +59,10 @@ class OpenTelemetryMetricSinkTest {
 
         assertThat(exported("duration").getHistogramData().getPoints()).singleElement().satisfies(point -> {
             assertThat(point.getCount()).isEqualTo(1);
-            assertThat(point.getSum()).isEqualTo(150);
+            assertThat(point.getSum()).isEqualTo(0.15);
+            assertThat(point.getBoundaries()).startsWith(0.005).endsWith(10.0);
         });
+        assertThat(exported("duration").getUnit()).isEqualTo("s");
     }
 
     @Test
@@ -76,6 +78,17 @@ class OpenTelemetryMetricSinkTest {
                 .containsExactlyInAnyOrder(
                         tuple("orders", 3.0),
                         tuple("payments", 5.0));
+    }
+
+    @Test
+    void should_stopReportingOnlyThatInstance_when_gaugeIsClosed() {
+        var orders = sink.gauge("active", TAGS, () -> 1);
+        sink.gauge("active", Map.of("name", "payments"), () -> 5);
+
+        orders.close();
+
+        assertThat(exported("active").getDoubleGaugeData().getPoints()).singleElement()
+                .satisfies(point -> assertThat(point.getAttributes().get(NAME)).isEqualTo("payments"));
     }
 
     @Test

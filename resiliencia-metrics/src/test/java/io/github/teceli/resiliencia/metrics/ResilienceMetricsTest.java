@@ -2,6 +2,7 @@ package io.github.teceli.resiliencia.metrics;
 
 import io.github.teceli.resiliencia.compose.Policy;
 import io.github.teceli.resiliencia.core.spi.Clock;
+import io.github.teceli.resiliencia.core.spi.Subscription;
 import io.github.teceli.resiliencia.patterns.bulkhead.Bulkhead;
 import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadConfig;
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreaker;
@@ -21,14 +22,18 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.DoubleSupplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 class ResilienceMetricsTest {
@@ -51,7 +56,7 @@ class ResilienceMetricsTest {
             return "done";
         });
 
-        assertThat(sink.counter("resilience.retry.attempts", "name", "orders")).isEqualTo(2);
+        assertThat(sink.counter("resilience.retry.failed_attempts", "name", "orders")).isEqualTo(2);
         assertThat(sink.counter("resilience.retry.success", "name", "orders")).isEqualTo(1);
     }
 
@@ -62,18 +67,18 @@ class ResilienceMetricsTest {
 
         retry.outcome(() -> fail(new IllegalStateException("down")));
 
-        assertThat(sink.counter("resilience.retry.attempts", "name", "orders")).isEqualTo(3);
+        assertThat(sink.counter("resilience.retry.failed_attempts", "name", "orders")).isEqualTo(3);
         assertThat(sink.counter("resilience.retry.exhausted", "name", "orders")).isEqualTo(1);
     }
 
     @Test
-    void should_countRejected_when_failureIsNotWorthRetrying() {
+    void should_countNotRetryable_when_failureIsNotWorthRetrying() {
         var retry = Retry.of("orders");
         metrics.bind(retry);
 
         retry.outcome(() -> fail(new IllegalStateException("bad request")));
 
-        assertThat(sink.counter("resilience.retry.rejected", "name", "orders")).isEqualTo(1);
+        assertThat(sink.counter("resilience.retry.not_retryable", "name", "orders")).isEqualTo(1);
     }
 
     @Test
@@ -145,15 +150,41 @@ class ResilienceMetricsTest {
         assertThat(sink.gauge("resilience.circuitbreaker.state", "name", "orders")).isZero();
         assertThat(sink.counter("resilience.circuitbreaker.transitions",
                 "name", "orders", "to", "OPEN", "reason", "FAILURE_RATE_EXCEEDED")).isEqualTo(1);
-        assertThat(sink.counter("resilience.circuitbreaker.transitions", "name", "orders", "to", "HALF_OPEN"))
-                .isEqualTo(1);
-        assertThat(sink.counter("resilience.circuitbreaker.transitions", "name", "orders", "to", "CLOSED"))
-                .isEqualTo(1);
+        assertThat(sink.counter("resilience.circuitbreaker.transitions",
+                "name", "orders", "to", "HALF_OPEN", "reason", "NONE")).isEqualTo(1);
+        assertThat(sink.counter("resilience.circuitbreaker.transitions",
+                "name", "orders", "to", "CLOSED", "reason", "NONE")).isEqualTo(1);
         assertThat(sink.counter("resilience.circuitbreaker.closed_test_calls", "name", "orders")).isEqualTo(1);
         assertThat(sink.counter("resilience.circuitbreaker.rejected", "name", "orders", "phase", "OPEN"))
                 .isEqualTo(1);
         assertThat(sink.timer("resilience.circuitbreaker.calls", "name", "orders", "successful", "false")).hasSize(2);
         assertThat(sink.timer("resilience.circuitbreaker.calls", "name", "orders", "successful", "true")).hasSize(1);
+    }
+
+    @Test
+    void should_useTheSameTagsInEveryTransition_when_circuitOpensAndCloses() {
+        var tagKeys = new ArrayList<Set<String>>();
+        var recording = new RecordingSink() {
+            @Override
+            public void count(String metric, Map<String, String> tags, long amount) {
+                if (metric.endsWith("transitions")) {
+                    tagKeys.add(tags.keySet());
+                }
+            }
+        };
+        var clock = new TestClock();
+        var circuitBreaker = CircuitBreaker.of("orders", CircuitBreakerConfig.defaults()
+                .withSlidingWindowSize(1)
+                .withPermittedCallsInHalfOpenState(1)
+                .withWaitDurationInOpenState(Duration.ofSeconds(1))
+                .withClock(clock));
+        new ResilienceMetrics(recording).bind(circuitBreaker);
+
+        circuitBreaker.outcome(() -> fail(new IllegalStateException("down")));
+        clock.advance(Duration.ofSeconds(2));
+        circuitBreaker.call(() -> "recovered");
+
+        assertThat(tagKeys).hasSize(3).containsOnly(Set.of("name", "to", "reason"));
     }
 
     @Test
@@ -258,6 +289,163 @@ class ResilienceMetricsTest {
 
         assertThat(circuitBreaker.call(() -> "recovered")).isEqualTo("recovered");
         assertThat(failing.counter("resilience.circuitbreaker.closed_test_calls", "name", "orders")).isEqualTo(1);
+    }
+
+    @Test
+    void should_readTheInstanceBoundLast_when_twoHaveTheSameName() {
+        var old = Bulkhead.of("db", BulkheadConfig.of(1));
+        var replacement = Bulkhead.of("db", BulkheadConfig.of(1));
+        metrics.bind(old);
+        metrics.bind(replacement);
+
+        var active = replacement.call(() -> sink.gauge("resilience.bulkhead.active_calls", "name", "db"));
+
+        assertThat(active).isEqualTo(1);
+    }
+
+    @Test
+    void should_keepReadingTheReplacement_when_theOldInstanceIsClosed() {
+        var old = Bulkhead.of("db", BulkheadConfig.of(1));
+        var replacement = Bulkhead.of("db", BulkheadConfig.of(1));
+        var oldBinding = metrics.bind(old);
+        metrics.bind(replacement);
+
+        oldBinding.close();
+        oldBinding.close();
+        old.call(() -> "not counted");
+        var active = replacement.call(() -> sink.gauge("resilience.bulkhead.active_calls", "name", "db"));
+
+        assertThat(active).isEqualTo(1);
+        assertThat(sink.counter("resilience.bulkhead.calls", "name", "db", "outcome", "PERMITTED")).isEqualTo(1);
+    }
+
+    @Test
+    void should_readTheOldInstanceAgain_when_theReplacementIsClosed() {
+        var old = Bulkhead.of("db", BulkheadConfig.of(1));
+        metrics.bind(old);
+        metrics.bind(Bulkhead.of("db", BulkheadConfig.of(1))).close();
+
+        var active = old.call(() -> sink.gauge("resilience.bulkhead.active_calls", "name", "db"));
+
+        assertThat(active).isEqualTo(1);
+    }
+
+    @Test
+    void should_removeTheGaugesAndKeepTheCounters_when_bindingIsClosed() {
+        var retry = Retry.of("orders");
+        var timeout = Timeout.of("orders", TimeoutConfig.of(Duration.ofSeconds(30)));
+        var circuitBreaker = CircuitBreaker.of("orders");
+        var bulkhead = Bulkhead.of("orders", BulkheadConfig.of(1));
+        var rateLimiter = RateLimiter.of("orders", RateLimiterConfig.of(5, Duration.ofSeconds(30)));
+        var policy = Policy.useOptimumOrder(retry, timeout, circuitBreaker, bulkhead, rateLimiter);
+        var bindings = List.of(metrics.bind(retry), metrics.bind(timeout), metrics.bind(circuitBreaker),
+                metrics.bind(bulkhead), metrics.bind(rateLimiter), metrics.bind(policy));
+        policy.call(() -> "counted");
+
+        bindings.forEach(Subscription::close);
+        policy.call(() -> "not counted");
+
+        assertThat(sink.gaugeCount()).isZero();
+        assertThat(sink.counter("resilience.retry.success", "name", "orders")).isEqualTo(1);
+        assertThat(sink.timer("resilience.timeout.duration", "name", "orders")).hasSize(1);
+        assertThat(sink.timer("resilience.circuitbreaker.calls", "name", "orders", "successful", "true")).hasSize(1);
+        assertThat(sink.counter("resilience.bulkhead.calls", "name", "orders", "outcome", "PERMITTED")).isEqualTo(1);
+        assertThat(sink.counter("resilience.ratelimiter.calls", "name", "orders", "outcome", "PERMITTED"))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void should_registerTheGaugeAgain_when_patternIsBoundAfterClosing() {
+        var bulkhead = Bulkhead.of("db", BulkheadConfig.of(1));
+        metrics.bind(bulkhead).close();
+
+        metrics.bind(bulkhead);
+
+        assertThat(sink.gauge("resilience.bulkhead.active_calls", "name", "db")).isZero();
+    }
+
+    @Test
+    void should_leaveRoomForNewGauges_when_bindingsAreClosed() {
+        for (int i = 0; i < ResilienceMetrics.MAX_SERIES + 5; i++) {
+            metrics.bind(Bulkhead.of("bulkhead-" + i, BulkheadConfig.of(1))).close();
+        }
+
+        metrics.bind(Bulkhead.of("last", BulkheadConfig.of(1)));
+
+        assertThat(sink.gaugeCount()).isEqualTo(1);
+    }
+
+    @Test
+    void should_keepOneGaugeWhileBound_when_bindingIsConcurrent() {
+        var kept = Bulkhead.of("db", BulkheadConfig.of(1));
+        metrics.bind(kept);
+
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (int i = 0; i < 500; i++) {
+                executor.submit(() -> metrics.bind(Bulkhead.of("db", BulkheadConfig.of(1))).close());
+            }
+        }
+
+        var active = kept.call(() -> sink.gauge("resilience.bulkhead.active_calls", "name", "db"));
+        assertThat(active).isEqualTo(1);
+    }
+
+    @Test
+    void should_keepCounting_when_sinkCannotRegisterOrRemoveGauges() {
+        var failing = new RecordingSink() {
+            @Override
+            public Subscription gauge(String metric, Map<String, String> tags, DoubleSupplier value) {
+                if (metric.endsWith("state")) {
+                    throw new IllegalStateException("backend down");
+                }
+                return () -> {
+                    throw new IllegalStateException("backend down");
+                };
+            }
+        };
+        var circuitBreaker = CircuitBreaker.of("orders");
+
+        var binding = new ResilienceMetrics(failing).bind(circuitBreaker);
+        circuitBreaker.call(() -> "counted");
+        binding.close();
+        circuitBreaker.call(() -> "not counted");
+
+        assertThat(failing.timer("resilience.circuitbreaker.calls", "name", "orders", "successful", "true"))
+                .hasSize(1);
+    }
+
+    @Test
+    void should_keepTheCall_when_sinkUsesAnIncompatibleLibrary() {
+        var incompatible = new MetricSink() {
+            @Override
+            public void count(String metric, Map<String, String> tags, long amount) {
+                throw new NoSuchMethodError("count");
+            }
+
+            @Override
+            public void time(String metric, Map<String, String> tags, Duration elapsed) {
+                throw new NoClassDefFoundError("Timer");
+            }
+
+            @Override
+            public Subscription gauge(String metric, Map<String, String> tags, DoubleSupplier value) {
+                if (metric.endsWith("state")) {
+                    throw new NoSuchMethodError("gauge");
+                }
+                return () -> {
+                    throw new NoSuchMethodError("remove");
+                };
+            }
+        };
+        var circuitBreaker = CircuitBreaker.of("orders");
+        var retry = Retry.of("orders");
+        var incompatibleMetrics = new ResilienceMetrics(incompatible);
+        var binding = incompatibleMetrics.bind(circuitBreaker);
+        incompatibleMetrics.bind(retry);
+
+        assertThat(circuitBreaker.call(() -> "timed")).isEqualTo("timed");
+        assertThat(retry.call(() -> "counted")).isEqualTo("counted");
+        assertThatNoException().isThrownBy(binding::close);
     }
 
     @Test

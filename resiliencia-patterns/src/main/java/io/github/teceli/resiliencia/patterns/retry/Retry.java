@@ -160,15 +160,16 @@ public final class Retry extends Resilient {
             throw Failures.cancelled(failure);
         }
         // Asked before counting attempts, so a failure that is not worth retrying is reported as
-        // rejected also on the last attempt.
+        // such also on the last attempt.
         if (!isWorthRetrying(failure)) {
-            events.emit(new RetryEvent.Rejected(clock.instant(), name, attempt, failure));
+            events.emit(new RetryEvent.NotRetryable(clock.instant(), name, attempt, failure));
             return false;
         }
         var waitNanos = applyJitter(delayNanos);
         if (attempt == config.maxAttempts() || deadlineReachedWithin(waitNanos, startNanos)) {
             return exhausted(attempt, failure);
         }
+        DeadlineScope.continueAfterRejection();
         try {
             clock.sleep(Duration.ofNanos(waitNanos));
         } catch (InterruptedException e) {
@@ -206,14 +207,14 @@ public final class Retry extends Resilient {
     }
 
     /**
-     * Shifts the delay by a uniformly random offset of up to {@code delay * jitterFactor} in each
+     * Shifts the delay by a uniformly random offset of up to {@code delay * jitter} in each
      * direction, but never above the maximum delay. The range itself is cut there, and not the result:
      * otherwise half of the waits would be exactly the maximum once the delay reaches it, and clients
      * that failed together would retry together.
      */
     private long applyJitter(long delayNanos) {
         // A double cannot hold every long, so the product can end up slightly above a very long delay.
-        var below = Math.min((long) (delayNanos * config.jitterFactor()), delayNanos);
+        var below = Math.min((long) (delayNanos * config.jitter()), delayNanos);
         if (below <= 0) {
             return delayNanos;
         }

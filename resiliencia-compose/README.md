@@ -10,7 +10,8 @@ given, regardless of which module produced them.
 
 - `Policy` — immutable, fluent composition container; user defines wrap order explicitly.
 - Order validation at construction time, checked transitively against every pattern already in the chain:
-  - **An order that breaks a guarantee** → `InvalidPolicyException` thrown immediately (Bulkhead wrapping Timeout).
+  - **An order that breaks a guarantee** → `InvalidPolicyException` thrown immediately (Bulkhead wrapping Timeout,
+    or the same instance twice).
   - **A valid order that is often a mistake** → logged via SLF4J at `WARN` and kept in `warnings()`, and construction
     proceeds (Timeout wrapping a Retry without an overall deadline, Bulkhead wrapping CircuitBreaker or RateLimiter,
     Retry wrapping Retry).

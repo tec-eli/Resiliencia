@@ -36,7 +36,7 @@ attempt 2 finds the circuit open: the caller gets the `IOException`.
 If every attempt was rejected, the last rejection is thrown.
 
 This also applies when `shouldRetry` covers rejections and the attempts run out. The event that ends the loop,
-`Rejected` or `Exhausted`, keeps the rejection as its `failure`, so the reason it stopped is not lost.
+`NotRetryable` or `Exhausted`, keeps the rejection as its `failure`, so the reason it stopped is not lost.
 
 ### What is retried by default
 
@@ -63,8 +63,8 @@ The base delay starts at `initialDelay` and is multiplied by `backoffMultiplier`
 Jitter is applied after that cap, so that clients that failed together do not retry together. The wait is drawn
 uniformly between:
 
-- `base * (1 - jitterFactor)`, and
-- the lower of `base * (1 + jitterFactor)` and `maxDelay`.
+- `base * (1 - jitter)`, and
+- the lower of `base * (1 + jitter)` and `maxDelay`.
 
 `maxDelay` is therefore a hard limit. Once the base reaches it, jitter only shortens the wait, so waits keep spreading
 out instead of all being exactly `maxDelay`.
@@ -101,7 +101,7 @@ with the last failure as its cause.
 | `initialDelay`      | Wait before the first retry. Must be >= 0                                   | 100 ms                                  |
 | `backoffMultiplier` | Factor applied to the delay after each attempt. Must be >= 1.0              | 2.0                                     |
 | `maxDelay`          | Hard limit for every wait. Must be >= 0                                     | unlimited                               |
-| `jitterFactor`      | Random spread of each wait, set with `withJitter`. Must be in [0.0, 1.0]    | 0.0 (off)                               |
+| `jitter`            | Random spread of each wait, set with `withJitter`. Must be in [0.0, 1.0]    | 0.0 (off)                               |
 | `overallDeadline`   | Total time for all attempts and waits. Must be >= 0                         | none                                    |
 | `shouldRetry`       | Predicate that decides whether an exception is retried                      | `IOException`, `UncheckedIOException`   |
 | `clock`             | Time source, for example a manual clock in tests                            | system clock                            |
@@ -120,13 +120,15 @@ Every `RetryEvent` carries the timestamp and `name()`.
 | `AttemptFailed` | An attempt failed                                           | `attempt`, `failure`   |
 | `Succeeded`     | The call succeeded                                          | `attempt`              |
 | `Exhausted`     | No attempts left, or a deadline was reached                 | `attempt`, `failure`   |
-| `Rejected`      | `shouldRetry` declined the exception                        | `attempt`, `failure`   |
+| `NotRetryable`  | `shouldRetry` declined the exception                        | `attempt`, `failure`   |
 | `Interrupted`   | The call was cancelled during an attempt or a backoff       | `attempt`, `failure`   |
 
 `attempt()` is the number of the attempt the event refers to, starting at 1. In every event but `AttemptFailed` it is
 also the total number of attempts made.
 
 A call whose thread was already interrupted makes no attempt and emits nothing.
+
+The event is not called `Rejected`, because in the other patterns that means that the operation never ran.
 
 ---
 

@@ -22,7 +22,7 @@ Reactor/RxJava (accidental complexity, external deps, unnecessary once VT is ava
 implementation/testing complexity for no benefit given the Java 21+ floor).
 
 **Trade-off accepted:** Java 21 minimum, no support for earlier versions. Some frameworks aren't yet fully optimized
-for VT — documented as a risk in the README for users integrating resiliencia in those contexts.
+for VT, which is an accepted risk for users who integrate resiliencia in them.
 
 ---
 

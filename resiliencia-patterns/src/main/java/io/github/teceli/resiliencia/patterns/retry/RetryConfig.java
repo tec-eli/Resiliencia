@@ -22,13 +22,13 @@ public final class RetryConfig {
     private final Duration initialDelay;
     private final double backoffMultiplier;
     private final Duration maxDelay; // null means no limit
-    private final double jitterFactor;
+    private final double jitter;
     private final Duration overallDeadline; // null means no deadline
     private final Predicate<Throwable> shouldRetry;
     private final Clock clock;
 
     private RetryConfig(int maxAttempts, Duration initialDelay, double backoffMultiplier, Duration maxDelay,
-                        double jitterFactor, Duration overallDeadline, Predicate<Throwable> shouldRetry,
+                        double jitter, Duration overallDeadline, Predicate<Throwable> shouldRetry,
                         Clock clock) {
         if (maxAttempts < 1) {
             throw new IllegalArgumentException("maxAttempts must be >= 1");
@@ -36,16 +36,16 @@ public final class RetryConfig {
         if (!(backoffMultiplier >= 1.0)) {
             throw new IllegalArgumentException("backoffMultiplier must be >= 1.0");
         }
-        if (!(jitterFactor >= 0.0 && jitterFactor <= 1.0)) {
-            throw new IllegalArgumentException("jitterFactor must be between 0.0 and 1.0");
+        if (!(jitter >= 0.0 && jitter <= 1.0)) {
+            throw new IllegalArgumentException("jitter must be between 0.0 and 1.0");
         }
         this.maxAttempts = maxAttempts;
         this.initialDelay = initialDelay;
         this.backoffMultiplier = backoffMultiplier;
         this.maxDelay = maxDelay;
-        this.jitterFactor = jitterFactor;
+        this.jitter = jitter;
         this.overallDeadline = overallDeadline;
-        this.shouldRetry = Objects.requireNonNull(shouldRetry, "shouldRetry must not be null");
+        this.shouldRetry = shouldRetry;
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
@@ -65,7 +65,7 @@ public final class RetryConfig {
      * 1. Default: 3.
      */
     public RetryConfig withMaxAttempts(int maxAttempts) {
-        return new RetryConfig(maxAttempts, initialDelay, backoffMultiplier, maxDelay, jitterFactor,
+        return new RetryConfig(maxAttempts, initialDelay, backoffMultiplier, maxDelay, jitter,
                 overallDeadline, shouldRetry, clock);
     }
 
@@ -75,7 +75,7 @@ public final class RetryConfig {
      */
     public RetryConfig withInitialDelay(Duration initialDelay) {
         return new RetryConfig(maxAttempts, requireNonNegative(initialDelay, "initialDelay"), backoffMultiplier,
-                maxDelay, jitterFactor, overallDeadline, shouldRetry, clock);
+                maxDelay, jitter, overallDeadline, shouldRetry, clock);
     }
 
     /**
@@ -83,7 +83,7 @@ public final class RetryConfig {
      * delay constant. Default: 2.0.
      */
     public RetryConfig withBackoffMultiplier(double backoffMultiplier) {
-        return new RetryConfig(maxAttempts, initialDelay, backoffMultiplier, maxDelay, jitterFactor,
+        return new RetryConfig(maxAttempts, initialDelay, backoffMultiplier, maxDelay, jitter,
                 overallDeadline, shouldRetry, clock);
     }
 
@@ -93,17 +93,17 @@ public final class RetryConfig {
      */
     public RetryConfig withMaxDelay(Duration maxDelay) {
         return new RetryConfig(maxAttempts, initialDelay, backoffMultiplier,
-                requireNonNegative(maxDelay, "maxDelay"), jitterFactor, overallDeadline, shouldRetry, clock);
+                requireNonNegative(maxDelay, "maxDelay"), jitter, overallDeadline, shouldRetry, clock);
     }
 
     /**
-     * Draw each wait at random between {@code delay * (1 - factor)} and {@code delay * (1 + factor)},
+     * Draw each wait at random between {@code delay * (1 - jitter)} and {@code delay * (1 + jitter)},
      * so that clients that failed together do not retry together. The range never goes above
-     * {@link #withMaxDelay}: a delay already at that limit is drawn between {@code delay * (1 - factor)} and
+     * {@link #withMaxDelay}: a delay already at that limit is drawn between {@code delay * (1 - jitter)} and
      * the limit. Must be between 0.0, which disables it, and 1.0. Default: 0.0.
      */
-    public RetryConfig withJitter(double jitterFactor) {
-        return new RetryConfig(maxAttempts, initialDelay, backoffMultiplier, maxDelay, jitterFactor,
+    public RetryConfig withJitter(double jitter) {
+        return new RetryConfig(maxAttempts, initialDelay, backoffMultiplier, maxDelay, jitter,
                 overallDeadline, shouldRetry, clock);
     }
 
@@ -113,7 +113,7 @@ public final class RetryConfig {
      * out of attempts. Must not be negative. Default: no limit.
      */
     public RetryConfig withOverallDeadline(Duration overallDeadline) {
-        return new RetryConfig(maxAttempts, initialDelay, backoffMultiplier, maxDelay, jitterFactor,
+        return new RetryConfig(maxAttempts, initialDelay, backoffMultiplier, maxDelay, jitter,
                 requireNonNegative(overallDeadline, "overallDeadline"), shouldRetry, clock);
     }
 
@@ -126,9 +126,10 @@ public final class RetryConfig {
      * {@code IOException}, {@code UncheckedIOException} and their subclasses. Causes are not
      * inspected, and the rejections and timeouts of other patterns are not retried.
      */
-    public RetryConfig withShouldRetry(Predicate<Throwable> shouldRetry) {
-        return new RetryConfig(maxAttempts, initialDelay, backoffMultiplier, maxDelay, jitterFactor,
-                overallDeadline, shouldRetry, clock);
+    public RetryConfig withShouldRetry(Predicate<? super Throwable> shouldRetry) {
+        Objects.requireNonNull(shouldRetry, "shouldRetry must not be null");
+        return new RetryConfig(maxAttempts, initialDelay, backoffMultiplier, maxDelay, jitter,
+                overallDeadline, shouldRetry::test, clock);
     }
 
     /**
@@ -136,7 +137,7 @@ public final class RetryConfig {
      * makes tests instant and exact. Default: the system clock.
      */
     public RetryConfig withClock(Clock clock) {
-        return new RetryConfig(maxAttempts, initialDelay, backoffMultiplier, maxDelay, jitterFactor,
+        return new RetryConfig(maxAttempts, initialDelay, backoffMultiplier, maxDelay, jitter,
                 overallDeadline, shouldRetry, clock);
     }
 
@@ -179,8 +180,8 @@ public final class RetryConfig {
     /**
      * Random spread of each wait, as a fraction of the delay.
      */
-    public double jitterFactor() {
-        return jitterFactor;
+    public double jitter() {
+        return jitter;
     }
 
     /**

@@ -2,6 +2,8 @@ package io.github.teceli.resiliencia.core.api;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.function.Function;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
@@ -60,6 +62,19 @@ class OutcomeTest {
                 cause -> "failure: " + cause.getMessage());
 
         assertThat(result).isEqualTo("failure: boom");
+    }
+
+    @Test
+    void should_acceptMoreGeneralFunctions_when_folding() {
+        Function<Object, String> describe = value -> "got " + value;
+        Outcome<Integer> success = new Outcome.Success<>(42);
+        Outcome<Integer> failure = new Outcome.Failure<>(new IllegalStateException("boom"));
+
+        CharSequence first = success.<CharSequence>fold(describe, describe);
+        CharSequence second = failure.<CharSequence>fold(describe, describe);
+
+        assertThat(first).isEqualTo("got 42");
+        assertThat(second).isEqualTo("got java.lang.IllegalStateException: boom");
     }
 
     @Test

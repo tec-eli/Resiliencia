@@ -42,6 +42,23 @@ class FakeMetricSinkTest {
     }
 
     @Test
+    void should_returnNothing_when_gaugeIsClosed() {
+        sink.gauge("active", TAGS, () -> 1).close();
+
+        assertThat(sink.gauge("active", TAGS)).isEmpty();
+    }
+
+    @Test
+    void should_keepTheNewGauge_when_theOldOneIsClosed() {
+        var old = sink.gauge("active", TAGS, () -> 1);
+        sink.gauge("active", TAGS, () -> 2);
+
+        old.close();
+
+        assertThat(sink.gauge("active", TAGS)).hasValue(2);
+    }
+
+    @Test
     void should_returnNothing_when_metricWasNeverRecorded() {
         assertThat(sink.counter("calls", TAGS)).isZero();
         assertThat(sink.timer("duration", TAGS)).isEmpty();

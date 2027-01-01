@@ -13,8 +13,8 @@
     <packaging>jar</packaging>
 
     <name>Resiliencia :: Patterns</name>
-    <description>Retry, Timeout, CircuitBreaker, Bulkhead, and RateLimiter implementations built on virtual
-        threads, each emitting typed events for observability. Zero external dependencies beyond slf4j-api.
+    <description>Resilience patterns for Java 21, built on virtual threads: Retry, Timeout, CircuitBreaker, Bulkhead
+        and RateLimiter. Each one works on its own. The only external dependency is slf4j-api.
     </description>
 
     <scm>

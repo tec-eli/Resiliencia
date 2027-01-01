@@ -1,6 +1,8 @@
 package io.github.teceli.resiliencia.micrometer;
 
 import io.github.teceli.resiliencia.metrics.ResilienceMetrics;
+import io.github.teceli.resiliencia.patterns.bulkhead.Bulkhead;
+import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadConfig;
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreaker;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
@@ -68,6 +70,54 @@ class MicrometerMetricSinkTest {
         }
 
         assertThat(registry.get("active").gauges()).hasSize(1);
+    }
+
+    @Test
+    void should_removeTheGauge_when_closed() {
+        var gauge = sink.gauge("active", TAGS, () -> 1);
+
+        gauge.close();
+
+        assertThat(registry.find("active").gauge()).isNull();
+    }
+
+    @Test
+    void should_keepTheNewGauge_when_theOldOneIsClosedTwice() {
+        var old = sink.gauge("active", TAGS, () -> 1);
+        old.close();
+        sink.gauge("active", TAGS, () -> 2);
+
+        old.close();
+
+        assertThat(registry.get("active").gauge().value()).isEqualTo(2);
+    }
+
+    @Test
+    void should_keepTheGaugeOfTheFirstMetrics_when_otherMetricsWithTheSameRegistryAreClosed() {
+        var bulkhead = Bulkhead.of("db", BulkheadConfig.of(1));
+        var first = new ResilienceMetrics(sink).bind(bulkhead);
+        var second = new ResilienceMetrics(new MicrometerMetricSink(registry))
+                .bind(Bulkhead.of("db", BulkheadConfig.of(1)));
+
+        second.close();
+
+        var active = bulkhead.call(() -> registry.get("resilience.bulkhead.active_calls").gauge().value());
+        assertThat(active).isEqualTo(1);
+        first.close();
+        assertThat(registry.find("resilience.bulkhead.active_calls").gauge()).isNull();
+    }
+
+    @Test
+    void should_reportTheReplacement_when_patternIsReplacedWithTheSameName() {
+        var metrics = new ResilienceMetrics(sink);
+        var old = metrics.bind(Bulkhead.of("db", BulkheadConfig.of(1)));
+        var replacement = Bulkhead.of("db", BulkheadConfig.of(1));
+        metrics.bind(replacement);
+        old.close();
+
+        var active = replacement.call(() -> registry.get("resilience.bulkhead.active_calls").gauge().value());
+
+        assertThat(active).isEqualTo(1);
     }
 
     @Test

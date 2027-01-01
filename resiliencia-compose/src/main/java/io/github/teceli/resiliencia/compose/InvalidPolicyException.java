@@ -15,9 +15,16 @@ public final class InvalidPolicyException extends RuntimeException {
 
     private final String suggestedFix;
 
+    /**
+     * The message has both parts, because this exception is often only seen in a stack trace.
+     *
+     * @param problem      what is wrong, without a final period
+     * @param suggestedFix how to fix it, without a final period
+     */
     public InvalidPolicyException(String problem, String suggestedFix) {
-        super(Objects.requireNonNull(problem, "problem must not be null"));
-        this.suggestedFix = Objects.requireNonNull(suggestedFix, "suggestedFix must not be null");
+        super(Objects.requireNonNull(problem, "problem must not be null") + ". "
+                + Objects.requireNonNull(suggestedFix, "suggestedFix must not be null") + ".");
+        this.suggestedFix = suggestedFix;
     }
 
     /**

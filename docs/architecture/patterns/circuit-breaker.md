@@ -145,6 +145,11 @@ is recorded as a successful call (it enters the window as a non-failure, emits a
 HalfOpen counts as a passed test call). The exception still reaches the caller unchanged. To keep such an exception
 out of the circuit's accounting altogether, list it in `ignoreOn`.
 
+`recordOn` only filters the exceptions of the operation. Two exceptions come from a pattern inside the breaker, and
+count as failures even if `recordOn` does not list them: `ResilientTimeoutException` and `CircuitBreakerOpenException`.
+Otherwise, a breaker that only records `IOException` would stay closed in front of a hung service, and timed-out test
+calls would close it. `ignoreOn` still applies to both.
+
 An ignored call is neither a success nor a failure: it is not added to the sliding window, emits no `CallRecorded`,
 and never evaluates a transition. The exception still reaches the caller unchanged (`call()` throws it, `outcome()`
 returns it as a `Failure`). In HalfOpen, an ignored call gives its test-call permit back, so another call can be the
@@ -182,17 +187,17 @@ In the recommended order, the breaker sits inside Retry and outside Timeout, so 
 A result predicate (`recordOnResult`) can also record a failure based on the return value, even if no exception was
 thrown. A predicate that throws is treated as returning `false`: the call is recorded as successful, so a broken
 predicate never turns a successful call into a reported failure. If the predicate throws an `Exception`, it is
-logged as a warning. If it throws an `Error`, the call is recorded as successful first and the `Error` then
-propagates.
+logged as a warning. If it throws an `Error`, or any other `Throwable` that is not an `Exception`, the call is
+recorded as successful first and what it threw then propagates.
 
 The result predicate is configured with the result type it applies to, `withRecordOnResult(Response.class, r ->
 r.status() >= 500)`, because one circuit can protect calls with different result types. A result of any other type, or
 `null`, is never tested and counts as successful. A primitive type such as `int.class` works as its wrapper, because
 results are always objects. Only one predicate is active: a later call replaces it.
 
-`Error` is never matched by `recordOn`/`ignoreOn` — it isn't a business failure. A `java.lang.Error` signals a
-condition the JVM itself may not recover from, so it is never wrapped into `Outcome.Failure` or evaluated against
-these filters; it always propagates uncaught on the calling thread (library-wide convention, see "Error handling" in
+Both lists only take `Exception` types, so `Error` is never matched by them — it isn't a business failure. A
+`java.lang.Error` signals a condition the JVM itself may not recover from, so it is never wrapped into
+`Outcome.Failure`; it always propagates uncaught on the calling thread (library-wide convention, see "Error handling" in
 `docs/architecture/ARCHITECTURE.md`). An `Error` thrown by the operation is still recorded as a failed call before
 propagating, so the circuit's accounting stays consistent: in HalfOpen it resolves the consumed test-call permit
 (counted as a failed test call), so it cannot leak the HalfOpen budget; in Closed it enters the sliding window as a
@@ -228,7 +233,8 @@ Invalid values are rejected when the configuration is built: `IllegalArgumentExc
 The instance is created with `CircuitBreaker.of(name)` or `CircuitBreaker.of(name, config)`, and exposes:
 
 - `name()`, `config()` and `events()`, like every pattern
-- `state()` — the current state (Closed, Open or HalfOpen). Open carries when it opened and the remaining wait
+- `state()` — the current state (Closed, Open or HalfOpen). Open carries when it opened and the remaining wait,
+  and HalfOpen carries `permitsIssued` and `successfulTestCalls`, named as in the `Closed` event
 - `failureRate()` — the failure rate of the current sliding window, or 0.0 while it is empty
 
 ---

@@ -129,7 +129,7 @@ public final class Timeout extends Resilient {
                 throw rejected(rejection.get());
             }
             events.emit(new TimeoutEvent.TimedOut(config.clock().instant(), name, config.timeout()));
-            throw new ResilientTimeoutException(config.timeout());
+            throw new ResilientTimeoutException(name, config.timeout());
         }
         return resultOf(execution, startNanos);
     }
@@ -166,7 +166,7 @@ public final class Timeout extends Resilient {
     private final class Execution<T, X extends Exception> implements Runnable {
 
         private final Operation<T, X> operation;
-        private final DeadlineScope deadline = DeadlineScope.create();
+        private final DeadlineScope deadline;
         private final AtomicBoolean settled = new AtomicBoolean();
         private T value;
         private Exception failure;
@@ -176,6 +176,7 @@ public final class Timeout extends Resilient {
 
         private Execution(Operation<T, X> operation) {
             this.operation = operation;
+            this.deadline = DeadlineScope.create(operation);
         }
 
         /**
@@ -213,7 +214,8 @@ public final class Timeout extends Resilient {
             }
             if (callerCancelled) {
                 logUnseenError("after its caller was cancelled");
-            } else if (deadline.rejection().isEmpty()) {
+            } else if (deadline.expire().isEmpty()) {
+                // Expired here too, because the caller may have settled and not have marked it yet.
                 reportAbandoned();
             }
         }

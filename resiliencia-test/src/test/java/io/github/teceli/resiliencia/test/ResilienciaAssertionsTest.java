@@ -34,7 +34,7 @@ class ResilienciaAssertionsTest {
 
     @Test
     void should_pass_when_timedOutAssertionsMatchOutcome() {
-        Outcome<String> outcome = new Outcome.Failure<>(new ResilientTimeoutException(Duration.ofMillis(50)));
+        Outcome<String> outcome = new Outcome.Failure<>(new ResilientTimeoutException("orders", Duration.ofMillis(50)));
 
         assertThat(outcome).isTimedOut().isTimedOutAfter(Duration.ofMillis(50));
     }
@@ -71,7 +71,7 @@ class ResilienciaAssertionsTest {
 
     @Test
     void should_fail_when_timeoutDurationDiffers() {
-        Outcome<String> outcome = new Outcome.Failure<>(new ResilientTimeoutException(Duration.ofMillis(50)));
+        Outcome<String> outcome = new Outcome.Failure<>(new ResilientTimeoutException("orders", Duration.ofMillis(50)));
 
         var exception = assertThrows(AssertionError.class,
                 () -> assertThat(outcome).isTimedOutAfter(Duration.ofMillis(100)));

@@ -25,6 +25,7 @@ beta.1, with examples.
   values
 - `Policy.warnings()`, with the orders that are valid but often a mistake
 - `MetricSink`, a small interface to send the metrics to another backend, and `FakeMetricSink`, to test them
+- `Outcome.fold` and `withShouldRetry` accept more general functions, such as a `Predicate<Object>`
 - `ComposedOperation`, which tells your own pattern whether it runs another pattern or the operation itself
 
 ### Changed
@@ -37,22 +38,32 @@ Everything in this section can break code written for beta.1.
 - `ResilientException` covers only what the library decides: rejections, expired timeouts and cancellations. It is
   sealed, so extend `RejectedException` for the rejections of your own pattern
 - `Outcome.TimedOut` is gone. An expired timeout is a `Failure` with a `ResilientTimeoutException`
-- An interrupted call throws `CancelledException` and is never retried
+- `ResilientTimeoutException` has the `name()` of the `Timeout` that expired, which its constructor takes first
+- An interrupted call throws `CancelledException` and is never retried. If the thread was already interrupted, the
+  operation never runs
 - A `null` operation always throws `NullPointerException`, and never counts as a failed call
-- `RateLimiterException` is now `RateLimitExceededException`
-- `InvalidPolicyException` extends `RuntimeException`, because it reports a mistake in the code
+- `RateLimiterException` is now `RateLimitExceededException`, and its `estimatedWait()` tells how long until the next
+  window. Its constructor takes it last
+- `InvalidPolicyException` extends `RuntimeException`, because it reports a mistake in the code. Its message also has the
+  suggested fix
 
 **Creating patterns**
 - The options moved to an immutable configuration: `Bulkhead.of("db", BulkheadConfig.of(10).withMaxWait(maxWait))`
 - The patterns and `Policy` have no type parameter. `withRecordOnResult` takes the result type instead
 - `Retry.create` is now `Retry.of`, and its delays and deadline are a `Duration` instead of milliseconds
+- `jitterFactor()` of `Retry` is now `jitter()`, like `withJitter`
+- `withRecordOn` and `withIgnoreOn` only take `Exception` types, because an `Error` was never matched against them: it
+  always counts as a failure
 - `CircuitBreaker` rejects a null or negative `waitDurationInOpenState` or `slowCallDurationThreshold`
 
 **Policy**
 - `useOptimumOrder` builds `Retry`, `CircuitBreaker`, `RateLimiter`, `Timeout`, `Bulkhead`, from the outside in. The
   circuit counts every attempt, and each attempt uses up rate limit. It no longer accepts another `Policy`
 - `Bulkhead` around `Timeout` is rejected, because more calls than the limit could run at once
+- The same instance can't be twice in a `Policy`. Each call took two permits from it, and a `CircuitBreaker` might
+  never close again. Two instances of the same pattern are still valid
 - `Retry` around `CircuitBreaker` is valid, and `Bulkhead` around `CircuitBreaker` or `RateLimiter` is only a warning
+- A `Timeout` directly around another `Timeout` is a warning, because only the shorter one has any effect
 - If a `Timeout` expires while the call still waits for its first permit, you get the rejection of the `Bulkhead` or
   `RateLimiter`, and the operation never runs
 - A `Timeout` that does not cancel the operation still ends a wait for a permit, and starts no more retries
@@ -61,13 +72,21 @@ Everything in this section can break code written for beta.1.
 - `events().subscribe(listener)` replaces `withListener`, and a listener is a `Consumer`
 - The same data has the same name in every event: `failure()`, `attempt()` and `elapsed()`. `RetryEvent.Success` is now
   `Succeeded`
+- `RetryEvent.Rejected` is now `NotRetryable`. In the other patterns, `Rejected` means that the operation never ran
 - The events and the circuit states are classes instead of records, so they can grow without breaking your code
+- `successes()` of `CircuitState.HalfOpen` is now `successfulTestCalls()`, as in the `Closed` event
 - A circuit that reopens from HalfOpen reports why: `TEST_CALL_FAILED` or `HALF_OPEN_TIMEOUT`
 
 **Metrics**
 - `new ResilienceMetrics(sink).bind(pattern)` connects a pattern, with a `MicrometerMetricSink` or an
-  `OpenTelemetryMetricSink`. The names of the metrics are the same
+  `OpenTelemetryMetricSink`
+- `resilience.retry.attempts` is now `resilience.retry.failed_attempts`, which is what it always counted, and
+  `resilience.retry.rejected` is now `resilience.retry.not_retryable`. The other names are the same
+- `bind` returns a `Subscription`. Close it to disconnect a pattern that you replace or stop using
+- OpenTelemetry durations are in seconds instead of milliseconds, with the same names. Update your alerts
+- `DurationInstrumentationMode.DETAILED` needs OpenTelemetry 1.32 or later
 - The `cause` tag has the full class name, such as `java.io.IOException`
+- Every `resilience.circuitbreaker.transitions` has a `reason` tag, which is `NONE` for `HALF_OPEN` and `CLOSED`
 
 **Extending and testing**
 - `Resilient` is an abstract class. Your own pattern only implements `call`
@@ -88,7 +107,10 @@ Everything in this section can break code written for beta.1.
 - A failure recorded right after the circuit closes is no longer lost
 - `recordOn` and `ignoreOn` work when the circuit wraps a `Retry`
 - Exceptions in `ignoreOn` no longer count as successful calls
-- With `recordOn` set, a call cut off by an outer `Timeout` no longer counts as successful
+- With `recordOn` set, a call cut off by a `Timeout` no longer counts as successful, whether the `Timeout` is inside or
+  outside the circuit. Neither does a call rejected by an open circuit inside this one
+- A `recordOnResult` predicate that throws a `Throwable` that is neither an `Exception` nor an `Error` no longer leaves the
+  circuit stuck in HalfOpen
 - An `Error` thrown by a listener no longer records a call twice or leaves the circuit stuck in HalfOpen
 
 **Retry**
@@ -105,12 +127,18 @@ Everything in this section can break code written for beta.1.
 - A `maxWait` shorter than a millisecond is respected
 
 **Metrics and tests**
+- Micrometer 1.13, 1.14 and 1.15 work, which are the versions of Spring Boot 3.3, 3.4 and 3.5. Before, the calls of a
+  pattern connected to the metrics failed with `NoSuchMethodError`
+- Prometheus no longer loses the transitions of a circuit to `HALF_OPEN` and `CLOSED` with Micrometer 1.16 and earlier
+- A version of the metrics library that lacks a class or a method no longer breaks the calls. It is logged instead
 - Gauges exist as soon as a pattern is bound, and always have its current value
+- Two `ResilienceMetrics` can share a Micrometer registry. Closing one does not remove the gauges of the other
 - Pattern names that are not static can no longer exhaust the memory of the metrics backend: after 10,000 combinations
   of metric and tags, new ones are dropped
 - `ManualClock` no longer fails when it advances by a very long duration
 
 **Every module**
+- The jars include the license
 - An operation that throws a `Throwable` that is neither an `Exception` nor an `Error`, which Kotlin or Scala can do, no
   longer leaves a `callAsync` future waiting forever
 - Changes to the system clock no longer distort timeouts, waits or measured durations

@@ -1,5 +1,6 @@
 package io.github.teceli.resiliencia.opentelemetry;
 
+import io.github.teceli.resiliencia.core.spi.Subscription;
 import io.github.teceli.resiliencia.metrics.MetricSink;
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.metrics.DoubleCounter;
@@ -16,12 +17,17 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.DoubleSupplier;
 
 /**
- * Records metrics with an OpenTelemetry {@link Meter}. Durations are in milliseconds, and how they are
+ * Records metrics with an OpenTelemetry {@link Meter}. Durations are in seconds, and how they are
  * recorded depends on the {@link DurationInstrumentationMode}.
  */
 public final class OpenTelemetryMetricSink implements MetricSink {
 
-    private static final String MILLISECONDS = "ms";
+    private static final String SECONDS = "s";
+    private static final double NANOS_PER_SECOND = 1_000_000_000.0;
+
+    /** From 5 ms to 10 s. The default limits of a histogram only make sense for milliseconds. */
+    private static final List<Double> BUCKETS_IN_SECONDS = List.of(
+            0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0);
 
     private final Meter meter;
     private final DurationInstrumentationMode durationMode;
@@ -51,13 +57,13 @@ public final class OpenTelemetryMetricSink implements MetricSink {
     @Override
     public void time(String metric, Map<String, String> tags, Duration elapsed) {
         var attributes = attributesOf(tags);
-        var millis = elapsed.toNanos() / 1_000_000.0;
+        var seconds = elapsed.toNanos() / NANOS_PER_SECOND;
         switch (durationMode) {
             case SAFE -> {
                 counter(metric + ".count").add(1, attributes);
-                durationSum(metric + ".sum").add(millis, attributes);
+                durationSum(metric + ".sum").add(seconds, attributes);
             }
-            case DETAILED -> histogram(metric).record(millis, attributes);
+            case DETAILED -> histogram(metric).record(seconds, attributes);
         }
     }
 
@@ -68,8 +74,11 @@ public final class OpenTelemetryMetricSink implements MetricSink {
      * tags.
      */
     @Override
-    public void gauge(String metric, Map<String, String> tags, DoubleSupplier value) {
-        gauges.computeIfAbsent(metric, this::registerGauge).add(new GaugeReading(attributesOf(tags), value));
+    public Subscription gauge(String metric, Map<String, String> tags, DoubleSupplier value) {
+        var readings = gauges.computeIfAbsent(metric, this::registerGauge);
+        var reading = new GaugeReading(attributesOf(tags), value);
+        readings.add(reading);
+        return () -> readings.remove(reading);
     }
 
     private List<GaugeReading> registerGauge(String metric) {
@@ -85,12 +94,15 @@ public final class OpenTelemetryMetricSink implements MetricSink {
 
     private DoubleCounter durationSum(String name) {
         return durationSums.computeIfAbsent(name,
-                key -> meter.counterBuilder(key).ofDoubles().setUnit(MILLISECONDS).build());
+                key -> meter.counterBuilder(key).ofDoubles().setUnit(SECONDS).build());
     }
 
     private DoubleHistogram histogram(String name) {
         return histograms.computeIfAbsent(name,
-                key -> meter.histogramBuilder(key).setUnit(MILLISECONDS).build());
+                key -> meter.histogramBuilder(key)
+                        .setUnit(SECONDS)
+                        .setExplicitBucketBoundariesAdvice(BUCKETS_IN_SECONDS)
+                        .build());
     }
 
     private static Attributes attributesOf(Map<String, String> tags) {

@@ -58,7 +58,7 @@ public final class RateLimiterExample {
         try {
             limiter.call(() -> "never runs");
         } catch (RateLimitExceededException e) {
-            log.warn("Rejected: {}", e.getMessage());
+            log.warn("Rejected: {}. Try again in {}", e.getMessage(), e.estimatedWait());
         }
     }
 

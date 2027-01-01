@@ -145,9 +145,9 @@ configuration can be shared by several instances. Each instance keeps its own st
 - **AbandonedWorkerFailed** — a worker abandoned after `TimedOut` eventually threw. Observability only. Carries: timestamp, name, `failure`.
 
 <div style={{marginTop: '1rem'}}>
-  Throws <code>ResilientTimeoutException</code> when the deadline passes. Field: the configured
-  timeout that was exceeded. The operation's thread has already been interrupted (when
-  <code>cancelOnTimeout</code> is true) by the time this is thrown; whether it actually stopped
+  Throws <code>ResilientTimeoutException</code> when the deadline passes. Fields: the name
+  of the <code>Timeout</code> and the configured timeout that was exceeded. The operation's thread has
+  already been interrupted (when <code>cancelOnTimeout</code> is true) by the time this is thrown; whether it actually stopped
   depends on it responding to interruption.
 </div>
 

@@ -81,5 +81,7 @@ Every `RateLimiterEvent` carries the timestamp and `name()`.
 
 ## Failure
 
-Throws `RateLimitExceededException` when no permit is available in time. Fields: name, limit, period, max wait.
+Throws `RateLimitExceededException` when no permit is available in time. Fields: name, limit, period, max wait and
+`estimatedWait`, the time left until the next window when the call was rejected, as in the `Rejected` event. It lets the
+caller answer with, for example, an HTTP `Retry-After`. It is not a guarantee: other calls can use up that window first.
 The operation was not executed.

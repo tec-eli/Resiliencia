@@ -12,6 +12,11 @@ Depends on `resiliencia-metrics`.
   autoconfiguration lives in the `resiliencia-spring`/`resiliencia-quarkus`/`resiliencia-micronaut`
   modules, not here — this module has no auto-binding helper of its own yet).
 
+## Requirements
+
+Micrometer 1.13 or later, which covers Spring Boot 3.3 and later. The tests of this module run with the version it is
+compiled with and again with 1.13.0, because the version in use is the one of the application.
+
 ## Non-goals
 
 - No metrics contract definitions — see `resiliencia-metrics`.

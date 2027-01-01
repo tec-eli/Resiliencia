@@ -51,7 +51,7 @@ class FakeResilientTest {
     @Test
     void should_returnFailureWithTheTimeout_when_operationTimesOut() {
         var fake = FakeResilient.passthrough();
-        var expired = new ResilientTimeoutException(Duration.ofMillis(100));
+        var expired = new ResilientTimeoutException("orders", Duration.ofMillis(100));
 
         var outcome = fake.outcome(() -> {
             throw expired;

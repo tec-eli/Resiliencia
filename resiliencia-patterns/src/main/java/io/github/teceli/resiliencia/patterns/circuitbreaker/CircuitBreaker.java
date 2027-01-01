@@ -4,6 +4,7 @@ import io.github.teceli.resiliencia.core.api.CancelledException;
 import io.github.teceli.resiliencia.core.api.PatternKind;
 import io.github.teceli.resiliencia.core.api.RejectedException;
 import io.github.teceli.resiliencia.core.api.Resilient;
+import io.github.teceli.resiliencia.core.api.ResilientTimeoutException;
 import io.github.teceli.resiliencia.core.spi.Clock;
 import io.github.teceli.resiliencia.core.spi.EventStream;
 import io.github.teceli.resiliencia.patterns.internal.DeadlineScope;
@@ -100,8 +101,8 @@ public final class CircuitBreaker extends Resilient {
      * returned {@code remainingWait} reflects the time left until a HalfOpen test call is
      * attempted, not the originally configured {@code waitDurationInOpenState}.
      *
-     * <p>For {@link CircuitState.HalfOpen}, {@code permitsIssued} and {@code successes} are read
-     * from two independent atomics, not under a single lock, so this is a best-effort,
+     * <p>For {@link CircuitState.HalfOpen}, {@code permitsIssued} and {@code successfulTestCalls} are
+     * read from two independent atomics, not under a single lock, so this is a best-effort,
      * non-atomic snapshot: a concurrent test call can complete between the two reads, meaning the
      * pair of values returned may never have existed together at any single instant.
      */
@@ -191,15 +192,15 @@ public final class CircuitBreaker extends Resilient {
 
     /**
      * Records a call whose operation returned normally, as a failure only if {@code recordOnResult}
-     * says so. A predicate throwing an {@code Error} is treated as {@code false}, the same as one
-     * throwing an {@code Exception}: the call is still recorded as successful, resolving any
-     * HalfOpen permit it holds, before the {@code Error} propagates.
+     * says so. A predicate throwing an {@code Error}, or any other {@code Throwable} that is not an
+     * {@code Exception}, is treated as {@code false}, the same as one throwing an {@code Exception}: the
+     * call is still recorded as successful, resolving any HalfOpen permit it holds, before it propagates.
      */
     private void recordSuccessfulCall(StateSlot admittedBy, Object result, long startNanos) {
         boolean failed;
         try {
             failed = testRecordOnResult(result);
-        } catch (Error e) {
+        } catch (Throwable e) {
             recordOutcome(admittedBy, false, startNanos);
             throw e;
         }
@@ -243,14 +244,20 @@ public final class CircuitBreaker extends Resilient {
 
     /**
      * Whether a thrown, non-ignored exception counts as a failure for rate purposes. When
-     * {@code recordOn} is empty (the default), any exception counts.
+     * {@code recordOn} is empty (the default), any exception counts. It only filters the exceptions of
+     * the operation, so an expired timeout or an open circuit further in counts even if it is not listed:
+     * otherwise the circuit would stay closed in front of a hung service.
      */
     private boolean isFailure(Throwable thrown) {
-        return config.recordOn().isEmpty() || matches(config.recordOn(), thrown);
+        var failure = failureOf(thrown);
+        return config.recordOn().isEmpty()
+                || failure instanceof ResilientTimeoutException
+                || failure instanceof CircuitBreakerOpenException
+                || matches(config.recordOn(), thrown);
     }
 
     /** Whether the failure of the operation is one of {@code types}. */
-    private static boolean matches(List<Class<? extends Throwable>> types, Throwable thrown) {
+    private static boolean matches(List<Class<? extends Exception>> types, Throwable thrown) {
         var failure = failureOf(thrown);
         return types.stream().anyMatch(type -> type.isInstance(failure));
     }
