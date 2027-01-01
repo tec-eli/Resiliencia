@@ -304,6 +304,16 @@ The modes are a closed enum rather than a strategy supplied by the user, so the 
 
 ---
 
+## Supported versions of the metrics libraries
+
+The application decides which version of Micrometer or OpenTelemetry is used, often through a framework such as Spring
+Boot, and it can be older than the one these modules are compiled with.
+
+- **Micrometer 1.13 or later.** `resiliencia-micrometer` must not call methods added after that version. Its compiled
+  tests run a second time with 1.13.0 in every build, because compiling with the old version would hide the problem.
+
+---
+
 ## Failure handling
 
 Binding `null` throws `NullPointerException`. Apart from that, `resiliencia-metrics` never throws: a broken backend

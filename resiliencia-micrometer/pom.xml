@@ -62,4 +62,40 @@
         </dependency>
     </dependencies>
 
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <executions>
+                    <!--
+                        Runs the same compiled tests with the oldest supported Micrometer, because an application
+                        can bring an older version than the one this module is compiled with. Compiling with the
+                        old version would hide calls to methods that it does not have.
+                    -->
+                    <execution>
+                        <id>oldest-micrometer</id>
+                        <goals>
+                            <goal>test</goal>
+                        </goals>
+                        <configuration>
+                            <useModulePath>false</useModulePath>
+                            <reportsDirectory>${project.build.directory}/surefire-reports/oldest-micrometer</reportsDirectory>
+                            <classpathDependencyExcludes>
+                                <classpathDependencyExclude>io.micrometer:*</classpathDependencyExclude>
+                            </classpathDependencyExcludes>
+                            <additionalClasspathDependencies>
+                                <additionalClasspathDependency>
+                                    <groupId>io.micrometer</groupId>
+                                    <artifactId>micrometer-core</artifactId>
+                                    <version>1.13.0</version>
+                                </additionalClasspathDependency>
+                            </additionalClasspathDependencies>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
 </project>

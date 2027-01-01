@@ -5,7 +5,6 @@ import io.github.teceli.resiliencia.metrics.MetricSink;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tag;
-import io.micrometer.core.instrument.Tags;
 
 import java.time.Duration;
 import java.util.Map;
@@ -56,7 +55,8 @@ public final class MicrometerMetricSink implements MetricSink {
         };
     }
 
-    private static Tags tagsOf(Map<String, String> tags) {
-        return Tags.of(tags.entrySet().stream().map(tag -> Tag.of(tag.getKey(), tag.getValue())).toList());
+    /** Not a {@code Tags}: the methods of the registry that take one do not exist before Micrometer 1.16. */
+    private static Iterable<Tag> tagsOf(Map<String, String> tags) {
+        return tags.entrySet().stream().map(tag -> Tag.of(tag.getKey(), tag.getValue())).toList();
     }
 }
