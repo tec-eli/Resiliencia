@@ -39,7 +39,9 @@ class PolicyOrderValidationTest {
         var exception = assertThrows(InvalidPolicyException.class,
                 () -> bulkhead.and(fakePattern(PatternKind.TIMEOUT)));
 
-        assertThat(exception).hasMessageContaining("Bulkhead wraps Timeout");
+        assertThat(exception)
+                .hasMessageStartingWith("Bulkhead wraps Timeout")
+                .hasMessageEndingWith(". " + exception.suggestedFix() + ".");
         assertThat(exception.suggestedFix()).contains("Timeout before Bulkhead");
     }
 

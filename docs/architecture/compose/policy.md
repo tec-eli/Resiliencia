@@ -140,7 +140,8 @@ long Retry keeps trying.
 - the same instance of a built-in pattern is twice in the flattened chain, or
 - `useOptimumOrder` receives a nested Policy.
 
-Fields: problem description, suggested fix. It extends `RuntimeException` directly.
+Its message has the problem and the suggested fix, in the same format as a warning, because it is often only seen in a
+stack trace. `suggestedFix()` returns the second part alone. It extends `RuntimeException` directly.
 
 At call time, Policy adds no exception of its own.
 
