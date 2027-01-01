@@ -21,8 +21,10 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -1738,6 +1740,47 @@ class CircuitBreakerPatternTest {
         // Assert
         assertHalfOpen(circuitBreaker, 1, 0);
         probe.release();
+    }
+
+    @Test
+    void should_onlyCountTheLastCalls_when_windowWrapsManyTimes() {
+        var windowSize = 7;
+        var circuitBreaker = CircuitBreaker.of("test", CircuitBreakerConfig.defaults()
+                .withSlidingWindowSize(windowSize)
+                .withFailureRateThreshold(1.0));
+        var random = new Random(42);
+        var lastCalls = new ArrayDeque<Boolean>();
+
+        for (int i = 0; i < 1_000; i++) {
+            var fails = i % windowSize != 0 && random.nextBoolean();
+            circuitBreaker.outcome(() -> fails ? boom() : "ok");
+            lastCalls.addLast(fails);
+            if (lastCalls.size() > windowSize) {
+                lastCalls.removeFirst();
+            }
+
+            var failures = lastCalls.stream().filter(failed -> failed).count();
+            assertThat(circuitBreaker.failureRate()).isEqualTo((double) failures / lastCalls.size());
+        }
+    }
+
+    @Test
+    void should_forgetSlowCalls_when_theyLeaveTheWindow() {
+        var clock = new ManualClock();
+        var circuitBreaker = CircuitBreaker.of("test", CircuitBreakerConfig.defaults()
+                .withSlidingWindowSize(3)
+                .withSlowCallDurationThreshold(SLOW_THRESHOLD)
+                .withSlowCallRateThreshold(0.6)
+                .withClock(clock));
+
+        slowCall(circuitBreaker, clock);
+        circuitBreaker.call(() -> "fast");
+        circuitBreaker.call(() -> "fast");
+        slowCall(circuitBreaker, clock);
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Closed.class);
+
+        slowCall(circuitBreaker, clock);
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Open.class);
     }
 
     @Test
