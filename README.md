@@ -3,6 +3,8 @@
 ![resiliencia](docs/assets/resiliencia-banner.png)
 
 > Engineered to endure.
+>
+> **Resilience patterns for Java 21, built on virtual threads.**
 
 [![License](https://badgen.net/badge/license/Apache%202.0/blue)](https://opensource.org/licenses/Apache-2.0)
 [![Java](https://badgen.net/badge/java/21%2B/orange)](https://openjdk.org/projects/jdk/21/)
