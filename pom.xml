@@ -92,8 +92,8 @@
         <sonar.coverage.exclusions>resiliencia-examples/src/main/**,resiliencia-stress/src/main/**</sonar.coverage.exclusions>
 
         <!--
-            site/static/apidocs is committed, generated Oracle JDK javadoc-tool output (regenerated
-            and overwritten on every page deploy via javadoc:aggregate).
+            site/static/apidocs is generated Oracle JDK javadoc-tool output. It is not committed: every page
+            deploy creates it via javadoc:aggregate, and a local build of the site can leave a copy.
             It is not project source, so Sonar's HTML/JS rules on it (e.g. the tool's own `<html lang>`
             with no value, its `var`-based scripts) are not actionable findings.
         -->
