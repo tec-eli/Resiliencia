@@ -226,6 +226,8 @@ class PolicyPermitWaitTest {
         var outcome = policy.outcome(runs::incrementAndGet);
 
         assertFailedWith(outcome, RateLimitExceededException.class);
+        assertThat(outcome).isInstanceOfSatisfying(Outcome.Failure.class, failure ->
+                assertThat(((RateLimitExceededException) failure.cause()).estimatedWait()).isPositive());
         assertThat(circuitBreaker.failureRate()).isZero();
         assertThat(rejected.await(5, TimeUnit.SECONDS)).isTrue();
         assertThat(rateLimiter.call(() -> "next window")).isEqualTo("next window");

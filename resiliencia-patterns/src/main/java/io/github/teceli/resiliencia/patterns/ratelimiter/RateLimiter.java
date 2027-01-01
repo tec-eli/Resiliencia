@@ -140,7 +140,7 @@ public final class RateLimiter extends Resilient {
 
         if (!acquireOutcome.acquired()) {
             events.emit(new RateLimiterEvent.Rejected(clock.instant(), name, acquireOutcome.estimatedWait()));
-            throw rejection();
+            throw rejection(acquireOutcome.estimatedWait());
         }
 
         events.emit(new RateLimiterEvent.Permitted(clock.instant(), name, acquireOutcome.remainingPermits()));
@@ -167,7 +167,7 @@ public final class RateLimiter extends Resilient {
             return immediate;
         }
 
-        var wait = DeadlineScope.startWaiting(operation, this::rejection);
+        var wait = DeadlineScope.startWaiting(operation, () -> rejection(rejectedNow().estimatedWait()));
         AcquireOutcome outcome = null;
         InterruptedException interruption = null;
         try {
@@ -188,8 +188,8 @@ public final class RateLimiter extends Resilient {
         return AcquireOutcome.rejected(Duration.ofNanos(untilNextWindow(advanceWindow(state.get(), now), now)));
     }
 
-    private RateLimitExceededException rejection() {
-        return new RateLimitExceededException(name, limit, config.period(), config.maxWait());
+    private RateLimitExceededException rejection(Duration estimatedWait) {
+        return new RateLimitExceededException(name, limit, config.period(), config.maxWait(), estimatedWait);
     }
 
     /**

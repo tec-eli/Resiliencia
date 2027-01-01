@@ -24,8 +24,10 @@ public final class RateLimitExceededException extends RejectedException {
     private final int limit;
     private final Duration period;
     private final Duration maxWait;
+    private final Duration estimatedWait;
 
-    public RateLimitExceededException(String name, int limit, Duration period, Duration maxWait) {
+    public RateLimitExceededException(String name, int limit, Duration period, Duration maxWait,
+                                      Duration estimatedWait) {
         super(name, "Rate limiter '" + Objects.requireNonNull(name, "name must not be null") + "' exceeded: "
                 + limit + " calls per " + Objects.requireNonNull(period, "period must not be null")
                 + (Objects.requireNonNull(maxWait, "maxWait must not be null").isZero()
@@ -33,6 +35,7 @@ public final class RateLimitExceededException extends RejectedException {
         this.limit = limit;
         this.period = period;
         this.maxWait = maxWait;
+        this.estimatedWait = Objects.requireNonNull(estimatedWait, "estimatedWait must not be null");
     }
 
     /**
@@ -55,5 +58,14 @@ public final class RateLimitExceededException extends RejectedException {
      */
     public Duration maxWait() {
         return maxWait;
+    }
+
+    /**
+     * How long until the next window opened when the call was rejected, such as for an HTTP
+     * {@code Retry-After} header. Other callers can use up that window first, so it does not guarantee
+     * a permit.
+     */
+    public Duration estimatedWait() {
+        return estimatedWait;
     }
 }

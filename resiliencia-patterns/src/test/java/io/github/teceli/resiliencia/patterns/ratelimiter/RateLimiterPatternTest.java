@@ -131,6 +131,18 @@ class RateLimiterPatternTest {
     }
 
     @Test
+    void should_tellHowLongUntilTheNextWindow_when_rejected() {
+        var manualClock = new ManualClock();
+        var limiter = RateLimiter.of("rate-limiter", RateLimiterConfig.of(1, PERIOD).withClock(manualClock));
+        limiter.call(() -> "first");
+        manualClock.advance(PERIOD.dividedBy(4));
+
+        var exception = assertThrows(RateLimitExceededException.class, () -> limiter.call(() -> "rejected"));
+
+        assertThat(exception.estimatedWait()).isEqualTo(PERIOD.minus(PERIOD.dividedBy(4)));
+    }
+
+    @Test
     void should_returnFailureWithRateLimitExceededException_when_usingOutcomeMethod() {
         var limiter = RateLimiter.of("rate-limiter", RateLimiterConfig.of(1, PERIOD).withClock(new ManualClock()));
         limiter.call(() -> "first");

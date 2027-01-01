@@ -149,7 +149,7 @@ public abstract sealed class ResilientException extends RuntimeException
 | `RejectedException`           | Abstract. The operation never ran                       | name                                 |
 | `CircuitBreakerOpenException` | Rejected by a CircuitBreaker                            | name, open since, remaining wait     |
 | `BulkheadFullException`       | Rejected by a Bulkhead                                  | name, max concurrent calls, max wait |
-| `RateLimitExceededException`  | Rejected by a RateLimiter                               | name, limit, period, max wait        |
+| `RateLimitExceededException`  | Rejected by a RateLimiter                               | name, limit, period, max wait, estimated wait |
 | `ResilientTimeoutException`   | The deadline passed. The operation may still be running | instance name, configured limit      |
 | `CancelledException`          | The thread was interrupted                              | cause: the operation's failure, if any |
 

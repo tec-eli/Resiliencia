@@ -41,7 +41,8 @@ Everything in this section can break code written for beta.1.
 - An interrupted call throws `CancelledException` and is never retried. If the thread was already interrupted, the
   operation never runs
 - A `null` operation always throws `NullPointerException`, and never counts as a failed call
-- `RateLimiterException` is now `RateLimitExceededException`
+- `RateLimiterException` is now `RateLimitExceededException`, and its `estimatedWait()` tells how long until the next
+  window. Its constructor takes it last
 - `InvalidPolicyException` extends `RuntimeException`, because it reports a mistake in the code
 
 **Creating patterns**

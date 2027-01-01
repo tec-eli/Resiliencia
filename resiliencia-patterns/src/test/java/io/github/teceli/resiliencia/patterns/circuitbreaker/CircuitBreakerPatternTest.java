@@ -1772,7 +1772,7 @@ class CircuitBreakerPatternTest {
     }
 
     private static String rateLimited() {
-        throw new RateLimitExceededException("limiter", 1, Duration.ofSeconds(1), Duration.ZERO);
+        throw new RateLimitExceededException("limiter", 1, Duration.ofSeconds(1), Duration.ZERO, Duration.ZERO);
     }
 
     private static String rejectedByCustomPattern() {

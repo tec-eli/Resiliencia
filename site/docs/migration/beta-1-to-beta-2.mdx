@@ -112,6 +112,9 @@ The library throws an exception of its own only when it makes the decision. All 
 `ResilientTimeoutException` now has the `name()` of the `Timeout` that expired. If you create one yourself, pass the
 name as the first argument.
 
+`RateLimitExceededException` has a new `estimatedWait()`, with the time left until the next window. If you create one
+yourself, pass it as the last argument.
+
 With `outcome`, an expired timeout is one more `Failure`:
 
 ```java title="beta.1"
