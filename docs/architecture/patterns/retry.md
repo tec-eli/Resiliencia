@@ -36,7 +36,7 @@ attempt 2 finds the circuit open: the caller gets the `IOException`.
 If every attempt was rejected, the last rejection is thrown.
 
 This also applies when `shouldRetry` covers rejections and the attempts run out. The event that ends the loop,
-`Rejected` or `Exhausted`, keeps the rejection as its `failure`, so the reason it stopped is not lost.
+`NotRetryable` or `Exhausted`, keeps the rejection as its `failure`, so the reason it stopped is not lost.
 
 ### What is retried by default
 
@@ -120,13 +120,15 @@ Every `RetryEvent` carries the timestamp and `name()`.
 | `AttemptFailed` | An attempt failed                                           | `attempt`, `failure`   |
 | `Succeeded`     | The call succeeded                                          | `attempt`              |
 | `Exhausted`     | No attempts left, or a deadline was reached                 | `attempt`, `failure`   |
-| `Rejected`      | `shouldRetry` declined the exception                        | `attempt`, `failure`   |
+| `NotRetryable`  | `shouldRetry` declined the exception                        | `attempt`, `failure`   |
 | `Interrupted`   | The call was cancelled during an attempt or a backoff       | `attempt`, `failure`   |
 
 `attempt()` is the number of the attempt the event refers to, starting at 1. In every event but `AttemptFailed` it is
 also the total number of attempts made.
 
 A call whose thread was already interrupted makes no attempt and emits nothing.
+
+The event is not called `Rejected`, because in the other patterns that means that the operation never ran.
 
 ---
 

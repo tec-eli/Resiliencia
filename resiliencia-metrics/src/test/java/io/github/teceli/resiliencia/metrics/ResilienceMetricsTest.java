@@ -72,13 +72,13 @@ class ResilienceMetricsTest {
     }
 
     @Test
-    void should_countRejected_when_failureIsNotWorthRetrying() {
+    void should_countNotRetryable_when_failureIsNotWorthRetrying() {
         var retry = Retry.of("orders");
         metrics.bind(retry);
 
         retry.outcome(() -> fail(new IllegalStateException("bad request")));
 
-        assertThat(sink.counter("resilience.retry.rejected", "name", "orders")).isEqualTo(1);
+        assertThat(sink.counter("resilience.retry.not_retryable", "name", "orders")).isEqualTo(1);
     }
 
     @Test

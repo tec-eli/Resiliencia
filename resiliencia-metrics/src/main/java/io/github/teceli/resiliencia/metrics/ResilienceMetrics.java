@@ -173,8 +173,8 @@ public final class ResilienceMetrics {
                     count("resilience.retry.success", Map.of(TAG_NAME, e.name()));
             case RetryEvent.Exhausted e ->
                     count("resilience.retry.exhausted", tagsWithCause(e.name(), e.failure()));
-            case RetryEvent.Rejected e ->
-                    count("resilience.retry.rejected", tagsWithCause(e.name(), e.failure()));
+            case RetryEvent.NotRetryable e ->
+                    count("resilience.retry.not_retryable", tagsWithCause(e.name(), e.failure()));
             case RetryEvent.Interrupted e ->
                     count("resilience.retry.interrupted", tagsWithCause(e.name(), e.failure()));
             default -> { /* an event without a metric */ }

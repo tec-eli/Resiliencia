@@ -170,6 +170,7 @@ The same data now has the same name in every event:
 | `currentFailureRate()` | `failureRate()` |
 | `numberOfSuccessfulTestCalls()` | `successfulTestCalls()` |
 | `RetryEvent.Success` | `RetryEvent.Succeeded` |
+| `RetryEvent.Rejected` | `RetryEvent.NotRetryable` |
 
 The events and the three types of `CircuitState` are no longer records:
 
@@ -211,8 +212,9 @@ create another instance if you need two, such as a limit per second and another 
 
 ## 5. Connect the metrics
 
-Bind each pattern once instead of adding a listener to it. The names of the metrics are the same, except
-`resilience.retry.attempts`, which is now `resilience.retry.failed_attempts`.
+Bind each pattern once instead of adding a listener to it. The names of the metrics are the same, except two:
+`resilience.retry.attempts` is now `resilience.retry.failed_attempts`, and `resilience.retry.rejected` is now
+`resilience.retry.not_retryable`.
 
 ```java title="beta.1"
 var metrics = new MicrometerResilienceMetrics(meterRegistry);
@@ -304,6 +306,7 @@ These changes compile without errors, but your code behaves differently:
 Update your dashboards and alerts if they use any of these:
 
 - `resilience.retry.attempts` is now `resilience.retry.failed_attempts`, which is what it always counted.
+- `resilience.retry.rejected` is now `resilience.retry.not_retryable`.
 - **OpenTelemetry durations are in seconds instead of milliseconds,** with the same names: `resilience.timeout.duration`
   and `resilience.circuitbreaker.calls`. An alert for more than `500` must now be for more than `0.5`, or it will never
   fire. Micrometer does not change.

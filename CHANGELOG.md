@@ -68,6 +68,7 @@ Everything in this section can break code written for beta.1.
 - `events().subscribe(listener)` replaces `withListener`, and a listener is a `Consumer`
 - The same data has the same name in every event: `failure()`, `attempt()` and `elapsed()`. `RetryEvent.Success` is now
   `Succeeded`
+- `RetryEvent.Rejected` is now `NotRetryable`. In the other patterns, `Rejected` means that the operation never ran
 - The events and the circuit states are classes instead of records, so they can grow without breaking your code
 - `successes()` of `CircuitState.HalfOpen` is now `successfulTestCalls()`, as in the `Closed` event
 - A circuit that reopens from HalfOpen reports why: `TEST_CALL_FAILED` or `HALF_OPEN_TIMEOUT`
@@ -75,8 +76,8 @@ Everything in this section can break code written for beta.1.
 **Metrics**
 - `new ResilienceMetrics(sink).bind(pattern)` connects a pattern, with a `MicrometerMetricSink` or an
   `OpenTelemetryMetricSink`
-- `resilience.retry.attempts` is now `resilience.retry.failed_attempts`, which is what it always counted. The other
-  names are the same
+- `resilience.retry.attempts` is now `resilience.retry.failed_attempts`, which is what it always counted, and
+  `resilience.retry.rejected` is now `resilience.retry.not_retryable`. The other names are the same
 - `bind` returns a `Subscription`. Close it to disconnect a pattern that you replace or stop using
 - OpenTelemetry durations are in seconds instead of milliseconds, with the same names. Update your alerts
 - `DurationInstrumentationMode.DETAILED` needs OpenTelemetry 1.32 or later

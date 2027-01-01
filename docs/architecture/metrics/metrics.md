@@ -126,7 +126,7 @@ when exporting to Prometheus. All metrics carry the `name` tag, except the Polic
 | Retry          | `AttemptFailed`                                        | `resilience.retry.failed_attempts`            | counter | `cause` (opt-in)                    |
 | Retry          | `Succeeded`                                            | `resilience.retry.success`                    | counter | —                                   |
 | Retry          | `Exhausted`                                            | `resilience.retry.exhausted`                  | counter | `cause` (opt-in)                    |
-| Retry          | `Rejected`                                             | `resilience.retry.rejected`                   | counter | `cause` (opt-in)                    |
+| Retry          | `NotRetryable`                                         | `resilience.retry.not_retryable`              | counter | `cause` (opt-in)                    |
 | Retry          | `Interrupted`                                          | `resilience.retry.interrupted`                | counter | `cause` (opt-in)                    |
 | Timeout        | `Succeeded`                                            | `resilience.timeout.duration`                 | timer   | —                                   |
 | Timeout        | `Failed`                                               | `resilience.timeout.failed`                   | counter | `cause` (opt-in)                    |

@@ -134,7 +134,7 @@ class RetryPatternTest {
 
         assertThat(events).satisfiesExactly(
                 first -> assertThat(first).isInstanceOf(RetryEvent.AttemptFailed.class),
-                second -> assertThat(second).isInstanceOf(RetryEvent.Rejected.class));
+                second -> assertThat(second).isInstanceOf(RetryEvent.NotRetryable.class));
     }
 
     @Test
@@ -532,7 +532,7 @@ class RetryPatternTest {
     }
 
     @Test
-    void should_emitRejected_when_shouldRetryDeclinesOnLastAttempt() {
+    void should_emitNotRetryable_when_shouldRetryDeclinesOnLastAttempt() {
         var counter = new AtomicInteger(0);
 
         var events = new ArrayList<RetryEvent>();
@@ -547,7 +547,7 @@ class RetryPatternTest {
         })).withMessage("Not retryable");
 
         assertThat(counter.get()).isEqualTo(1);
-        assertThat(events).last().isInstanceOf(RetryEvent.Rejected.class);
+        assertThat(events).last().isInstanceOf(RetryEvent.NotRetryable.class);
     }
 
     @Test

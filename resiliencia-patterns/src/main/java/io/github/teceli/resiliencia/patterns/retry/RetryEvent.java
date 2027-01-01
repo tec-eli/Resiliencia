@@ -153,16 +153,17 @@ public sealed interface RetryEvent extends ResilienceEvent {
     }
 
     /**
-     * The loop stopped because the failure is not one to retry.
+     * The loop stopped because the failure is not one to retry. The operation ran, unless an inner pattern
+     * rejected the attempt.
      */
-    final class Rejected implements RetryEvent {
+    final class NotRetryable implements RetryEvent {
 
         private final Instant timestamp;
         private final String name;
         private final int attempt;
         private final Throwable failure;
 
-        Rejected(Instant timestamp, String name, int attempt, Throwable failure) {
+        NotRetryable(Instant timestamp, String name, int attempt, Throwable failure) {
             this.timestamp = timestamp;
             this.name = name;
             this.attempt = attempt;
@@ -196,7 +197,7 @@ public sealed interface RetryEvent extends ResilienceEvent {
 
         @Override
         public String toString() {
-            return "Rejected[timestamp=" + timestamp + ", name=" + name
+            return "NotRetryable[timestamp=" + timestamp + ", name=" + name
                     + ", attempt=" + attempt
                     + ", failure=" + failure + "]";
         }

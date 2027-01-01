@@ -160,9 +160,9 @@ public final class Retry extends Resilient {
             throw Failures.cancelled(failure);
         }
         // Asked before counting attempts, so a failure that is not worth retrying is reported as
-        // rejected also on the last attempt.
+        // such also on the last attempt.
         if (!isWorthRetrying(failure)) {
-            events.emit(new RetryEvent.Rejected(clock.instant(), name, attempt, failure));
+            events.emit(new RetryEvent.NotRetryable(clock.instant(), name, attempt, failure));
             return false;
         }
         var waitNanos = applyJitter(delayNanos);
