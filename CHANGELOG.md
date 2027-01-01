@@ -128,6 +128,7 @@ Everything in this section can break code written for beta.1.
 - Jitter keeps spreading out the waits once they reach `maxDelay`. Before, half of them were exactly `maxDelay`
 - It no longer waits for an attempt that could not start before the overall deadline
 - A very long overall deadline no longer makes `outcome` throw
+- An `Error` of the operation is reported in the events and the metrics, so the call is no longer missing from them
 
 **Timeout, Bulkhead and RateLimiter**
 - `Timeout` logs an `Error` that the operation throws after the limit, which used to be lost

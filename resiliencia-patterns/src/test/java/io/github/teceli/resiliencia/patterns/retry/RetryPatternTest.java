@@ -63,6 +63,30 @@ class RetryPatternTest {
     }
 
     @Test
+    void should_reportItAndNotRetry_when_operationThrowsAnError() {
+        var events = new ArrayList<RetryEvent>();
+        var attempts = new AtomicInteger();
+        var error = new StackOverflowError();
+        var retry = Retry.of("retry-under-test", RetryConfig.defaults().withShouldRetry(e -> true));
+        retry.events().subscribe(events::add);
+
+        var thrown = assertThrows(StackOverflowError.class, () -> retry.call(() -> {
+            attempts.incrementAndGet();
+            throw error;
+        }));
+
+        assertThat(thrown).isSameAs(error);
+        assertThat(attempts).hasValue(1);
+        assertThat(events).satisfiesExactly(
+                event -> assertThat(event).isInstanceOfSatisfying(RetryEvent.AttemptFailed.class,
+                        failed -> assertThat(failed.failure()).isSameAs(error)),
+                event -> assertThat(event).isInstanceOfSatisfying(RetryEvent.NotRetryable.class, ended -> {
+                    assertThat(ended.attempt()).isEqualTo(1);
+                    assertThat(ended.failure()).isSameAs(error);
+                }));
+    }
+
+    @Test
     void should_exhaustRetries_when_allAttemptsFail() {
         var counter = new AtomicInteger(0);
 

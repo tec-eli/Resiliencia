@@ -121,6 +121,12 @@ public final class Retry extends Resilient {
                 result = operation.execute();
             } catch (Exception e) {
                 failure = e;
+            } catch (Throwable e) {
+                // Never retried, but reported like any other failure that is not, so the call is not missing
+                // from the metrics.
+                events.emit(new RetryEvent.AttemptFailed(clock.instant(), name, attempt, e));
+                events.emit(new RetryEvent.NotRetryable(clock.instant(), name, attempt, e));
+                throw e;
             }
             if (failure == null) {
                 events.emit(new RetryEvent.Succeeded(clock.instant(), name, attempt));
