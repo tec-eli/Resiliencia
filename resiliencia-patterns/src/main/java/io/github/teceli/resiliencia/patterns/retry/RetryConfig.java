@@ -45,7 +45,7 @@ public final class RetryConfig {
         this.maxDelay = maxDelay;
         this.jitter = jitter;
         this.overallDeadline = overallDeadline;
-        this.shouldRetry = Objects.requireNonNull(shouldRetry, "shouldRetry must not be null");
+        this.shouldRetry = shouldRetry;
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
@@ -126,9 +126,10 @@ public final class RetryConfig {
      * {@code IOException}, {@code UncheckedIOException} and their subclasses. Causes are not
      * inspected, and the rejections and timeouts of other patterns are not retried.
      */
-    public RetryConfig withShouldRetry(Predicate<Throwable> shouldRetry) {
+    public RetryConfig withShouldRetry(Predicate<? super Throwable> shouldRetry) {
+        Objects.requireNonNull(shouldRetry, "shouldRetry must not be null");
         return new RetryConfig(maxAttempts, initialDelay, backoffMultiplier, maxDelay, jitter,
-                overallDeadline, shouldRetry, clock);
+                overallDeadline, shouldRetry::test, clock);
     }
 
     /**

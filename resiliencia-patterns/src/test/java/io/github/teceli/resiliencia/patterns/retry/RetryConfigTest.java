@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Duration;
+import java.util.function.Predicate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
@@ -46,6 +47,17 @@ class RetryConfigTest {
         assertThat(changed.shouldRetry()).accepts(new IllegalStateException());
         assertThat(original.initialDelay()).isEqualTo(Duration.ofMillis(100));
         assertThat(original.maxDelay()).isEmpty();
+    }
+
+    @Test
+    void should_acceptAMoreGeneralPredicate_when_shouldRetryConfigured() {
+        Predicate<Object> mentionsTimeout = value -> value.toString().contains("timeout");
+
+        var config = RetryConfig.defaults().withShouldRetry(mentionsTimeout);
+
+        assertThat(config.shouldRetry())
+                .accepts(new IllegalStateException("timeout"))
+                .rejects(new IOException("refused"));
     }
 
     @Test

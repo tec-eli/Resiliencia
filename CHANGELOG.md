@@ -25,6 +25,7 @@ beta.1, with examples.
   values
 - `Policy.warnings()`, with the orders that are valid but often a mistake
 - `MetricSink`, a small interface to send the metrics to another backend, and `FakeMetricSink`, to test them
+- `Outcome.fold` and `withShouldRetry` accept more general functions, such as a `Predicate<Object>`
 - `ComposedOperation`, which tells your own pattern whether it runs another pattern or the operation itself
 
 ### Changed

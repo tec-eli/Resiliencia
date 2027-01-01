@@ -28,8 +28,8 @@ public sealed interface Outcome<T> {
     /**
      * Turn either result into a single value.
      */
-    default <U> U fold(Function<T, U> onSuccess,
-                        Function<Throwable, U> onFailure) {
+    default <U> U fold(Function<? super T, ? extends U> onSuccess,
+                       Function<? super Throwable, ? extends U> onFailure) {
         return switch (this) {
             case Success<T>(T value) -> onSuccess.apply(value);
             case Failure<T>(Throwable cause) -> onFailure.apply(cause);
