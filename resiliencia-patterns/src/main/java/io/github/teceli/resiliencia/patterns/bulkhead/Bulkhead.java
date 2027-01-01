@@ -103,7 +103,13 @@ public final class Bulkhead extends Resilient {
         try {
             acquired = acquirePermit(operation);
         } catch (InterruptedException e) {
-            throw Failures.cancelledWhileWaiting("a bulkhead permit");
+            if (!DeadlineScope.isExpired()) {
+                throw Failures.cancelledWhileWaiting("a bulkhead permit");
+            }
+            // A deadline interrupted the operation this wait is part of. Nobody cancelled the call, so it
+            // is a rejection, but the rest of that operation must still see the interruption.
+            Thread.currentThread().interrupt();
+            acquired = false;
         }
 
         if (!acquired) {
@@ -142,27 +148,21 @@ public final class Bulkhead extends Resilient {
         }
 
         var wait = DeadlineScope.startWaiting(operation, this::rejectionByTimeout);
-        var acquired = false;
-        InterruptedException interruption = null;
+        boolean acquired;
         try {
             acquired = permits.tryAcquire(maxWaitNanos(), TimeUnit.NANOSECONDS);
         } catch (InterruptedException e) {
-            interruption = e;
+            wait.finish(false);
+            if (!wait.endedByDeadline()) {
+                throw e;
+            }
+            return false;
         }
         var started = wait.finish(acquired);
         if (acquired && !started) {
             permits.release();
         }
-        if (interruption == null || wait.endedByDeadline()) {
-            return started;
-        }
-        if (!DeadlineScope.isExpired()) {
-            throw interruption;
-        }
-        // A deadline interrupted the operation this wait is part of. Nobody cancelled the call, so it is
-        // a rejection, but the rest of that operation must still see the interruption.
-        Thread.currentThread().interrupt();
-        return false;
+        return started;
     }
 
     private BulkheadFullException rejection() {

@@ -69,11 +69,16 @@ public final class DeadlineScope {
     }
 
     /**
-     * Makes this the calling thread's scope. There is no matching exit: the thread must be
-     * dedicated to the timed call and end with it.
+     * Makes this the calling thread's scope, until {@link #leave}. The thread must be dedicated to the timed
+     * call, because leaving does not bring back a scope it had before.
      */
     public void enter() {
         CURRENT.set(this);
+    }
+
+    /** Leaves the calling thread without a scope. */
+    public static void leave() {
+        CURRENT.remove();
     }
 
     /**

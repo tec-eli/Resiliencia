@@ -202,6 +202,14 @@ public final class Timeout extends Resilient {
         public void run() {
             deadline.enter();
             try {
+                runOperation();
+            } finally {
+                DeadlineScope.leave();
+            }
+        }
+
+        private void runOperation() {
+            try {
                 value = DeadlineScope.run(operation);
             } catch (Exception e) {
                 failure = Failures.isInterruption(e) && !DeadlineScope.isExpired() ? Failures.cancelled(e) : e;
