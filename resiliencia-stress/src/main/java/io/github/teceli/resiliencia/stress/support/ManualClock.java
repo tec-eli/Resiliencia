@@ -44,9 +44,8 @@ public final class ManualClock implements Clock {
      * Does not block: advances the clock by the requested duration and returns immediately.
      */
     @Override
-    public synchronized void sleep(long millis) {
-        now = now.plusMillis(millis);
-        nanos += millis > Long.MAX_VALUE / 1_000_000L ? Long.MAX_VALUE : millis * 1_000_000L;
+    public synchronized void sleep(Duration duration) {
+        advance(duration);
     }
 
     /**

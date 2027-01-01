@@ -1,6 +1,7 @@
 package io.github.teceli.resiliencia.stress.circuitbreaker;
 
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreaker;
+import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreakerConfig;
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreakerEvent;
 import io.github.teceli.resiliencia.stress.support.ManualClock;
 import org.openjdk.jcstress.annotations.Actor;
@@ -27,21 +28,22 @@ public class ClosedAfterHalfOpenWithConcurrentOutcomeTest {
     private final AtomicInteger recordedCount = new AtomicInteger(0);
     private final ManualClock clock = ManualClock.create();
 
-    private final CircuitBreaker<String> breaker = CircuitBreaker.<String>of("stress-concurrent-outcome-during-close")
+    private final CircuitBreaker breaker =
+            CircuitBreaker.of("stress-concurrent-outcome-during-close", CircuitBreakerConfig.defaults()
         .withSlidingWindowSize(3)
         .withFailureRateThreshold(0.5)
         .withWaitDurationInOpenState(WAIT_DURATION)
         .withPermittedCallsInHalfOpenState(PERMITTED_CALLS_IN_HALF_OPEN_STATE)
-        .withClock(clock)
-        .withListener(event -> {
+        .withClock(clock));
+
+    public ClosedAfterHalfOpenWithConcurrentOutcomeTest() {
+        breaker.events().subscribe(event -> {
             if (event instanceof CircuitBreakerEvent.Closed) {
                 closedCount.incrementAndGet();
             } else if (event instanceof CircuitBreakerEvent.CallRecorded) {
                 recordedCount.incrementAndGet();
             }
         });
-
-    public ClosedAfterHalfOpenWithConcurrentOutcomeTest() {
         for (int i = 0; i < 3; i++) {
             breaker.outcome(() -> {
                 throw new IllegalStateException("stress-induced failure");

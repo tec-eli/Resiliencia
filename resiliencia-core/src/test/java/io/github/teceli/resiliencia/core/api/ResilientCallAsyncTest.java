@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -18,6 +19,17 @@ import static org.assertj.core.api.Assertions.assertThatNullPointerException;
  * execution and interruption-based cancellation.
  */
 class ResilientCallAsyncTest {
+
+    @Test
+    void should_returnEachResultType_when_sameInstanceIsShared() {
+        var resilient = passthrough();
+
+        CompletableFuture<String> text = resilient.callAsync(() -> "a");
+        CompletableFuture<Integer> number = resilient.callAsync(() -> 1);
+
+        assertThat(text.join()).isEqualTo("a");
+        assertThat(number.join()).isEqualTo(1);
+    }
 
     @Test
     void should_completeWithValue_when_operationSucceeds() throws Exception {
@@ -67,7 +79,7 @@ class ResilientCallAsyncTest {
             } catch (InterruptedException e) {
                 interrupted.countDown();
                 Thread.currentThread().interrupt();
-                throw new ResilientException("interrupted", e);
+                throw new IllegalStateException("interrupted", e);
             }
         });
         assertThat(operationStarted.await(5, TimeUnit.SECONDS)).isTrue();
@@ -116,19 +128,39 @@ class ResilientCallAsyncTest {
         }
     }
 
+    @Test
+    @Execution(ExecutionMode.SAME_THREAD)
+    void should_completeExceptionally_when_operationThrowsThrowableThatIsNotAnException() {
+        var boom = new Throwable("boom");
+        var originalHandler = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((t, e) -> { });
+
+        try {
+            var future = passthrough().callAsync(() -> {
+                throw ResilientCallAsyncTest.<RuntimeException>sneaky(boom);
+            });
+
+            assertThatExceptionOfType(ExecutionException.class)
+                    .isThrownBy(() -> future.get(5, TimeUnit.SECONDS))
+                    .withCause(boom);
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(originalHandler);
+        }
+    }
+
+    @SuppressWarnings("unchecked") // Lets a test throw what Java code can't declare
+    private static <E extends Throwable> RuntimeException sneaky(Throwable thrown) throws E {
+        throw (E) thrown;
+    }
+
     /**
      * Minimal Resilient implementation so the interface's default callAsync is what's under test.
      */
-    private static Resilient<String> passthrough() {
-        return new Resilient<>() {
+    private static Resilient passthrough() {
+        return new Resilient() {
             @Override
-            public String call(Operation<String> operation) throws ResilientException {
+            public <T, X extends Exception> T call(Operation<T, X> operation) throws X {
                 return operation.execute();
-            }
-
-            @Override
-            public Outcome<String> outcome(Operation<String> operation) {
-                throw new UnsupportedOperationException();
             }
         };
     }

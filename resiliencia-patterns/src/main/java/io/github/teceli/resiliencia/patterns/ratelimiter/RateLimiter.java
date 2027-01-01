@@ -1,18 +1,16 @@
 package io.github.teceli.resiliencia.patterns.ratelimiter;
 
-import io.github.teceli.resiliencia.core.api.Outcome;
 import io.github.teceli.resiliencia.core.api.PatternKind;
 import io.github.teceli.resiliencia.core.api.Resilient;
-import io.github.teceli.resiliencia.core.api.ResilientException;
-import io.github.teceli.resiliencia.core.api.ResilientTimeoutException;
 import io.github.teceli.resiliencia.core.spi.Clock;
-import io.github.teceli.resiliencia.core.spi.ResilienceEvent;
+import io.github.teceli.resiliencia.core.spi.EventStream;
+import io.github.teceli.resiliencia.patterns.internal.DeadlineScope;
+import io.github.teceli.resiliencia.patterns.internal.EventEmitter;
+import io.github.teceli.resiliencia.patterns.internal.Failures;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
@@ -22,21 +20,19 @@ import java.util.concurrent.atomic.AtomicReference;
  * {@code limit} calls per {@code period}). Windows are aligned to the instant the limiter was
  * created and advance in whole periods, as measured by the {@link Clock}.
  *
- * Callers over the limit either fail fast with {@link RateLimiterException} (default,
+ * Callers over the limit either fail fast with {@link RateLimitExceededException} (default,
  * {@code maxWait} zero) or wait via {@link Clock#sleep} for up to {@code maxWait} until the
  * next window opens; blocking a virtual thread is cheap.
  *
- * Holds live state (the current window and its used permits). Immutable in configuration and
- * thread-safe by design — share one instance across all callers that must compete for the same
- * budget. Each {@code withX} method returns a new, independent RateLimiter with a fresh window.
+ * Holds live state (the current window and its used permits) and is thread-safe: create it once and
+ * share it across all callers that must compete for the same budget.
  */
-public final class RateLimiter<T> implements Resilient<T> {
+public final class RateLimiter extends Resilient {
 
     private static final Logger log = LoggerFactory.getLogger(RateLimiter.class);
-    private static final long NANOS_PER_MILLI = 1_000_000L;
 
     /**
-     * Number of consecutive CAS failures in {@link #tryAcquire()} that back off with
+     * Number of consecutive CAS failures in {@link #tryAcquire} that back off with
      * {@link Thread#onSpinWait()} before escalating to {@link Thread#yield()}. Bounds CPU burn
      * from tight CAS retries under heavy contention, ahead of the {@code maxWait}-based blocking
      * fallback for a full window.
@@ -44,11 +40,10 @@ public final class RateLimiter<T> implements Resilient<T> {
     private static final int CAS_SPIN_RETRY_THRESHOLD = 8;
 
     private final String name;
+    private final RateLimiterConfig config;
     private final int limit;
-    private final Duration period;
     private final long periodNanos;
-    private final Duration maxWait;
-    private final List<ResilienceEvent.Listener> listeners;
+    private final EventEmitter<RateLimiterEvent> events = new EventEmitter<>(log);
     private final Clock clock;
 
     private final AtomicReference<WindowState> state;
@@ -60,109 +55,53 @@ public final class RateLimiter<T> implements Resilient<T> {
     private record WindowState(long windowStartNanos, int used) {
     }
 
-    private RateLimiter(String name, int limit, Duration period, Duration maxWait,
-                        List<ResilienceEvent.Listener> listeners, Clock clock) {
-        Objects.requireNonNull(name, "name must not be null");
-        if (limit < 1) {
-            throw new IllegalArgumentException("limit must be >= 1");
-        }
-        Objects.requireNonNull(period, "period must not be null");
-        if (period.isZero() || period.isNegative()) {
-            throw new IllegalArgumentException("period must be positive");
-        }
-        Objects.requireNonNull(maxWait, "maxWait must not be null");
-        if (maxWait.isNegative()) {
-            throw new IllegalArgumentException("maxWait must be >= 0");
-        }
-        Objects.requireNonNull(clock, "clock must not be null");
-        this.name = name;
-        this.limit = limit;
-        this.period = period;
-        this.periodNanos = saturatedNanos(period);
-        this.maxWait = maxWait;
-        this.listeners = List.copyOf(listeners);
-        this.clock = clock;
+    private RateLimiter(String name, RateLimiterConfig config) {
+        this.name = Objects.requireNonNull(name, "name must not be null");
+        this.config = Objects.requireNonNull(config, "config must not be null");
+        this.limit = config.limit();
+        this.periodNanos = saturatedNanos(config.period());
+        this.clock = config.clock();
         this.state = new AtomicReference<>(new WindowState(clock.nanoTime(), 0));
     }
 
     /**
-     * A {@code RateLimiter} allowing {@code limit} calls per {@code period}, rejecting excess
-     * calls immediately ({@code maxWait} zero). Refine via {@code withX} methods, e.g.
-     * {@link #withMaxWait} to let excess calls wait for the next window instead.
+     * A RateLimiter with the given configuration, whose first window starts now.
+     *
+     * @param name identifies this instance in events and rejections. Use a fixed name, never one
+     *             derived from a request or a tenant, because it is used as a metric tag.
      */
-    public static <T> RateLimiter<T> of(String name, int limit, Duration period) {
-        return new RateLimiter<>(name, limit, period, Duration.ZERO, List.of(),
-                Clock.systemClock());
+    public static RateLimiter of(String name, RateLimiterConfig config) {
+        return new RateLimiter(name, config);
     }
 
     /**
-     * Maximum number of calls allowed per {@code period}. Must be at least 1.
-     */
-    public RateLimiter<T> withLimit(int limit) {
-        return new RateLimiter<>(name, limit, period, maxWait, listeners, clock);
-    }
-
-    /**
-     * Length of the fixed window over which {@code limit} calls are allowed. Must be positive.
-     */
-    public RateLimiter<T> withPeriod(Duration period) {
-        return new RateLimiter<>(name, limit, period, maxWait, listeners, clock);
-    }
-
-    /**
-     * How long an excess call may wait for the next window before being rejected.
-     * Zero (the default) rejects immediately.
-     */
-    public RateLimiter<T> withMaxWait(Duration maxWait) {
-        return new RateLimiter<>(name, limit, period, maxWait, listeners, clock);
-    }
-
-    /**
-     * Add a listener notified of every {@link RateLimiterEvent} emitted by this instance.
-     * Listener exceptions are logged and otherwise ignored — a broken listener never affects the
-     * outcome.
-     */
-    public RateLimiter<T> withListener(ResilienceEvent.Listener listener) {
-        Objects.requireNonNull(listener, "listener must not be null");
-        var newListeners = new ArrayList<>(listeners);
-        newListeners.add(listener);
-        return new RateLimiter<>(name, limit, period, maxWait, newListeners, clock);
-    }
-
-    /**
-     * Use a custom {@link Clock} instead of the system clock, e.g. a manual/virtual clock in
-     * tests to make window and wait assertions deterministic and instant.
-     */
-    public RateLimiter<T> withClock(Clock clock) {
-        return new RateLimiter<>(name, limit, period, maxWait, listeners, clock);
-    }
-
-    /**
-     * The name identifying this rate limiter instance, used in events and rejection exceptions.
+     * The name identifying this instance, used in events and rejections.
      */
     public String name() {
         return name;
     }
 
     /**
-     * The configured maximum number of calls per {@code period}.
+     * The options this instance was created with.
      */
-    public int limit() {
-        return limit;
+    public RateLimiterConfig config() {
+        return config;
     }
 
     /**
-     * The configured length of the fixed window.
+     * The events of this instance.
      */
-    public Duration period() {
-        return period;
+    public EventStream<RateLimiterEvent> events() {
+        return events;
     }
 
     /**
-     * How long an excess call may wait for the next window before being rejected.
+     * How many calls are left in the current window, without using any. Other threads can take
+     * permits at any moment, so use it to observe the RateLimiter and not to decide whether a call
+     * will be let through.
      */
-    public Duration maxWait() {
-        return maxWait;
+    public int remainingPermits() {
+        return limit - advanceWindow(state.get(), clock.nanoTime()).used;
     }
 
     @Override
@@ -175,41 +114,82 @@ public final class RateLimiter<T> implements Resilient<T> {
         return PatternKind.RATE_LIMITER;
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * @throws RateLimitExceededException if the limit was reached and the next window does not open
+     *                                    within the maximum wait, or before a timeout composed around
+     *                                    this rate limiter expired
+     */
     @Override
-    public T call(Operation<T> operation) throws ResilientException {
-        return switch (outcome(operation)) {
-            case Outcome.Success<T>(T value) -> value;
-            // outcome() never produces TimedOut; the case exists only for exhaustiveness
-            // over the sealed Outcome.
-            case Outcome.TimedOut<T>(var timeout) -> throw new ResilientTimeoutException(timeout);
-            case Outcome.Failure<T>(RuntimeException cause) -> throw cause;
-            case Outcome.Failure<T>(Throwable cause) ->
-                    throw new ResilientException("Operation failed inside rate limiter", cause);
-        };
-    }
-
-    @Override
-    public Outcome<T> outcome(Operation<T> operation) {
+    public <T, X extends Exception> T call(Operation<T, X> operation) throws X {
+        Objects.requireNonNull(operation, "operation must not be null");
+        Failures.throwIfInterrupted();
         AcquireOutcome acquireOutcome;
         try {
-            acquireOutcome = tryAcquire();
+            acquireOutcome = acquirePermit(operation);
         } catch (InterruptedException e) {
+            if (!DeadlineScope.isExpired()) {
+                throw Failures.cancelledWhileWaiting("a rate limiter permit");
+            }
+            // A deadline interrupted the operation this wait is part of. Nobody cancelled the call, so it
+            // is a rejection, but the rest of that operation must still see the interruption.
             Thread.currentThread().interrupt();
-            return new Outcome.Failure<>(
-                    new ResilientException("Interrupted while waiting for a rate limiter permit", e));
+            acquireOutcome = rejectedNow();
         }
 
         if (!acquireOutcome.acquired()) {
-            emit(new RateLimiterEvent.Rejected(clock.instant(), name, acquireOutcome.estimatedWait()));
-            return new Outcome.Failure<>(new RateLimiterException(name, limit, period, maxWait));
+            events.emit(new RateLimiterEvent.Rejected(clock.instant(), name, acquireOutcome.estimatedWait()));
+            throw rejection();
         }
 
-        emit(new RateLimiterEvent.Permitted(clock.instant(), name, acquireOutcome.remainingPermits()));
+        events.emit(new RateLimiterEvent.Permitted(clock.instant(), name, acquireOutcome.remainingPermits()));
         try {
-            return new Outcome.Success<>(operation.execute());
+            return DeadlineScope.run(operation);
         } catch (Exception e) {
-            return new Outcome.Failure<>(e);
+            Failures.throwIfInterruption(e);
+            throw e;
         }
+    }
+
+    /**
+     * Takes a permit, waiting for it if needed and allowed. An enclosing timeout that expires meanwhile
+     * ends the wait. A permit that arrives at that same moment is not given back: it only counts until
+     * its window ends.
+     */
+    private AcquireOutcome acquirePermit(Operation<?, ?> operation) throws InterruptedException {
+        var startNanos = clock.nanoTime();
+        var immediate = tryAcquire(startNanos, 0);
+        if (immediate.acquired()) {
+            return DeadlineScope.tryStart(operation) ? immediate : rejectedNow();
+        }
+        if (config.maxWait().isZero()) {
+            return immediate;
+        }
+
+        var wait = DeadlineScope.startWaiting(operation, this::rejection);
+        AcquireOutcome outcome = null;
+        InterruptedException interruption = null;
+        try {
+            outcome = tryAcquire(startNanos, saturatedNanos(config.maxWait()));
+        } catch (InterruptedException e) {
+            interruption = e;
+        }
+        var started = wait.finish(outcome != null && outcome.acquired());
+        if (interruption != null && !wait.endedByDeadline()) {
+            throw interruption;
+        }
+        return started || (outcome != null && !outcome.acquired()) ? outcome : rejectedNow();
+    }
+
+    /** A rejection because a deadline passed, and not because the next window is too far away. */
+    private AcquireOutcome rejectedNow() {
+        var now = clock.nanoTime();
+        return AcquireOutcome.rejected(Duration.ofNanos(untilNextWindow(advanceWindow(state.get(), now), now)));
+    }
+
+    private RateLimitExceededException rejection() {
+        return new RateLimitExceededException(name, limit, config.period(), config.maxWait());
     }
 
     /**
@@ -217,9 +197,7 @@ public final class RateLimiter<T> implements Resilient<T> {
      * allows. Waiters race for the next window's permits; a loser keeps waiting until its
      * deadline can no longer be met.
      */
-    private AcquireOutcome tryAcquire() throws InterruptedException {
-        var startNanos = clock.nanoTime();
-        var maxWaitNanos = saturatedNanos(maxWait);
+    private AcquireOutcome tryAcquire(long startNanos, long maxWaitNanos) throws InterruptedException {
         var casRetries = 0;
         while (true) {
             var now = clock.nanoTime();
@@ -285,15 +263,19 @@ public final class RateLimiter<T> implements Resilient<T> {
      */
     private Optional<AcquireOutcome> awaitNextWindow(long startNanos, long now, WindowState advanced,
                                                      long maxWaitNanos) throws InterruptedException {
-        var untilNextWindow = saturatedAdd(periodNanos, advanced.windowStartNanos - now);
+        var untilNextWindow = untilNextWindow(advanced, now);
         var nextWindowFromStart = saturatedAdd(untilNextWindow, now - startNanos);
 
         if (nextWindowFromStart > maxWaitNanos) {
             return Optional.of(AcquireOutcome.rejected(Duration.ofNanos(untilNextWindow)));
         }
         var remaining = nextWindowFromStart - (clock.nanoTime() - startNanos);
-        clock.sleep(Math.max(1, remaining / NANOS_PER_MILLI));
+        clock.sleep(Duration.ofNanos(Math.max(0, remaining)));
         return Optional.empty();
+    }
+
+    private long untilNextWindow(WindowState advanced, long now) {
+        return saturatedAdd(periodNanos, advanced.windowStartNanos - now);
     }
 
     /**
@@ -342,17 +324,6 @@ public final class RateLimiter<T> implements Resilient<T> {
 
         static AcquireOutcome rejected(Duration estimatedWait) {
             return new AcquireOutcome(false, 0, estimatedWait);
-        }
-    }
-
-    /** Listener exceptions are logged, not thrown: a bad listener must not affect the outcome. */
-    private void emit(RateLimiterEvent event) {
-        for (var listener : listeners) {
-            try {
-                listener.onEvent(event);
-            } catch (Exception ex) {
-                log.warn("Listener threw while handling {}", event, ex);
-            }
         }
     }
 }

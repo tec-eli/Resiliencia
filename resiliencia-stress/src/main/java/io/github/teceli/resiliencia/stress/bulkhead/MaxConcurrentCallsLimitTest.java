@@ -1,6 +1,7 @@
 package io.github.teceli.resiliencia.stress.bulkhead;
 
 import io.github.teceli.resiliencia.patterns.bulkhead.Bulkhead;
+import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadConfig;
 import org.openjdk.jcstress.annotations.Actor;
 import org.openjdk.jcstress.annotations.Arbiter;
 import org.openjdk.jcstress.annotations.Expect;
@@ -23,8 +24,7 @@ public class MaxConcurrentCallsLimitTest {
     private final AtomicInteger inFlight = new AtomicInteger(0);
     private final AtomicInteger maxObserved = new AtomicInteger(0);
 
-    private final Bulkhead<String> bulkhead = Bulkhead.<String>of(
-        "stress-max-concurrent-limit", MAX_CONCURRENT);
+    private final Bulkhead bulkhead = Bulkhead.of("stress-max-concurrent-limit", BulkheadConfig.of(MAX_CONCURRENT));
 
     private void attemptCall() {
         bulkhead.outcome(() -> {

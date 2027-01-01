@@ -4,19 +4,21 @@ import java.io.Serial;
 import java.util.Objects;
 
 /**
- * Base exception for all resiliencia errors. Extends RuntimeException (unchecked).
- * Users can catch this for any library-related failure, or catch specific subtypes.
+ * Base of every exception that the library throws because of a decision of its own: it rejected the
+ * call, a deadline expired or the call was cancelled. Catching it does not cover the failures of the
+ * operation, which reach the caller unchanged.
  */
-public class ResilientException extends RuntimeException {
+public abstract sealed class ResilientException extends RuntimeException
+        permits RejectedException, ResilientTimeoutException, CancelledException {
 
     @Serial
     private static final long serialVersionUID = 1L;
 
-    public ResilientException(String message) {
+    ResilientException(String message) {
         super(Objects.requireNonNull(message, "message must not be null"));
     }
 
-    public ResilientException(String message, Throwable cause) {
+    ResilientException(String message, Throwable cause) {
         super(Objects.requireNonNull(message, "message must not be null"),
                 Objects.requireNonNull(cause, "cause must not be null"));
     }

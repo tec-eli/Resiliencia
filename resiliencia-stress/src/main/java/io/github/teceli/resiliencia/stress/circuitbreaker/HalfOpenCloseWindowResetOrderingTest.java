@@ -1,6 +1,7 @@
 package io.github.teceli.resiliencia.stress.circuitbreaker;
 
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreaker;
+import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreakerConfig;
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreakerEvent;
 import io.github.teceli.resiliencia.stress.support.ManualClock;
 import org.openjdk.jcstress.annotations.Actor;
@@ -30,21 +31,22 @@ public class HalfOpenCloseWindowResetOrderingTest {
     private final AtomicInteger failingCallRuns = new AtomicInteger(0);
     private final ManualClock clock = ManualClock.create();
 
-    private final CircuitBreaker<String> breaker = CircuitBreaker.<String>of("stress-close-window-reset-ordering")
+    private final CircuitBreaker breaker =
+            CircuitBreaker.of("stress-close-window-reset-ordering", CircuitBreakerConfig.defaults()
         .withSlidingWindowSize(1)
         .withFailureRateThreshold(0.5)
         .withWaitDurationInOpenState(WAIT_DURATION)
         .withPermittedCallsInHalfOpenState(PERMITTED_CALLS_IN_HALF_OPEN_STATE)
-        .withClock(clock)
-        .withListener(event -> {
+        .withClock(clock));
+
+    public HalfOpenCloseWindowResetOrderingTest() {
+        breaker.events().subscribe(event -> {
             if (event instanceof CircuitBreakerEvent.Closed) {
                 closedCount.incrementAndGet();
             } else if (event instanceof CircuitBreakerEvent.Opened) {
                 openedCount.incrementAndGet();
             }
         });
-
-    public HalfOpenCloseWindowResetOrderingTest() {
         breaker.outcome(() -> {
             throw new IllegalStateException("stress-induced failure");
         });

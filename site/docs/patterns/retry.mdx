@@ -22,16 +22,18 @@ import useBaseUrl from '@docusaurus/useBaseUrl';
 ## Execution flow
 
 - **Attempt** — the operation runs.
-- **Success** — returns immediately; a `Success` event is emitted and no further attempts are made.
+- **Success** — returns immediately; a `Succeeded` event is emitted and no further attempts are made.
 - **Failure** — an `AttemptFailed` event is emitted, then `shouldRetry` is tested against the thrown exception.
-- **Not retryable** — `shouldRetry` returns `false` → a `Rejected` event is emitted and `RetryRejectedException` is
-  thrown, even if this was the last available attempt.
+- **Not retryable** — `shouldRetry` returns `false` → a `Rejected` event is emitted and the failure is
+  thrown unchanged, even if this was the last available attempt.
 - **Retryable, but out of budget** — the attempt count has reached `maxAttempts`, or the overall deadline has
-  already elapsed → an `Exhausted` event is emitted and `RetryExhaustedException` is thrown.
-- **Retryable, budget remains** — the loop sleeps for the current backoff delay (with jitter applied and
-  `maxDelayMs` clamping it), then grows the delay by `backoffMultiplier` and tries again.
-- **Interrupted during the sleep** — the thread's interrupt status is restored, an `Interrupted` event is emitted,
-  and `RetryInterruptedException` is thrown carrying the failure that was about to be retried.
+  already elapsed → an `Exhausted` event is emitted and the failure of the last attempt is thrown
+  unchanged. If that attempt was rejected before running, the failure of the last attempt that ran is thrown instead.
+- **Retryable, budget remains** — the loop sleeps for the current backoff delay (with jitter applied, and never
+  longer than `maxDelay`), then grows the delay by `backoffMultiplier` and tries again.
+- **Interrupted, during an attempt or the sleep** — the call is cancelled: the interrupt status is left set, an
+  `Interrupted` event is emitted, and `CancelledException` is thrown with the last failure as its cause. A cancelled
+  call is never retried, whatever `shouldRetry` says.
 - **Deadline check after the sleep** — if the overall deadline passed while sleeping, the loop stops as Exhausted
   without making another attempt.
 
@@ -44,12 +46,13 @@ import useBaseUrl from '@docusaurus/useBaseUrl';
 ## Behavior
 
 `maxAttempts` counts the first call as an attempt — `withMaxAttempts(1)` disables retrying entirely. Backoff grows
-exponentially: the first retry waits `initialDelayMs`, and every subsequent delay is the previous one multiplied by
-`backoffMultiplier`. `maxDelayMs` caps every delay, including the initial one and after jitter is applied — a delay
-above the cap is clamped, not rejected.
+exponentially: the first retry waits `initialDelay`, and every subsequent delay is the previous one multiplied by
+`backoffMultiplier`. `maxDelay` is a hard limit for every wait, including the first one — a delay above it is
+capped, not rejected.
 
 Jitter shifts each delay by a uniformly random offset within `[delay * (1 - jitterFactor), delay * (1 + jitterFactor)]`,
-spreading out retries from clients that failed at the same moment (thundering herd). A `jitterFactor` of `0.0` (the
+spreading out retries from clients that failed at the same moment (thundering herd). Once the delay reaches `maxDelay`,
+jitter only shortens it, so the waits keep spreading out. A `jitterFactor` of `0.0` (the
 default) disables jitter.
 
 An optional overall deadline (`withOverallDeadline`) bounds the total wall-clock time spent across all attempts and
@@ -58,8 +61,7 @@ already in progress, which stays a per-attempt `Timeout`'s responsibility. Once 
 if the attempt budget itself had run out.
 
 `shouldRetry` is evaluated before the attempt count and the deadline are checked. This means a non-retryable
-exception always produces `RetryRejectedException`, even on the last attempt, rather than being reported as
-`RetryExhaustedException`. By default, `shouldRetry` retries only `IOException`, `UncheckedIOException` and their
+exception always emits `Rejected`, even on the last attempt, rather than `Exhausted`. By default, `shouldRetry` retries only `IOException`, `UncheckedIOException` and their
 subclasses — other exceptions are treated as permanent failures. The cause chain is not inspected.
 
 </div>
@@ -70,6 +72,9 @@ subclasses — other exceptions are treated as permanent failures. The cause cha
 
 ## Configuration
 
+The options live in an immutable `RetryConfig`. Each `withX` method returns a new configuration, and one
+configuration can be shared by several instances. Each instance keeps its own state.
+
 <div className="table-scroll">
 <table className="bom-table">
   <thead>
@@ -78,14 +83,15 @@ subclasses — other exceptions are treated as permanent failures. The cause cha
   <tbody>
     <tr><td>name</td><td>yes</td><td>Identifier used in events and exceptions (instance-specific)</td></tr>
     <tr><td>withMaxAttempts()</td><td>no</td><td>Total attempts, including the first call. Default: 3</td></tr>
-    <tr><td>withInitialDelay()</td><td>no</td><td>Wait before the first retry, in milliseconds. Default: 100ms</td></tr>
+    <tr><td>withInitialDelay()</td><td>no</td><td>Wait before the first retry, as a <code>Duration</code>. Default: 100 ms</td></tr>
     <tr><td>withBackoffMultiplier()</td><td>no</td><td>Factor each delay is multiplied by after a failed attempt. Default: 2.0</td></tr>
-    <tr><td>withMaxDelay()</td><td>no</td><td>Cap on every backoff delay, applied after jitter. Default: uncapped</td></tr>
+    <tr><td>withMaxDelay()</td><td>no</td><td>Hard limit for every wait, also with jitter. Default: uncapped</td></tr>
     <tr><td>withJitter()</td><td>no</td><td>Uniform randomization factor for each delay, in [0.0, 1.0]. Default: 0.0 (off)</td></tr>
     <tr><td>withOverallDeadline()</td><td>no</td><td>Total wall-clock budget across all attempts and backoff waits, checked between attempts. Default: uncapped</td></tr>
     <tr><td>withShouldRetry()</td><td>no</td><td>Predicate deciding whether a thrown exception is retried. Default: retries only IOException, UncheckedIOException and subclasses</td></tr>
-    <tr><td>withListener()</td><td>no</td><td>Subscribe to retry events (e.g. Success, AttemptFailed, Exhausted)</td></tr>
     <tr><td>withClock()</td><td>no</td><td>Use a custom Clock instead of system (mainly for testing)</td></tr>
+    <tr><td>name() / config()</td><td>inspect</td><td>The name and the <code>RetryConfig</code> of the instance</td></tr>
+    <tr><td>events()</td><td>inspect</td><td>Subscribe to retry events (e.g. Succeeded, AttemptFailed, Exhausted). Closing the returned subscription stops the delivery</td></tr>
   </tbody>
 </table>
 </div>
@@ -98,22 +104,19 @@ subclasses — other exceptions are treated as permanent failures. The cause cha
 
 ## Events & failure
 
-- **Success** — the operation succeeded. Carries: timestamp, name, total attempts taken.
-- **AttemptFailed** — an attempt was made and failed. Carries: timestamp, name, attempt number, the thrown exception.
+- **Succeeded** — the operation succeeded. Carries: timestamp, name, `attempt`: how many attempts were made.
+- **AttemptFailed** — an attempt was made and failed. Carries: timestamp, name, `attempt`, `failure`: the thrown exception.
 - **Rejected** — `shouldRetry` declined to retry a failure before the attempt budget was exhausted. Carries:
-  timestamp, name, attempt number, the rejected exception.
+  timestamp, name, `attempt`, `failure`: the rejected exception.
 - **Exhausted** — all attempts failed, whether because `maxAttempts` was reached or the overall deadline elapsed.
-  Carries: timestamp, name, total attempts, the last exception.
-- **Interrupted** — the thread was interrupted while waiting for a backoff delay. Carries: timestamp, name, attempt
-  number, the last real failure (not the interrupt itself).
+  Carries: timestamp, name, `attempt`: how many attempts were made, `failure`: the last exception.
+- **Interrupted** — the thread was interrupted during an attempt or a backoff delay. Carries: timestamp, name,
+  `attempt`, `failure`: the last failure.
 
 <div style={{marginTop: '1rem'}}>
-  Throws <code>RetryExhaustedException</code> when the attempt budget or overall deadline runs out — produced from
-  the Exhausted path. Throws <code>RetryRejectedException</code> when <code>shouldRetry</code> declines to retry —
-  produced from the Rejected path. Throws <code>RetryInterruptedException</code> when the thread is interrupted
-  during a backoff wait — produced from the Interrupted path. All three carry <code>attemptCount</code> (total
-  attempts made, including the first) and the relevant failure via <code>getCause()</code>; only <code>call()</code>
-  throws them — <code>outcome()</code> instead returns a <code>Failure</code> outcome wrapping the same cause.
+  Retry has no exceptions of its own for a failed operation: <code>call()</code> throws the failure of the last attempt
+  that ran. Subscribe to <code>events()</code> to know how many attempts were made and why the loop stopped. Throws
+  <code>CancelledException</code> when the thread is interrupted.
 </div>
 
 </div>

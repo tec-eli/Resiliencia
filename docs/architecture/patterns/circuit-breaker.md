@@ -11,8 +11,8 @@ The CircuitBreaker maintains a sliding window of the last N call outcomes. After
 rate and the slow-call rate. If either rate reaches or exceeds its threshold, the circuit opens.
 
 When open, all calls are rejected immediately without executing the operation. After a configured wait, the circuit
-moves to half-open and allows a small number of test calls through. If those succeed, the circuit closes. If any fail,
-it opens again.
+moves to half-open and allows a small number of test calls through. If those succeed without being too slow, the circuit
+closes. Otherwise, it opens again.
 
 A name is required. It appears in events and exceptions to identify which breaker fired.
 
@@ -29,16 +29,32 @@ Transitions:
 - `Closed → Open` when failure rate or slow-call rate reaches or exceeds its threshold, evaluated after the sliding
   window is full
 - `Open → HalfOpen` after `waitDurationInOpenState` elapses
-- `HalfOpen → Closed` when all permitted test calls succeed
-- `HalfOpen → Open` when any permitted test call fails, or when every permit has been issued and
-  `maxWaitDurationInHalfOpenState` elapses since the last one
+- `HalfOpen → Closed` when all permitted test calls succeed and their slow-call rate is below its threshold
+- `HalfOpen → Open` when any permitted test call fails, when they all succeed but too many were slow, or when every
+  permit has been issued and `maxWaitDurationInHalfOpenState` elapses since the last one
 
 The sliding window is reset on `HalfOpen → Closed`, so a newly closed circuit starts evaluating from an empty window.
 It is not reset when the circuit opens or moves to HalfOpen: HalfOpen never reads the window, it only counts its own
 test calls.
 
-The current state is inspectable at any time. The `Open` state carries the timestamp it was entered and the remaining
-wait duration.
+The current state is inspectable at any time with `state()`, which returns a sealed `CircuitState`. `Open` carries the
+timestamp it was entered and the remaining wait duration, and `HalfOpen` the test calls let through and how many
+succeeded.
+
+The three states are fixed, so a `switch` over them needs no `default` branch. Each one is a final class with read
+methods and a package-private constructor, so a minor version can add data to it.
+
+### Slow test calls
+
+A circuit opened by slow calls must not close again while the downstream is still slow. Once every permitted test call
+has finished without a failure, their slow-call rate is compared with `slowCallRateThreshold`, the same threshold used
+in Closed. If the rate reaches it, the circuit reopens with the reason `SLOW_CALL_RATE_EXCEEDED`.
+
+With the default threshold of 1.0, this only happens when every test call was slow. A failed test call still reopens the
+circuit at once, without waiting for the others. Without `slowCallDurationThreshold`, no call is slow.
+
+**Rejected alternative:** reopening on the first slow test call. One slow call would outweigh the tolerance the user
+configured.
 
 ### HalfOpen time limit
 
@@ -116,9 +132,13 @@ closed regardless of outcomes.
 `recordOn` defines which exception types count as failures. `ignoreOn` defines which are never recorded. `ignoreOn`
 takes precedence — an exception matched by both is ignored.
 
-A breaker usually wraps a Retry, which throws `RetryExhaustedException`, `RetryRejectedException` or
-`RetryInterruptedException` around the operation's failure. Both lists are matched against the thrown exception and
-against the failure it wraps, so `recordOn` and `ignoreOn` can name the operation's own exceptions.
+Both lists are matched against the operation's own exception, also when a Retry or a Timeout sits inside the breaker,
+because no pattern wraps it. For a `CancelledException`, they are matched against its cause.
+
+A `RejectedException` is always ignored, even if `recordOn` covers it: the call never reached the downstream, so it
+says nothing about its health. This includes `BulkheadFullException`, `RateLimitExceededException` and the rejections of
+a custom pattern. The exception is `CircuitBreakerOpenException`: an inner circuit is open because its downstream is
+failing, so it counts as any other failure.
 
 When `recordOn` is set, an exception that matches neither `recordOn` nor `ignoreOn` does not count as a failure: it
 is recorded as a successful call (it enters the window as a non-failure, emits a successful `CallRecorded`, and in
@@ -136,17 +156,26 @@ of the current generation, so it gives nothing back.
 ### Cancelled calls
 
 A call that fails after its caller cancelled it is ignored, in the same way as an exception in `ignoreOn` and also when
-`recordOn` covers the exception: an impatient client says nothing about the health of the downstream. A call counts as
-cancelled when the calling thread's interrupt flag is set once the operation has failed. Every pattern restores that
-flag when it is interrupted.
+`recordOn` covers the exception: an impatient client says nothing about the health of the downstream. The caller gets
+`CancelledException`. A call whose thread was already interrupted is not admitted and never takes a test-call permit.
 
-- A Timeout outside the breaker also interrupts the call when its deadline passes. That is recorded as a failure, because
-  the downstream was too slow. Ignoring it would keep the circuit closed in front of a hung service.
-- An operation that catches `InterruptedException` without restoring the flag hides the cancellation, so the call is
-  recorded as a failure. A Timeout inside the breaker avoids this, since it restores the flag itself.
+- A Timeout outside the breaker also interrupts the call when its deadline passes. That is recorded as a failure,
+  because the downstream was too slow. Ignoring it would keep the circuit closed in front of a hung service. It does not
+  depend on `recordOn`, which only sees the interruption, but `ignoreOn` still applies. If the call was still waiting
+  for its first permit, it never ran, so it ends as a rejection and is ignored.
+- An operation that throws `InterruptedException` counts as cancelled. One that catches it and throws something else
+  without restoring the interrupt flag hides the cancellation, so the call is recorded as a failure.
 - A caller that enforces its own deadline by cancelling is indistinguishable from any other cancellation. Use a Timeout
   for slow calls to count.
 - A cancelled call that still returns a value is recorded normally, and an `Error` is always recorded as a failure.
+
+### Composition
+
+In the recommended order, the breaker sits inside Retry and outside Timeout, so it measures **each attempt**:
+
+- Backoff is not measured, so a retried call is not slow just because it waited.
+- Every attempt is recorded, so the circuit opens sooner than if it saw each retried call once.
+- A RateLimiter inside the breaker with a `maxWait` above zero adds its wait to the measured duration.
 
 ### Result predicate
 
@@ -155,6 +184,11 @@ thrown. A predicate that throws is treated as returning `false`: the call is rec
 predicate never turns a successful call into a reported failure. If the predicate throws an `Exception`, it is
 logged as a warning. If it throws an `Error`, the call is recorded as successful first and the `Error` then
 propagates.
+
+The result predicate is configured with the result type it applies to, `withRecordOnResult(Response.class, r ->
+r.status() >= 500)`, because one circuit can protect calls with different result types. A result of any other type, or
+`null`, is never tested and counts as successful. A primitive type such as `int.class` works as its wrapper, because
+results are always objects. Only one predicate is active: a later call replaces it.
 
 `Error` is never matched by `recordOn`/`ignoreOn` — it isn't a business failure. A `java.lang.Error` signals a
 condition the JVM itself may not recover from, so it is never wrapped into `Outcome.Failure` or evaluated against
@@ -172,25 +206,30 @@ transition that call triggers is still evaluated: a HalfOpen test call is never 
 
 ## Configuration surface
 
-| Property                        | Required | Description                                                                              |
-|---------------------------------|----------|------------------------------------------------------------------------------------------|
-| `name`                          | yes      | Identifier used in events and exceptions (instance-specific)                             |
-| `failureRateThreshold`          | no       | Fraction of failures that triggers open. Must be in (0.0, 1.0]. Default: 0.5             |
-| `slowCallRateThreshold`         | no       | Fraction of slow calls that triggers open. Must be in (0.0, 1.0]. Default: 1.0           |
-| `slowCallDurationThreshold`     | no       | A call taking longer than this is slow. Must be >= 0, not null. Default: no limit        |
-| `slidingWindowSize`             | no       | Number of calls evaluated for rate calculation. Must be >= 1. Default: 10                |
-| `waitDurationInOpenState`       | no       | Time in Open before transitioning to HalfOpen. Must be >= 0, not null. Default: 60s      |
-| `permittedCallsInHalfOpenState` | no       | Test calls allowed in HalfOpen. Must be >= 1. Default: 3                                 |
-| `maxWaitDurationInHalfOpenState` | no      | Wait for test calls once all permits are issued. Must be > 0, not null. Default: 60s     |
-| `recordOn`                      | no       | Exception types that count as failures. Default: any Exception                           |
-| `ignoreOn`                      | no       | Exception types that are not recorded                                                    |
-| `recordOnResult`                | no       | Predicate — record a failure based on return value                                       |
-| `withListener()`                | no       | Subscribe to circuit events (e.g. Opened, Closed, CallRecorded)                          |
-| `withClock()`                   | no       | Use custom Clock instead of system (mainly for testing)                                  |
-| `state()`                       | inspect  | Get current state (Closed/Open/HalfOpen) with remaining wait                             |
+`CircuitBreakerConfig.defaults()`, refined with `withX` methods:
 
-Invalid values are rejected when the instance is built: `IllegalArgumentException` for an out-of-range value,
+| Property                         | Description                                                                 | Default       |
+|----------------------------------|-----------------------------------------------------------------------------|---------------|
+| `failureRateThreshold`           | Fraction of failures that opens the circuit. Must be in (0.0, 1.0]          | 0.5           |
+| `slowCallRateThreshold`          | Fraction of slow calls that opens the circuit. Must be in (0.0, 1.0]        | 1.0           |
+| `slowCallDurationThreshold`      | A call taking longer than this is slow. Must be >= 0                        | no limit      |
+| `slidingWindowSize`              | Number of calls used to calculate the rates. Must be >= 1                   | 10            |
+| `waitDurationInOpenState`        | Time in Open before moving to HalfOpen. Must be >= 0                        | 60 s          |
+| `permittedCallsInHalfOpenState`  | Test calls allowed in HalfOpen. Must be >= 1                                | 3             |
+| `maxWaitDurationInHalfOpenState` | Wait for test calls once all permits are issued. Must be > 0                | 60 s          |
+| `recordOn`                       | Exception types that count as failures                                      | any Exception |
+| `ignoreOn`                       | Exception types that are not recorded                                       | none          |
+| `recordOnResult`                 | Result type and predicate that record a failure based on the returned value | none          |
+| `clock`                          | Time source, for example a manual clock in tests                            | system clock  |
+
+Invalid values are rejected when the configuration is built: `IllegalArgumentException` for an out-of-range value,
 `NullPointerException` for `null`.
+
+The instance is created with `CircuitBreaker.of(name)` or `CircuitBreaker.of(name, config)`, and exposes:
+
+- `name()`, `config()` and `events()`, like every pattern
+- `state()` — the current state (Closed, Open or HalfOpen). Open carries when it opened and the remaining wait
+- `failureRate()` — the failure rate of the current sliding window, or 0.0 while it is empty
 
 ---
 
@@ -198,24 +237,34 @@ Invalid values are rejected when the instance is built: `IllegalArgumentExceptio
 
 ### `name` vs `patternName()`
 
-- **`name`**: Instance-specific identifier (e.g., `"payment-service-cb"`, `"auth-retry-timeout"`). Appears in events and exceptions. Set at construction and must be unique per instance.
-- **`patternName()`**: Type identifier, always `"circuit-breaker"`. Used for observability/telemetry when grouping by pattern type, independent of instance.
+- **`name`**: Instance-specific identifier (e.g., `"payment-service-cb"`). Appears in events, exceptions and metrics. It
+  is not enforced unique, because there is no registry to check it against, but two instances sharing a name cannot be
+  told apart.
+- **`patternName()`**: Type identifier, always `"circuit-breaker"`. Used to group by pattern type, independent of the
+  instance.
 
 ---
 
 ## Events
 
-- **Opened** — circuit transitioned to Open. Carries: name, reason. From Closed, the reason is
-  `FAILURE_RATE_EXCEEDED` or `SLOW_CALL_RATE_EXCEEDED` (failure rate is checked first, so when both are met it is
-  reported as `FAILURE_RATE_EXCEEDED`). From HalfOpen, a failed test call reopens the circuit without evaluating any
-  rate, and the reason is always `FAILURE_RATE_EXCEEDED`. An expired HalfOpen wait reports the same reason.
-- **Closed** — circuit transitioned to Closed. Carries: name, number of successful test calls.
-- **HalfOpened** — circuit transitioned to HalfOpen. Carries: name.
-- **CallRecorded** — a call outcome was recorded. Carries: name, success/failure, elapsed time, current failure rate.
-  Not emitted for a call whose exception is ignored via `ignoreOn`, nor for a cancelled call.
-- **Rejected** — a call was rejected without executing, because the circuit was Open or HalfOpen with no test-call
-  permits left. Carries: name, phase (`OPEN` or `HALF_OPEN`). Not emitted for a call that proceeds to a HalfOpen test
-  call after the wait duration elapses.
+Every `CircuitBreakerEvent` carries the timestamp and `name()`.
+
+| Event          | When                                                                  | Also carries                           |
+|----------------|-----------------------------------------------------------------------|----------------------------------------|
+| `Opened`       | The circuit moved to Open                                             | `reason`                               |
+| `Closed`       | The circuit moved to Closed                                           | `successfulTestCalls`                  |
+| `HalfOpened`   | The circuit moved to HalfOpen                                         | —                                      |
+| `CallRecorded` | A call was recorded. Not emitted for ignored or cancelled calls       | `successful`, `elapsed`, `failureRate` |
+| `Rejected`     | A call was rejected without running                                   | `phase` (`OPEN` or `HALF_OPEN`)        |
+
+Reasons for `Opened`:
+
+| Reason                    | From             | Meaning                                                                          |
+|---------------------------|------------------|----------------------------------------------------------------------------------|
+| `FAILURE_RATE_EXCEEDED`   | Closed           | The window's failure rate reached its threshold. Reported if both rates did      |
+| `SLOW_CALL_RATE_EXCEEDED` | Closed, HalfOpen | The slow-call rate of the window, or of the test calls, reached its threshold    |
+| `TEST_CALL_FAILED`        | HalfOpen         | A test call failed                                                               |
+| `HALF_OPEN_TIMEOUT`       | HalfOpen         | `maxWaitDurationInHalfOpenState` elapsed                                         |
 
 ---
 

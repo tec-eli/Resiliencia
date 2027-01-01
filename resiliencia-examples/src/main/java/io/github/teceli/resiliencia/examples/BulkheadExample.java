@@ -1,6 +1,7 @@
 package io.github.teceli.resiliencia.examples;
 
 import io.github.teceli.resiliencia.patterns.bulkhead.Bulkhead;
+import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadConfig;
 import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadFullException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,7 +27,7 @@ public final class BulkheadExample {
     public static void main(String[] args) throws InterruptedException, ExecutionException {
         log.info("=== Bulkhead ===");
 
-        var bulkhead = Bulkhead.<String>of("inventory-service", 1);
+        var bulkhead = Bulkhead.of("inventory-service", BulkheadConfig.of(1));
         var permitHeld = new CountDownLatch(1);
         var release = new CountDownLatch(1);
 

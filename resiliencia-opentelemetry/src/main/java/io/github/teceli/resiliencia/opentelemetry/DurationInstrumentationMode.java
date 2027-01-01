@@ -1,7 +1,7 @@
 package io.github.teceli.resiliencia.opentelemetry;
 
 /**
- * How {@link OpenTelemetryResilienceMetrics} records duration metrics
+ * How {@link OpenTelemetryMetricSink} records duration metrics
  * ({@code resilience.timeout.duration}, {@code resilience.circuitbreaker.calls}).
  *
  * <p>Unlike Micrometer's percentile histograms, there is no "don't opt in" lever available to

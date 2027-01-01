@@ -5,9 +5,10 @@ import io.github.teceli.resiliencia.core.api.Resilient;
 import org.aopalliance.intercept.MethodInterceptor;
 import org.aopalliance.intercept.MethodInvocation;
 import org.jspecify.annotations.Nullable;
+import org.springframework.aop.ProxyMethodInvocation;
 import org.springframework.beans.factory.BeanFactory;
 
-import java.io.Serial;
+import java.lang.reflect.UndeclaredThrowableException;
 import java.util.Objects;
 
 /**
@@ -30,50 +31,35 @@ public final class ResilientMethodInterceptor implements MethodInterceptor {
     /**
      * Resolves the {@link Resilient} bean by name and runs the advised invocation through it.
      *
-     * <p>{@link BeanFactory#getBean(String, Class)} only accepts the raw {@code Resilient} class
-     * token as a lookup key, so binding the result to {@code Resilient<Object>} relies on an
-     * unchecked conversion; the actual type parameter is erased regardless, since this
-     * interceptor only ever deals in {@code Object} return values.
-     *
      * @return the advised method's result, or {@code null} if the advised method itself returns
      *         {@code null} (including {@code void} methods)
      */
     @Override
-    @SuppressWarnings("unchecked")
     public @Nullable Object invoke(MethodInvocation invocation) throws Throwable {
-        Resilient<@Nullable Object> resilient = beanFactory.getBean(resilientBeanName, Resilient.class);
-        try {
-            return resilient.call(() -> proceedOrWrapChecked(invocation));
-        } catch (CheckedProceedException wrapped) {
-            throw wrapped.getCause();
-        }
+        Resilient resilient = beanFactory.getBean(resilientBeanName, Resilient.class);
+        return resilient.call(() -> proceed(freshCopyOf(invocation)));
     }
 
     /**
-     * Bridges {@link MethodInvocation#proceed()}'s {@code throws Throwable} into
-     * {@link Resilient.Operation#execute()}'s unchecked-only signature by wrapping any checked
-     * exception so it can cross the {@code Operation} lambda boundary. {@link #invoke} only
-     * unwraps this again if the resolved {@code Resilient} propagates it untouched (e.g. a
-     * pass-through pattern) — a pattern that translates the failure into its own exception type
-     * (e.g. {@code RetryExhaustedException}) is left alone, since that translation is the
-     * documented, intended behavior, not an artifact of this bridging.
+     * An invocation can only go once through the interceptors after this one, so each attempt of a retry
+     * needs its own copy. Otherwise the second attempt would skip them, for example a transaction.
      */
-    private static @Nullable Object proceedOrWrapChecked(MethodInvocation invocation) {
-        try {
-            return invocation.proceed();
-        } catch (RuntimeException | Error e) {
-            throw e;
-        } catch (Throwable e) {
-            throw new CheckedProceedException(e);
-        }
+    private static MethodInvocation freshCopyOf(MethodInvocation invocation) {
+        return invocation instanceof ProxyMethodInvocation proxied ? proxied.invocableClone() : invocation;
     }
 
-    private static final class CheckedProceedException extends RuntimeException {
-        @Serial
-        private static final long serialVersionUID = 1L;
-
-        CheckedProceedException(Throwable cause) {
-            super(cause);
+    /**
+     * Narrows the {@code Throwable} declared by {@link MethodInvocation#proceed()} to {@code Exception},
+     * so the pattern and the caller see the exception of the method as it is.
+     */
+    private static @Nullable Object proceed(MethodInvocation invocation) throws Exception {
+        try {
+            return invocation.proceed();
+        } catch (Exception | Error e) {
+            throw e;
+        } catch (Throwable e) {
+            // Only a direct subclass of Throwable gets here.
+            throw new UndeclaredThrowableException(e);
         }
     }
 }

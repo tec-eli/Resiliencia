@@ -1,16 +1,14 @@
 # resiliencia-opentelemetry
 
-OpenTelemetry backend implementation of the `resiliencia-metrics` neutral interfaces.
+OpenTelemetry backend for `resiliencia-metrics`: an implementation of `MetricSink`.
 
 Depends on `resiliencia-metrics`.
 
 ## Scope
 
-- Binds `resiliencia-metrics` snapshots/counters/aggregates to OTel `Meter`/instrument types
-  (counters, gauges, histograms as appropriate per pattern).
-- Naming/attribute conventions for exported instruments, documented per pattern, kept consistent with the
-  Micrometer module's naming where both exist.
-- `OpenTelemetryResilienceMetrics`: construct directly with a `Meter` obtained from your own
+- Records counts, durations and gauges with OpenTelemetry instruments. The names and attributes come from
+  `resiliencia-metrics`, so they are the same as with Micrometer.
+- `OpenTelemetryMetricSink`: construct directly with a `Meter` obtained from your own
   `OpenTelemetry`/`SdkMeterProvider` instance (framework autoconfiguration lives in the integration
   modules, not here — this module has no wiring helper of its own yet).
 - `DurationInstrumentationMode`: controls how duration metrics (`resilience.timeout.duration`,

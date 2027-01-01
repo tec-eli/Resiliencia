@@ -1,22 +1,22 @@
 # resiliencia-compose
 
-`Policy` — explicit, user-ordered composition of resilience patterns into a single `Resilient<T>`.
+`Policy` — explicit, user-ordered composition of resilience patterns into a single `Resilient`.
 
-This module depends **only** on `resiliencia-core` (specifically `Resilient<T>`), never on
-`resiliencia-patterns`. Composition is structural: `Policy` wraps whatever `Resilient<T>` instances it's
+This module depends **only** on `resiliencia-core` (specifically `Resilient`), never on
+`resiliencia-patterns`. Composition is structural: `Policy` wraps whatever `Resilient` instances it's
 given, regardless of which module produced them.
 
 ## Scope
 
 - `Policy` — immutable, fluent composition container; user defines wrap order explicitly.
 - Order validation at construction time, checked transitively against every pattern already in the chain:
-  - **Confirmed broken orders** → `InvalidPolicyException` thrown immediately (e.g. Retry wrapping
-    CircuitBreaker, Bulkhead wrapping CircuitBreaker, Bulkhead wrapping RateLimiter).
-  - **Questionable-but-valid orders** → logged via SLF4J at `WARN`, construction proceeds (e.g. Timeout
-    wrapping Retry, Retry wrapping RateLimiter, Retry wrapping Bulkhead).
+  - **An order that breaks a guarantee** → `InvalidPolicyException` thrown immediately (Bulkhead wrapping Timeout).
+  - **A valid order that is often a mistake** → logged via SLF4J at `WARN` and kept in `warnings()`, and construction
+    proceeds (Timeout wrapping a Retry without an overall deadline, Bulkhead wrapping CircuitBreaker or RateLimiter,
+    Retry wrapping Retry).
 - `useOptimumOrder(...)` — factory accepting patterns in any order, applies the recommended order internally
-  (RateLimiter → CircuitBreaker → Bulkhead → Retry → Timeout, outermost to innermost); bypasses the
-  guardrail by design.
+  (Retry → CircuitBreaker → RateLimiter → Timeout → Bulkhead, outermost to innermost) and the same validation. It does
+  not accept a nested `Policy`, which already has an order.
 - No global registry — every `Policy` instance is independent and explicitly constructed.
 
 ## Non-goals

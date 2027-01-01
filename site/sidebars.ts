@@ -13,7 +13,18 @@ import type {SidebarsConfig} from '@docusaurus/plugin-content-docs';
  Create as many sidebars as you want.
  */
 const sidebars: SidebarsConfig = {
-  guidesSidebar: ['intro', 'policy-composition', 'testing-manual-clock', 'metrics-micrometer'],
+  guidesSidebar: [
+    'intro',
+    'policy-composition',
+    'testing-manual-clock',
+    'metrics-micrometer',
+    {
+      type: 'category',
+      label: 'Migration guides',
+      collapsible: false,
+      items: ['migration/beta-1-to-beta-2'],
+    },
+  ],
   patternsSidebar: [
     {
       type: 'category',

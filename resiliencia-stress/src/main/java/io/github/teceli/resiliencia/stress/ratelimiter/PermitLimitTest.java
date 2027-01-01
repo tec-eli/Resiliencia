@@ -1,7 +1,8 @@
 package io.github.teceli.resiliencia.stress.ratelimiter;
 
 import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiter;
-import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiterException;
+import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiterConfig;
+import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimitExceededException;
 import io.github.teceli.resiliencia.stress.support.ManualClock;
 import org.openjdk.jcstress.annotations.Actor;
 import org.openjdk.jcstress.annotations.Arbiter;
@@ -27,14 +28,14 @@ public class PermitLimitTest {
     private final AtomicInteger rejectedCount = new AtomicInteger(0);
     private final ManualClock clock = ManualClock.create();
 
-    private final RateLimiter<String> limiter = RateLimiter.<String>of("stress-permit-limit", LIMIT, PERIOD)
-            .withClock(clock);
+    private final RateLimiter limiter = RateLimiter.of("stress-permit-limit", RateLimiterConfig.of(LIMIT, PERIOD)
+            .withClock(clock));
 
     private void attemptAcquire() {
         try {
             limiter.call(() -> "ok");
             admittedCount.incrementAndGet();
-        } catch (RateLimiterException rejected) {
+        } catch (RateLimitExceededException rejected) {
             rejectedCount.incrementAndGet();
         }
     }

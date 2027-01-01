@@ -1,6 +1,6 @@
 package io.github.teceli.resiliencia.patterns.circuitbreaker;
 
-import io.github.teceli.resiliencia.core.api.ResilientException;
+import io.github.teceli.resiliencia.core.api.RejectedException;
 
 import java.io.Serial;
 import java.time.Duration;
@@ -18,18 +18,16 @@ import java.util.Optional;
  * cardinality-bounded key/tag in metrics and logging; unbounded distinct names would cause
  * unbounded memory growth in metrics backends.
  */
-public final class CircuitBreakerOpenException extends ResilientException {
+public final class CircuitBreakerOpenException extends RejectedException {
 
     @Serial
     private static final long serialVersionUID = 1L;
 
-    private final String name;
     private final Instant openSince;
     private final Duration remainingWait;
 
     private CircuitBreakerOpenException(String message, String name, Instant openSince, Duration remainingWait) {
-        super(message);
-        this.name = name;
+        super(name, message);
         this.openSince = openSince;
         this.remainingWait = remainingWait;
     }
@@ -52,10 +50,6 @@ public final class CircuitBreakerOpenException extends ResilientException {
         return new CircuitBreakerOpenException(
             "Circuit breaker '" + name + "' is half-open with no test-call permits left",
             name, null, null);
-    }
-
-    public String name() {
-        return name;
     }
 
     public Optional<Instant> openSince() {

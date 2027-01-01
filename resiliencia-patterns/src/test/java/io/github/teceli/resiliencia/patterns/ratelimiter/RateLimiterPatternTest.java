@@ -1,6 +1,6 @@
 package io.github.teceli.resiliencia.patterns.ratelimiter;
 
-import io.github.teceli.resiliencia.core.api.ResilientException;
+import io.github.teceli.resiliencia.core.api.CancelledException;
 import io.github.teceli.resiliencia.core.api.Outcome;
 import io.github.teceli.resiliencia.core.api.PatternKind;
 import io.github.teceli.resiliencia.core.spi.Clock;
@@ -31,6 +31,20 @@ class RateLimiterPatternTest {
     private static final Duration PERIOD = Duration.ofMillis(100);
 
     @Test
+    void should_shareOneLimit_when_usedAcrossResultTypes() {
+        var limiter = RateLimiter.of("rate-limiter", RateLimiterConfig.of(2, PERIOD).withClock(new ManualClock()));
+
+        String text = limiter.call(() -> "a");
+        Integer number = limiter.call(() -> 1);
+        Outcome<Boolean> rejected = limiter.outcome(() -> true);
+
+        assertThat(text).isEqualTo("a");
+        assertThat(number).isEqualTo(1);
+        assertThat(rejected).isInstanceOfSatisfying(Outcome.Failure.class, failure ->
+                assertThat(failure.cause()).isInstanceOf(RateLimitExceededException.class));
+    }
+
+    @Test
     void should_returnFailureAndKeepInterrupt_when_interruptedWaitingForNextWindow() {
         var interruptingClock = new Clock() {
             @Override
@@ -44,13 +58,13 @@ class RateLimiterPatternTest {
             }
 
             @Override
-            public void sleep(long millis) throws InterruptedException {
+            public void sleep(Duration duration) throws InterruptedException {
                 throw new InterruptedException("interrupted while waiting");
             }
         };
-        var limiter = RateLimiter.<String>of("rate-limiter", 1, PERIOD)
+        var limiter = RateLimiter.of("rate-limiter", RateLimiterConfig.of(1, PERIOD)
                 .withClock(interruptingClock)
-                .withMaxWait(PERIOD);
+                .withMaxWait(PERIOD));
         limiter.call(() -> "first");
 
         var outcome = limiter.outcome(() -> "second");
@@ -59,24 +73,57 @@ class RateLimiterPatternTest {
         assertThat(outcome)
                 .isInstanceOfSatisfying(Outcome.Failure.class, failure ->
                         assertThat(failure.cause())
-                                .isInstanceOf(ResilientException.class)
-                                .hasCauseInstanceOf(InterruptedException.class));
+                                .isInstanceOf(CancelledException.class)
+                                .hasNoCause());
+    }
+
+    @Test
+    void should_waitOnlyUntilTheNextWindow_when_periodIsShorterThanAMillisecond() {
+        var period = Duration.ofNanos(300_000);
+        var sleeps = new ArrayList<Duration>();
+        var clock = new Clock() {
+            private long nanos;
+
+            @Override
+            public Instant instant() {
+                return Instant.EPOCH;
+            }
+
+            @Override
+            public long nanoTime() {
+                return nanos;
+            }
+
+            @Override
+            public void sleep(Duration duration) {
+                sleeps.add(duration);
+                nanos += duration.toNanos();
+            }        };
+        var limiter = RateLimiter.of("rate-limiter", RateLimiterConfig.of(1, period)
+                .withMaxWait(period)
+                .withClock(clock));
+        limiter.call(() -> "first");
+
+        var result = limiter.call(() -> "second");
+
+        assertThat(result).isEqualTo("second");
+        assertThat(sleeps).containsExactly(period);
     }
 
     @Test
     void should_permitCalls_when_underLimitWithinWindow() {
-        var limiter = RateLimiter.<String>of("rate-limiter",2, PERIOD).withClock(new ManualClock());
+        var limiter = RateLimiter.of("rate-limiter", RateLimiterConfig.of(2, PERIOD).withClock(new ManualClock()));
 
         assertThat(limiter.call(() -> "first")).isEqualTo("first");
         assertThat(limiter.call(() -> "second")).isEqualTo("second");
     }
 
     @Test
-    void should_throwRateLimiterException_when_limitExceededWithinWindow() {
-        var limiter = RateLimiter.<String>of("rate-limiter",1, PERIOD).withClock(new ManualClock());
+    void should_throwRateLimitExceededException_when_limitExceededWithinWindow() {
+        var limiter = RateLimiter.of("rate-limiter", RateLimiterConfig.of(1, PERIOD).withClock(new ManualClock()));
         limiter.call(() -> "first");
 
-        var exception = assertThrows(RateLimiterException.class, () ->
+        var exception = assertThrows(RateLimitExceededException.class, () ->
             limiter.call(() -> "rejected"));
         assertThat(exception.limit()).isEqualTo(1);
         assertThat(exception.period()).isEqualTo(PERIOD);
@@ -84,21 +131,21 @@ class RateLimiterPatternTest {
     }
 
     @Test
-    void should_returnFailureWithRateLimiterException_when_usingOutcomeMethod() {
-        var limiter = RateLimiter.<String>of("rate-limiter",1, PERIOD).withClock(new ManualClock());
+    void should_returnFailureWithRateLimitExceededException_when_usingOutcomeMethod() {
+        var limiter = RateLimiter.of("rate-limiter", RateLimiterConfig.of(1, PERIOD).withClock(new ManualClock()));
         limiter.call(() -> "first");
 
         var outcome = limiter.outcome(() -> "rejected");
 
         assertThat(outcome)
                 .isInstanceOfSatisfying(Outcome.Failure.class, f ->
-                        assertThat(f.cause()).isInstanceOf(RateLimiterException.class));
+                        assertThat(f.cause()).isInstanceOf(RateLimitExceededException.class));
     }
 
     @Test
     void should_permitCallsAgain_when_nextWindowOpens() {
         var manualClock = new ManualClock();
-        var limiter = RateLimiter.<String>of("rate-limiter",1, PERIOD).withClock(manualClock);
+        var limiter = RateLimiter.of("rate-limiter", RateLimiterConfig.of(1, PERIOD).withClock(manualClock));
         limiter.call(() -> "first");
 
         manualClock.advance(PERIOD);
@@ -109,7 +156,7 @@ class RateLimiterPatternTest {
     @Test
     void should_permitCallsAgain_when_systemTimeJumpsBackwardsDuringWindow() {
         var manualClock = new ManualClock();
-        var limiter = RateLimiter.<String>of("rate-limiter", 1, PERIOD).withClock(manualClock);
+        var limiter = RateLimiter.of("rate-limiter", RateLimiterConfig.of(1, PERIOD).withClock(manualClock));
         limiter.call(() -> "first");
 
         manualClock.jumpBackwards(Duration.ofHours(1));
@@ -121,14 +168,14 @@ class RateLimiterPatternTest {
     @Test
     void should_alignWindows_when_limiterWasIdleForManyPeriods() {
         var manualClock = new ManualClock();
-        var limiter = RateLimiter.<String>of("rate-limiter",1, PERIOD).withClock(manualClock);
+        var limiter = RateLimiter.of("rate-limiter", RateLimiterConfig.of(1, PERIOD).withClock(manualClock));
         limiter.call(() -> "first");
 
         // Land mid-window many periods later: one permit is available, the next is not.
         manualClock.advance(PERIOD.multipliedBy(1000).plus(PERIOD.dividedBy(2)));
 
         assertThat(limiter.call(() -> "after idle")).isEqualTo("after idle");
-        assertThrows(RateLimiterException.class, () ->
+        assertThrows(RateLimitExceededException.class, () ->
             limiter.call(() -> "rejected"));
     }
 
@@ -136,7 +183,7 @@ class RateLimiterPatternTest {
     void should_notThrowDateTimeException_when_clockIsNearInstantMaxAfterIdlePeriod() {
         var period = Duration.ofNanos(100);
         var manualClock = new ManualClock(Instant.MAX.minus(period.multipliedBy(2)));
-        var limiter = RateLimiter.<String>of("rate-limiter", 1, period).withClock(manualClock);
+        var limiter = RateLimiter.of("rate-limiter", RateLimiterConfig.of(1, period).withClock(manualClock));
         limiter.call(() -> "first");
 
         manualClock.advance(period.multipliedBy(2));
@@ -149,15 +196,15 @@ class RateLimiterPatternTest {
         assertThat(outcome)
                 .as("outcome() never throws, even when the next window's start overflows Instant")
                 .isInstanceOfSatisfying(Outcome.Failure.class, f ->
-                        assertThat(f.cause()).isInstanceOf(RateLimiterException.class));
+                        assertThat(f.cause()).isInstanceOf(RateLimitExceededException.class));
     }
 
     @Test
     void should_waitForNextWindow_when_maxWaitAllowsIt() {
         var manualClock = new ManualClock();
-        var limiter = RateLimiter.<String>of("rate-limiter",1, PERIOD)
+        var limiter = RateLimiter.of("rate-limiter", RateLimiterConfig.of(1, PERIOD)
                 .withMaxWait(PERIOD.multipliedBy(2))
-                .withClock(manualClock);
+                .withClock(manualClock));
         limiter.call(() -> "first");
         var before = manualClock.instant();
 
@@ -171,9 +218,9 @@ class RateLimiterPatternTest {
     @Test
     void should_acquirePermit_when_maxWaitEqualsTimeRemainingUntilNextWindow() {
         var manualClock = new ManualClock();
-        var limiter = RateLimiter.<String>of("rate-limiter",1, PERIOD)
+        var limiter = RateLimiter.of("rate-limiter", RateLimiterConfig.of(1, PERIOD)
                 .withMaxWait(PERIOD)
-                .withClock(manualClock);
+                .withClock(manualClock));
         limiter.call(() -> "first");
         manualClock.tickPerRead(Duration.ofMillis(10));
 
@@ -185,13 +232,13 @@ class RateLimiterPatternTest {
     @Test
     void should_rejectWithoutWaiting_when_maxWaitEndsBeforeNextWindow() {
         var manualClock = new ManualClock();
-        var limiter = RateLimiter.<String>of("rate-limiter",1, PERIOD)
+        var limiter = RateLimiter.of("rate-limiter", RateLimiterConfig.of(1, PERIOD)
                 .withMaxWait(Duration.ofMillis(30))
-                .withClock(manualClock);
+                .withClock(manualClock));
         limiter.call(() -> "first");
         var before = manualClock.instant();
 
-        assertThrows(RateLimiterException.class, () ->
+        assertThrows(RateLimitExceededException.class, () ->
             limiter.call(() -> "rejected"));
 
         assertThat(manualClock.instant())
@@ -201,7 +248,7 @@ class RateLimiterPatternTest {
 
     @Test
     void should_rethrowOriginalException_when_operationFails() {
-        var limiter = RateLimiter.<String>of("rate-limiter",1, PERIOD).withClock(new ManualClock());
+        var limiter = RateLimiter.of("rate-limiter", RateLimiterConfig.of(1, PERIOD).withClock(new ManualClock()));
         var boom = new IllegalStateException("boom");
 
         var exception = assertThrows(IllegalStateException.class, () ->
@@ -213,23 +260,23 @@ class RateLimiterPatternTest {
 
     @Test
     void should_notRefundPermit_when_operationFails() {
-        var limiter = RateLimiter.<String>of("rate-limiter",1, PERIOD).withClock(new ManualClock());
+        var limiter = RateLimiter.of("rate-limiter", RateLimiterConfig.of(1, PERIOD).withClock(new ManualClock()));
 
         assertThrows(IllegalStateException.class, () ->
             limiter.call(() -> {
                 throw new IllegalStateException("boom");
             }));
 
-        assertThrows(RateLimiterException.class, () ->
+        assertThrows(RateLimitExceededException.class, () ->
             limiter.call(() -> "rejected"));
     }
 
     @Test
     void should_emitPermittedAndRejectedEvents() {
         var events = new ArrayList<RateLimiterEvent>();
-        var limiter = RateLimiter.<String>of("rate-limiter",1, PERIOD)
-                .withClock(new ManualClock())
-                .withListener(event -> events.add((RateLimiterEvent) event));
+        var limiter = RateLimiter.of("rate-limiter", RateLimiterConfig.of(1, PERIOD)
+                .withClock(new ManualClock()));
+        limiter.events().subscribe(events::add);
 
         limiter.call(() -> "first");
         limiter.outcome(() -> "rejected");
@@ -245,9 +292,9 @@ class RateLimiterPatternTest {
     @Test
     void should_reportRemainingPermits_when_multiplePermitsAvailable() {
         var events = new ArrayList<RateLimiterEvent>();
-        var limiter = RateLimiter.<String>of("rate-limiter",3, PERIOD)
-                .withClock(new ManualClock())
-                .withListener(event -> events.add((RateLimiterEvent) event));
+        var limiter = RateLimiter.of("rate-limiter", RateLimiterConfig.of(3, PERIOD)
+                .withClock(new ManualClock()));
+        limiter.events().subscribe(events::add);
 
         limiter.call(() -> "first");
         limiter.call(() -> "second");
@@ -263,11 +310,11 @@ class RateLimiterPatternTest {
 
     @Test
     void should_returnOperationResult_when_listenerThrowsException() {
-        var limiter = RateLimiter.<String>of("rate-limiter",1, PERIOD)
-                .withClock(new ManualClock())
-                .withListener(event -> {
-                    throw new IllegalStateException("listener boom");
-                });
+        var limiter = RateLimiter.of("rate-limiter", RateLimiterConfig.of(1, PERIOD)
+                .withClock(new ManualClock()));
+        limiter.events().subscribe(event -> {
+            throw new IllegalStateException("listener boom");
+        });
 
         assertThat(limiter.call(() -> "done")).isEqualTo("done");
     }
@@ -277,9 +324,9 @@ class RateLimiterPatternTest {
         // Instant.plus() would overflow for a duration this large; RateLimiter must clamp it
         // to MAX_MILLIS_DURATION instead of letting ArithmeticException/DateTimeException escape.
         var manualClock = new ManualClock();
-        var limiter = RateLimiter.<String>of("rate-limiter", 1, PERIOD)
+        var limiter = RateLimiter.of("rate-limiter", RateLimiterConfig.of(1, PERIOD)
                 .withMaxWait(Duration.ofMillis(Long.MAX_VALUE).plusDays(1))
-                .withClock(manualClock);
+                .withClock(manualClock));
         limiter.call(() -> "first");
 
         assertThat(limiter.call(() -> "waited")).isEqualTo("waited");
@@ -288,9 +335,9 @@ class RateLimiterPatternTest {
     @Test
     void should_clampDeadlineToInstantMax_when_maxWaitOverflowsFromNearInstantMaxClock() {
         var manualClock = new ManualClock(Instant.MAX.minus(Duration.ofNanos(1)));
-        var limiter = RateLimiter.<String>of("rate-limiter", 1, PERIOD)
+        var limiter = RateLimiter.of("rate-limiter", RateLimiterConfig.of(1, PERIOD)
                 .withMaxWait(Duration.ofMillis(Long.MAX_VALUE))
-                .withClock(manualClock);
+                .withClock(manualClock));
 
         assertThat(limiter.call(() -> "granted"))
                 .as("the deadline (clock instant + maxWait) overflows Instant here; it must clamp to "
@@ -306,7 +353,7 @@ class RateLimiterPatternTest {
         // internal counters directly (private), only that every permit is still granted exactly
         // once despite it, i.e. the back-off path itself never loses or double-grants a permit.
         var threadCount = 64;
-        var limiter = RateLimiter.<Integer>of("rate-limiter", threadCount, Duration.ofSeconds(30));
+        var limiter = RateLimiter.of("rate-limiter", RateLimiterConfig.of(threadCount, Duration.ofSeconds(30)));
         var ready = new CountDownLatch(threadCount);
         var start = new CountDownLatch(1);
         var done = new CountDownLatch(threadCount);
@@ -379,6 +426,19 @@ class RateLimiterPatternTest {
         assertThatCode(() -> invokeUnwrapped(checkMethod)).doesNotThrowAnyException();
     }
 
+    @Test
+    void should_reportPermitsLeftInTheWindow_when_remainingPermitsQueried() {
+        var clock = new ManualClock();
+        var limiter = RateLimiter.of("rate-limiter", RateLimiterConfig.of(2, PERIOD).withClock(clock));
+
+        limiter.call(() -> "used");
+
+        assertThat(limiter.remainingPermits()).isEqualTo(1);
+        assertThat(limiter.remainingPermits()).isEqualTo(1);
+        clock.advance(PERIOD);
+        assertThat(limiter.remainingPermits()).isEqualTo(2);
+    }
+
     private static void invokeUnwrapped(Method method) throws Throwable {
         try {
             method.invoke(null);
@@ -390,12 +450,12 @@ class RateLimiterPatternTest {
     @Test
     void should_throwNullPointerException_when_listenerIsNull() {
         assertThatNullPointerException()
-            .isThrownBy(() -> RateLimiter.<String>of("rate-limiter", 1, PERIOD).withListener(null));
+            .isThrownBy(() -> RateLimiter.of("rate-limiter", RateLimiterConfig.of(1, PERIOD)).events().subscribe(null));
     }
 
     @Test
     void should_reportRateLimiterKind_when_patternKindQueried() {
-        var limiter = RateLimiter.<String>of("rate-limiter",1, PERIOD);
+        var limiter = RateLimiter.of("rate-limiter", RateLimiterConfig.of(1, PERIOD));
 
         assertThat(limiter.patternKind()).isEqualTo(PatternKind.RATE_LIMITER);
         assertThat(limiter.patternName()).isEqualTo("rate-limiter");
@@ -404,32 +464,32 @@ class RateLimiterPatternTest {
     @Test
     void should_rejectInvalidConfiguration_when_constructed() {
         assertThatIllegalArgumentException().isThrownBy(() ->
-            RateLimiter.<String>of("rate-limiter",0, PERIOD));
+            RateLimiter.of("rate-limiter", RateLimiterConfig.of(0, PERIOD)));
         assertThatIllegalArgumentException().isThrownBy(() ->
-            RateLimiter.<String>of("rate-limiter",1, Duration.ZERO));
+            RateLimiter.of("rate-limiter", RateLimiterConfig.of(1, Duration.ZERO)));
         assertThatIllegalArgumentException().isThrownBy(() ->
-            RateLimiter.<String>of("rate-limiter",1, PERIOD).withMaxWait(Duration.ofMillis(-1)));
+            RateLimiter.of("rate-limiter", RateLimiterConfig.of(1, PERIOD).withMaxWait(Duration.ofMillis(-1))));
         assertThatNullPointerException()
             .isThrownBy(() ->
-                RateLimiter.<String>of("rate-limiter",1, null));
+                RateLimiter.of("rate-limiter", RateLimiterConfig.of(1, null)));
     }
 
     @Test
-    void should_createIndependentInstanceWithFreshWindow_when_witherCalled() {
+    void should_keepWindowSeparate_when_twoInstancesShareConfiguration() {
         var manualClock = new ManualClock();
-        var original = RateLimiter.<String>of("rate-limiter",1, PERIOD).withClock(manualClock);
+        var original = RateLimiter.of("rate-limiter", RateLimiterConfig.of(1, PERIOD).withClock(manualClock));
         original.call(() -> "uses original's only permit");
 
-        var reconfigured = original.withLimit(1);
+        var other = RateLimiter.of("rate-limiter", original.config());
 
-        assertThat(reconfigured.call(() -> "independent")).isEqualTo("independent");
+        assertThat(other.call(() -> "independent")).isEqualTo("independent");
     }
 
     @Test
     void should_grantExactlyLimitPermits_when_manyThreadsContendConcurrently() throws InterruptedException {
         var threadCount = 500;
         var limit = 100;
-        var limiter = RateLimiter.<Integer>of("rate-limiter", limit, Duration.ofSeconds(30));
+        var limiter = RateLimiter.of("rate-limiter", RateLimiterConfig.of(limit, Duration.ofSeconds(30)));
         var ready = new CountDownLatch(threadCount);
         var start = new CountDownLatch(1);
         var done = new CountDownLatch(threadCount);
@@ -444,7 +504,7 @@ class RateLimiterPatternTest {
                     start.await();
                     limiter.call(() -> 1);
                     granted.incrementAndGet();
-                } catch (RateLimiterException e) {
+                } catch (RateLimitExceededException e) {
                     rejected.incrementAndGet();
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
@@ -509,9 +569,8 @@ class RateLimiterPatternTest {
         }
 
         @Override
-        public synchronized void sleep(long millis) {
-            now = now.plusMillis(millis);
-            nanos += millis * 1_000_000L;
+        public synchronized void sleep(Duration duration) {
+            advance(duration);
         }
 
         synchronized void jumpBackwards(Duration duration) {

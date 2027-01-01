@@ -3,187 +3,137 @@
 Composes multiple patterns into a single execution chain. A Policy is itself a Resilient — it is interchangeable with
 any single pattern anywhere a Resilient is expected.
 
+```java
+public final class Policy extends Resilient {
+    public static Policy compose(Resilient outermost);
+    public Policy and(Resilient inner);
+    public static Policy useOptimumOrder(Resilient... patterns);
+    public List<PolicyValidationWarning> warnings();
+}
+```
+
 ---
 
 ## Behavior
 
-Patterns are declared in an explicit order. That order is the execution order, from outermost to innermost, wrapping
-the actual operation at the center. Each pattern in the chain delegates to the next.
-
-Example with three patterns — CircuitBreaker, Retry, Timeout:
+Patterns are declared in an explicit order, from outermost to innermost, wrapping the operation at the center:
 
 ```
-CircuitBreaker → Retry → Timeout → operation
+Policy.compose(retry).and(circuitBreaker).and(timeout)
+
+Retry → CircuitBreaker → Timeout → operation
 ```
 
-The CircuitBreaker sees the entire retry+timeout call. The Retry sees each individual timed attempt. The Timeout bounds
-each single attempt.
+`and` returns a new Policy and never changes the receiver. The patterns themselves are shared, so a CircuitBreaker used
+in two policies keeps a single state.
+
+Each pattern receives the next one as a `ComposedOperation`, so it can tell it apart from the operation of the user.
+
+Each layer sees exactly what a caller of the layer inside it would see: a value, the operation's own exception, or a
+library exception when the inner layer made the decision. Policy never wraps, unwraps or translates failures (see
+"Failure contract" in `core.md`).
+
+A nested Policy is flattened into the chain, so nesting never changes the behavior or hides an ordering problem.
+
+`Policy` **never reorders a chain built by hand**.
+
+### Recommended order
+
+```
+Retry → CircuitBreaker → RateLimiter → Timeout → Bulkhead → operation
+```
+
+- **Retry outermost** — each attempt goes through every other pattern, and nothing is held during the backoff.
+- **CircuitBreaker inside Retry** — it measures each attempt, without the backoff. As it counts every retry, it opens
+  sooner. Retry does not retry an open circuit by default, so no attempts are wasted.
+- **RateLimiter inside CircuitBreaker** — every real call uses up quota, and calls rejected by an open circuit do not.
+  With a `maxWait` above zero, the wait counts as call duration in the CircuitBreaker.
+- **Timeout inside RateLimiter** — the limit applies to each attempt and does not include the wait for quota.
+- **Bulkhead innermost** — the permit is released when the operation really ends, even if the Timeout has already
+  expired. Waiting for a permit uses up the Timeout's limit; if it runs out during that wait and the
+  operation never ran, the result is `BulkheadFullException`, not a timeout (see `timeout.md`).
+
+Retrying a timeout still requires extending `shouldRetry`, since Retry does not retry `ResilientTimeoutException` by
+default.
+
+This order assumes **outgoing calls**. To limit incoming calls, put the RateLimiter outermost by hand.
+
+`Policy.useOptimumOrder(...)` sorts the given patterns in this order and returns a regular Policy, subject to the same
+validation. Patterns of the same kind keep their relative order. Custom patterns go innermost, because their behavior is
+unknown.
+
+It rejects a nested Policy with an `InvalidPolicyException` that says so: a Policy already has an order, which cannot be
+mixed with this one without reordering it. Pass its patterns one by one, or use `compose`.
 
 ### Order validation
 
-Order matters semantically. Known ordering pitfalls fall into two categories, enforced differently on purpose:
+Each pattern added is checked against **every** pattern further out, not only the adjacent one, including those that
+came from a nested Policy.
 
-- **No legitimate use case** — the reversed order wastes a scarce or limited resource (a retry budget, a bulkhead
-  permit) on a call that a cheap, earlier check would have already rejected. Rejected at construction.
-- **Legitimate alternate semantics** — the reversed order is a real, sometimes-needed configuration, just not the
-  default recommendation. Logged as a warning, construction proceeds.
+| Order (outer → inner)                              | Result  | Reason                                                                                                                      |
+|----------------------------------------------------|---------|-----------------------------------------------------------------------------------------------------------------------------|
+| Bulkhead → Timeout                                 | Error   | When the Timeout expires, the permit is released while the operation may still be running, which breaks the concurrency limit |
+| Bulkhead → CircuitBreaker, Bulkhead → RateLimiter  | Warning | Calls that will be rejected use up a permit first                                                                           |
+| Timeout → Retry without its own overall deadline   | Warning | The limit covers the whole retry loop, which can be cut off in the middle. Often a Timeout per attempt was intended         |
+| Retry → Retry                                      | Warning | Attempts multiply: two retries of 3 attempts make up to 9 calls                                                             |
+| Retry → CircuitBreaker, RateLimiter or Bulkhead    | Allowed | It is the recommended order                                                                                                 |
 
-| Ordering                         | Problem                                                                                                                                                                                                                                    | Enforcement                                                                                                            |
-|----------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------|
-| Retry wrapping CircuitBreaker    | The retry loop keeps burning retry budget against an already-open circuit, making zero real calls. No legitimate use case.                                                                                                                 | Rejected at construction — throws `InvalidPolicyException`                                                             |
-| Bulkhead wrapping CircuitBreaker | A permit is reserved before the circuit state is known, wasting bulkhead capacity on a call that fails immediately once the circuit check runs. No legitimate use case.                                                                    | Rejected at construction — throws `InvalidPolicyException`                                                             |
-| Bulkhead wrapping RateLimiter    | A permit is reserved before the rate limit is checked, wasting bulkhead capacity on a call that gets rejected once the rate-limit check runs. No legitimate use case.                                                                      | Rejected at construction — throws `InvalidPolicyException`                                                             |
-| Timeout wrapping Retry           | Correct order for *per-attempt* timeout, which is what the library implements today. Only a mistake if the user actually wants an *overall/total deadline* across the whole retry loop — see below.                                        | Logged as `WARN` via SLF4J; construction proceeds. Suppressed if Retry has an overall deadline configured (see below). |
-| Retry wrapping RateLimiter       | Each attempt is independently subject to the rate limit instead of the whole call being gated once, outermost. Legitimate when the limiter exists to bound the rate of outbound calls per attempt (e.g. an external API's own rate limit). | Logged as `WARN` via SLF4J; construction proceeds                                                                      |
-| Retry wrapping Bulkhead          | The permit is re-acquired per attempt instead of held for the whole retry loop. Legitimate when the intent is to avoid monopolizing a permit during backoff waits.                                                                         | Logged as `WARN` via SLF4J; construction proceeds                                                                      |
+An **error** throws `InvalidPolicyException`. It is reserved for an order that breaks a pattern's guarantee. A
+**warning** is for an order that is valid but often a mistake, and construction proceeds.
 
-All rejected pairs are checked **transitively**: when `and(pattern)` is called, `Policy` checks the newly added
-pattern's kind against *all* patterns already in the chain, not just the immediately preceding one — other patterns
-can legitimately sit between the two that actually conflict in the full optimum order below.
+The Timeout → Retry warning is evaluated **for each Retry**. A Retry with an overall deadline does not trigger it, but
+it does not silence it for another Retry in the chain.
 
-### Observing WARN-severity warnings
+Patterns are identified by `Resilient.patternKind()`, never with `instanceof` nor with `patternName()`.
 
-`Policy` accepts listeners the same way every pattern does — `Policy<T> withListener(ResilienceEvent.Listener)`,
-propagated through `.and(...)` alongside `patterns`. Whenever a WARN-severity `OrderingRule` fires (and isn't
-suppressed), a `PolicyValidationWarning` is emitted to the currently-registered listeners, **in addition to**, not
-instead of, the existing SLF4J `WARN` log — the log is unaffected by whether any listener is attached.
+### Warnings
 
-`InvalidPolicyException` (ERROR-severity rules) can never produce this event: construction fails before a `Policy`
-instance exists to attach a listener to, so there is nothing to emit to. This isn't a gap — it's the direct
-consequence of ERROR-severity rules rejecting construction outright instead of producing an instance.
+Each warning is logged with SLF4J at `WARN` when the Policy is built, and kept in `warnings()`. The list is immutable
+and covers the whole flattened chain, so the warnings of `useOptimumOrder` and of nested policies are not lost.
 
-A listener only observes warnings raised by `.and()` calls made *after* it was attached. `useOptimumOrder(...)`
-builds its entire chain in one static call with no opportunity to attach a listener mid-build, so any warning it
-triggers internally is never observed as an event — only via the SLF4J log, which still always fires. This is the
-same category of best-effort observability already accepted for `Timeout`'s `AbandonedWorkerSucceeded`/
-`AbandonedWorkerFailed` events. See `docs/architecture/metrics/metrics.md`'s "Policy validation warnings" section
-for the full rationale and the consuming side (`ResilienceMetricsListener`).
+Policy has no event stream: its warnings are known once it is built, so there is nothing to subscribe to. Metrics read
+them from `warnings()`.
 
-Pattern identity for this check comes from `Resilient<T>.patternKind()` (see `core.md`) — a closed `PatternKind`
-enum, not `instanceof` (fragile against future decorators/wrappers) and not the observability-facing
-`patternName(): String` (typo-prone, no compiler safety).
-
-**Nested Policy.** A `Policy` is itself a `Resilient` and can be composed into another `Policy` via `.and(...)`.
-Because `Policy` reports `PatternKind.CUSTOM` (the `Resilient` default — it never overrides `patternKind()`), a naive
-check against a nested `Policy`'s own kind would never see what it actually contains, silently bypassing the
-guardrail for exactly the pairings it exists to catch. Instead, `Policy` flattens: before checking a rule, it
-recursively expands every pattern already in the chain, and the pattern being added, into the set of `PatternKind`s
-they actually contribute — descending into any nested `Policy` — and checks the rule against those flattened sets.
-A `Retry` composed around a `Policy` that internally contains a `CircuitBreaker` is rejected exactly as if the
-`CircuitBreaker` had been added directly, no matter how many levels of nesting sit in between.
-
-Both `Policy.compose(x).and(y)...` and `Policy.useOptimumOrder(...)` go through the same guardrail.
-`useOptimumOrder()` is a second entry point onto the same `Policy` type — not a separate builder — and is not a
-silent reordering mechanism: `Policy` never reorders a user-supplied chain.
-
-### Optimum order
-
-```
-RateLimiter → CircuitBreaker → Bulkhead → Retry → Timeout
-```
-
-- **RateLimiter outermost** — rejects excess load before any other pattern spends work on it
-- **CircuitBreaker before Bulkhead and Retry** — an open circuit should short-circuit before a permit is reserved or a
-  retry loop starts
-- **Bulkhead before Retry** — one permit is held for the whole retry loop, not re-acquired per attempt
-- **Retry before Timeout** — Timeout is per-attempt, so it must sit on the innermost layer to apply to each attempt
-  individually. **This does not happen automatically with `Retry.create()`'s defaults**: the default `shouldRetry`
-  only matches `IOException` and `UncheckedIOException`, and `Timeout` throws `ResilientTimeoutException`, which is
-  neither. Retrying a
-  per-attempt timeout requires extending `shouldRetry` to cover `ResilientTimeoutException` explicitly (see
-  `retry.md`'s "Exception classification" section) — this ordering makes that retry *possible*, it doesn't make it
-  happen by itself.
-
-`Policy.useOptimumOrder(...)` applies this order without requiring the user to chain `.and()` manually. It produces
-the same `Policy` type as explicit composition — this is a shortcut, not a new builder.
-
-### Overall deadline (Retry)
-
-The "overall/total deadline across the retry loop" concept lives on `Retry` itself, not as a separate pattern and
-not as a `Policy`-level construct. The deadline bounds Retry's own loop — it is a property of how long Retry is
-willing to keep attempting, the same category of concern as its existing backoff strategy, not a new composable
-protection. This keeps `Policy` free of special cases outside the ordered pattern chain.
-
-When an overall deadline is configured on Retry, the Timeout-wrapping-Retry `WARN` (above) does not fire: the user
-has explicitly acknowledged the total-duration concern, so the per-attempt-only reading of Timeout is no longer an
-oversight to flag. Concretely, `Resilient<T>` exposes `hasOwnDeadline()` (default `false`); `Retry` overrides it to
-report whether `withOverallDeadline(...)` has been configured, and `Policy`'s ordering validation checks it before
-logging the Timeout-wraps-Retry warning — no `instanceof` needed, the same polymorphic mechanism `patternKind()`
-already uses for structural checks.
-
-This does not introduce a new `PatternKind` or touch order validation's structural rules — it's orthogonal to both,
-only adding a suppression condition to one existing `WARN` rule. The field itself is specified in `retry.md`.
+`PolicyValidationWarning` is a final class with the `outer` and `inner` `PatternKind`, the `problem` and the
+`suggestedFix`. It is not a `ResilienceEvent`.
 
 ---
 
 ## Configuration surface
 
-| Property | Required | Description                               |
-|----------|----------|-------------------------------------------|
-| patterns | yes      | Ordered list of patterns, outermost first |
-| listeners | no      | `ResilienceEvent.Listener` instances notified of `PolicyValidationWarning`, set via `withListener(...)` |
+A Policy only has its list of patterns, outermost first. With a single pattern it is valid. With none, `useOptimumOrder`
+throws `InvalidPolicyException`.
 
-A Policy with a single pattern is valid. A Policy with zero patterns is a construction error.
-
----
-
-## Events
-
-- **PolicyValidationWarning** — a WARN-severity `OrderingRule` fired during `.and(...)` and construction proceeded.
-  Carries: timestamp, the outer and inner `PatternKind` that triggered the rule, problem description, suggested fix.
-  See "Observing WARN-severity warnings" above for when this is (and isn't) emitted.
+The deadline of the whole retry loop is an option of Retry (`overallDeadline`), not of Policy, because it describes how
+long Retry keeps trying.
 
 ---
 
 ## Failure
 
-`InvalidPolicyException` is thrown at construction time when:
+`InvalidPolicyException` is thrown when the Policy is built, never when it is called:
 
 - the pattern list is empty,
-- Retry wraps CircuitBreaker anywhere in the chain (transitive check),
-- Bulkhead wraps CircuitBreaker anywhere in the chain (transitive check), or
-- Bulkhead wraps RateLimiter anywhere in the chain (transitive check).
+- a Bulkhead wraps a Timeout, anywhere in the flattened chain, or
+- `useOptimumOrder` receives a nested Policy.
 
-Fields: problem description, suggested fix.
+Fields: problem description, suggested fix. It extends `RuntimeException` directly.
 
-At call time, Policy propagates whichever exception the innermost failing pattern throws. No new exception type is
-introduced by Policy itself for call-time failures.
-
-`call()` and `outcome()` report a timeout inside a Retry differently:
-
-- `call()` throws the Retry exception unchanged, with its attempt count and the timeout as its cause.
-- `outcome()` returns `TimedOut` if the last attempt timed out, whatever made the retry loop stop. If an earlier attempt
-  timed out but the last one failed for another reason, it returns `Failure`.
-
-Only `RetryException` is unwrapped. A timeout that the operation wraps in its own exception is a `Failure`, and every
-`Failure` carries the exception `call()` would throw.
+At call time, Policy adds no exception of its own.
 
 ---
 
 ## Design rationale
 
-**Explicit container, not nested decorators or a functional pipeline.** `Policy` as a first-class, inspectable,
-injectable object reads better than `circuitBreaker.wrap(retry.wrap(timeout))` (which reads inside-out) and doesn't
-require functional-programming familiarity the way a pure `Function`-composition pipeline would. Both alternatives
-were considered and rejected for readability and DI-compatibility reasons.
+**An explicit container.** `Policy` reads better than `retry.wrap(circuitBreaker.wrap(timeout))`, which reads inside
+out, and it can be injected and inspected.
 
-**Asymmetric guardrail, by design.** A single validation strategy (warn-only, or reject-only) doesn't fit every known
-pitfall equally, because they aren't equally bad. The dividing line is whether a cheap, rejecting check (CircuitBreaker,
-RateLimiter) is being skipped in favor of reserving a scarce resource first (a retry budget, a bulkhead permit):
+**Rejected order: RateLimiter → CircuitBreaker → Retry → Timeout → Bulkhead.** The CircuitBreaker measures the backoff,
+so a retried call looks slow, and retries do not use up quota, so the real rate can exceed the limit.
 
-- WARN-only for every pair was rejected — it would leave the pairings with *zero* legitimate use case
-  (Retry/CircuitBreaker, Bulkhead/CircuitBreaker, Bulkhead/RateLimiter) unguarded at construction time, relying
-  entirely on someone noticing a log line.
-- `InvalidPolicyException` for every pair was rejected — Timeout wrapping Retry, Retry wrapping RateLimiter, and
-  Retry wrapping Bulkhead are all valid, sometimes-needed configurations; blocking them would reject correct usage
-  to guard against a misunderstanding that doesn't apply to every user.
+**Why Retry → CircuitBreaker is no longer an error.** It was rejected because Retry would burn its attempts against an
+open circuit. Retry does not retry `CircuitBreakerOpenException` unless `shouldRetry` covers it, so that does not
+happen.
 
-So: hard failure for pairings with no legitimate use, a warning for pairings that are only sometimes a mistake.
-
-### Open
-
-- No new `PatternKind` values were needed for the Bulkhead/RateLimiter pairs above — they reuse the existing enum.
-- All 6 ordering rules in the table above are implemented in `Policy.ORDERING_RULES`, and Retry's overall-deadline
-  field (`withOverallDeadline(...)`, `hasOwnDeadline()`) is implemented — see `retry.md`.
-- Nested-`Policy` flattening for order validation (see above) is implemented in `Policy.flattenKinds(...)`,
-  exercised by `PolicyOrderValidationTest`.
+**Why not only warnings, or only errors.** Warnings alone would allow an order that breaks the Bulkhead's guarantee.
+Errors alone would reject valid configurations.

@@ -1,6 +1,7 @@
 package io.github.teceli.resiliencia.examples;
 
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreaker;
+import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreakerConfig;
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreakerEvent;
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreakerOpenException;
 import org.slf4j.Logger;
@@ -31,13 +32,13 @@ public final class CircuitBreakerExample {
     public static void main(String[] args) {
         log.info("=== CircuitBreaker ===");
 
-        var breaker = CircuitBreaker.<String>of("downstream")
+        var breaker = CircuitBreaker.of("downstream", CircuitBreakerConfig.defaults()
                 .withSlidingWindowSize(WINDOW_SIZE)
                 .withFailureRateThreshold(0.5)
                 .withWaitDurationInOpenState(OPEN_WAIT)
                 .withPermittedCallsInHalfOpenState(HALF_OPEN_CALLS)
-                .withRecordOn(List.of(IllegalStateException.class))
-                .withListener(event -> {
+                .withRecordOn(List.of(IllegalStateException.class)));
+        breaker.events().subscribe(event -> {
                     if (event instanceof CircuitBreakerEvent.Opened opened) {
                         log.info("Circuit opened: {}", opened.reason());
                     } else if (event instanceof CircuitBreakerEvent.HalfOpened) {
@@ -52,7 +53,7 @@ public final class CircuitBreakerExample {
         exampleRecovers(breaker);
     }
 
-    static void exampleOpensOnFailures(CircuitBreaker<String> breaker) {
+    static void exampleOpensOnFailures(CircuitBreaker breaker) {
         log.info("Example 1: Failures open the circuit");
 
         for (var i = 1; i <= WINDOW_SIZE; i++) {
@@ -64,7 +65,7 @@ public final class CircuitBreakerExample {
         log.info("State: {}", breaker.state());
     }
 
-    static void exampleRejectsWhileOpen(CircuitBreaker<String> breaker) {
+    static void exampleRejectsWhileOpen(CircuitBreaker breaker) {
         log.info("Example 2: Open circuit rejects calls");
 
         try {
@@ -74,7 +75,7 @@ public final class CircuitBreakerExample {
         }
     }
 
-    static void exampleRecovers(CircuitBreaker<String> breaker) {
+    static void exampleRecovers(CircuitBreaker breaker) {
         log.info("Example 3: Recovery after the wait duration");
 
         sleep(OPEN_WAIT.plusMillis(100));

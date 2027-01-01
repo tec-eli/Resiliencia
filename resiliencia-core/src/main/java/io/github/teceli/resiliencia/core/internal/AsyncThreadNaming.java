@@ -5,7 +5,7 @@ import java.util.concurrent.atomic.AtomicLong;
 /**
  * Generates a unique name for each async worker virtual thread, so thread dumps under load can
  * be correlated back to a specific {@code callAsync} invocation.
- * Package-private and not exported: obtain names via {@link #next()}.
+ * In a package that is not exported: obtain names via {@link #next()}.
  */
 public final class AsyncThreadNaming {
 

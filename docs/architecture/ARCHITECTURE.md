@@ -26,49 +26,62 @@ for VT — documented as a risk in the README for users integrating resiliencia 
 
 ---
 
-## Fluent API with reusable, immutable objects
+## Configuration is a value, the pattern instance holds the state
 
-Configuration is fluent (`Retry.<T>create(name).withMaxAttempts(3)...`), but the resulting object is immutable and
-reusable — not a disposable builder. Each `withX` method returns a new instance (the "wither" convention, same as
-`LocalDate.withYear(...)`), never mutates the receiver. Pattern objects are thread-safe by design and compatible with
-dependency injection.
+Each pattern has two types:
+
+- **`XConfig`** — an immutable value with every option. Each `withX` method returns a new one and never changes the
+  receiver.
+- **The pattern** — created once from a name and a configuration. It holds the live state and the event subscribers, and
+  exposes `name()`, `config()` and `events()`.
+
+```java
+var config = CircuitBreakerConfig.defaults().withFailureRateThreshold(0.3);
+var circuitBreaker = CircuitBreaker.of("payments", config);
+circuitBreaker.events().subscribe(event -> log.info("{} at {}", event.name(), event.timestamp()));
+```
+
+Every pattern is created with `of(name, config)`. The ones whose options all have defaults, Retry and CircuitBreaker,
+also offer `of(name)`. The other three need a value with no sensible default, which their configuration requires:
+`TimeoutConfig.of(Duration)`, `BulkheadConfig.of(int)` and `RateLimiterConfig.of(int, Duration)`.
+
+Pattern instances are thread-safe, reusable and suitable for dependency injection. Only the list of subscribers can
+change after creation, and it is safe to change from any thread.
+
+Every time option is a `Duration`. An option that can be left unset is read as an `Optional`.
+
+**Why separate them:** when options lived on the instance, every `withX` method had to return a new instance with new
+state. Adding a listener to a CircuitBreaker silently produced another circuit.
 
 **Rejected alternatives:**
 
-- Configuration records passed to a factory (`Retry.of(new RetryConfig(...))`) — requires users to know a separate
-  config class as the primary entry point. May still exist as an internal implementation detail.
-- Annotations (`@WithRetry(maxAttempts = 3)`) — requires a framework/AOP runtime, adds complexity. Could be added
-  later as an optional layer over the fluent API, not a replacement for it.
+- Sharing the state between copies made with `withX`: two copies with different limits would compete for one semaphore
+  or one window.
+- A mutable builder: a configuration value can be shared and refined without `build()`.
+- Annotations as the main API: they need a framework at runtime. They remain an optional layer in the integration
+  modules.
 
 ---
 
-## Record vs. class for pattern implementations
+## Final classes, not records
 
-`Retry` and `Timeout` are records: pure immutable configuration, nothing else. `CircuitBreaker`, `Bulkhead`, and
-`RateLimiter` are final classes instead, because each holds live, concurrently-mutated state on top of its
-configuration — `CircuitBreaker`'s current `CircuitState` and sliding window, `Bulkhead`'s permits, `RateLimiter`'s
-current window and used count.
+Patterns, configurations, events and circuit states are final classes.
 
-A Java record's instance state is strictly limited to its canonical components — nothing else may be added besides
-`static` fields. Embedding the live state as a component (e.g. a `Semaphore` or `AtomicReference<StateSlot>`) would
-force a public accessor for it, letting external code reach in and manipulate internal state directly (e.g.
-`bulkhead.permits().release()`), and would pollute the record's auto-generated `equals()`/`hashCode()`/`toString()`
-with implementation details that aren't part of the pattern's identity.
+- A record's canonical constructor, accessors and record pattern are all public API, so adding an option or a field
+  would break existing code.
+- On a pattern, a record would also expose live, concurrently modified state.
 
-All five patterns stay immutable in configuration and thread-safe by design regardless of record-vs-class: each
-`withX` method always returns a new, independent instance. For the three stateful ones, "new instance" also means a
-fresh copy of the live state (e.g. a new CircuitBreaker starts back in the Closed state with an empty window).
+Patterns define no `equals()` or `hashCode()`: each instance is compared by identity.
 
-**Rejected alternatives:** forcing all five patterns to be records for API uniformity (would require exposing live
-mutable state through a public accessor, defeating encapsulation); wrapping live state in a nested record component
-without an accessor (not possible — record components are always accessible).
+Records remain in use for closed values that will not grow, such as `Outcome.Success` and `Outcome.Failure`.
 
 ---
 
 ## Java Module System (JPMS) from day one
 
 Every module has `module-info.java` from its first commit, since Java 21 makes JPMS always available. `internal/`
-packages are never exported — enforced by the compiler, not by convention. Only `api/` and `spi/` are exported.
+packages are never exported — enforced by the compiler, not by convention. Core exports `api/` and
+`spi/`, and `resiliencia-patterns` exports one package per pattern.
 
 Tests may need `--add-opens` to reach package-private internals; production code must never do this. If a framework
 integration needs `opens` for reflection, that goes in the integration module, not in core.
@@ -113,12 +126,22 @@ ships and gets used regardless).
 
 ---
 
-## Exception classification: Transient vs. Permanent failures
+## One failure contract
 
-Patterns that can retry or recover from failures (Retry, CircuitBreaker) classify exceptions to avoid wasted
-retry attempts on permanent failures — transient (IO, network) vs. permanent (logic errors, bugs). Retry's default
-predicate and how this interacts with composition is specified in `docs/architecture/patterns/retry.md`'s
-"Exception classification" section — not duplicated here.
+A pattern does not change what the layer outside it sees, unless the pattern itself made the decision. A failure of the
+operation reaches the caller as the original exception, and the library throws its own only for a rejection, an expired
+deadline or a cancellation. The full contract is in `docs/architecture/core/core.md`.
+
+This makes composition part of the contract, instead of something each pattern solves on its own. It is verified with
+law tests over every pair of patterns.
+
+---
+
+## Exception classification: transient vs. permanent failures
+
+Retry only repeats failures that are likely to be transient, such as I/O errors, and CircuitBreaker lets users choose
+which exceptions count as failures. Both see the operation's own exception, because no pattern wraps it. The rules are
+in each pattern's spec.
 
 ---
 
@@ -135,8 +158,9 @@ Developer modules (not the lib):resiliencia-test, resiliencia-stress, resilienci
 ```
 
 `resiliencia-stress` and `resiliencia-examples` live in the repo but are explicitly excluded from deploy — not
-published to Maven Central. `resiliencia-compose` is the recommended dependency for most users, since it pulls in
-core and patterns transitively.
+published to Maven Central. `resiliencia-compose` brings `resiliencia-core` transitively, but not
+`resiliencia-patterns`: Policy composes any `Resilient` and does not depend on the concrete patterns. Users of Policy
+with the built-in patterns declare both modules.
 
 **Rejected alternatives:** a single `resiliencia` artifact (would force every user to pull in Spring, Micrometer,
 OTel even if unused — classpath bloat and version-conflict risk); independently-versioned modules (adds release
@@ -152,13 +176,16 @@ signals a condition the JVM itself may not recover from — it is not a result a
 `Outcome.Failure` or retry/filter logic, and library code must not pretend otherwise. This matches resilience4j's
 behavior and is deliberate, not an oversight.
 
+The same rule covers a `Throwable` that is neither an `Exception` nor an `Error`. Java code cannot declare one in an
+operation, but Kotlin, Scala or Lombok can throw it. Everything below about `Error` applies to it too.
+
 Concretely, across `resiliencia-patterns`:
 
-- `Retry`, `Bulkhead`, `RateLimiter`, `CircuitBreaker` only catch `Exception` in their `outcome()` implementation;
-  an `Error` thrown by the operation propagates uncaught, on the calling thread.
+- `outcome()` is implemented once, in `Resilient`, and only catches `Exception`. An `Error` thrown by the operation
+  propagates uncaught, on the calling thread.
 - `Timeout` runs the operation on a virtual thread, so it must catch `Error` there to observe it at all — but still
   never wraps it into `Outcome`; it stores the `Error` and rethrows it unchanged on the caller's thread once the
-  worker finishes (see `Timeout.outcome()`). It still emits `TimeoutEvent.Failed` for observability before
+  worker finishes. It still emits `TimeoutEvent.Failed` for observability before
   rethrowing — same rationale as `CircuitBreaker`'s permit bookkeeping below: this is event bookkeeping, not
   turning the `Error` into a business outcome.
 - `CircuitBreaker` additionally must resolve any HalfOpen test-call permit an `Error` consumed (a one-shot budget
@@ -190,5 +217,5 @@ compile-scope dependency in otherwise dependency-free modules — was judged sma
 
 **Rejected alternatives:** `java.lang.System.Logger` (zero-dependency, but poor ecosystem fit — most consumers would
 need to bridge it into SLF4J/Logback anyway, just from the other direction); no logging at all in `patterns`/
-`compose` (unacceptable — `Policy`'s ordering `WARN`s, in particular, have no other delivery mechanism until a
-listener is attached, see `compose/policy.md`).
+`compose` (unacceptable — an ordering warning that `Policy` only kept in `warnings()` would go unnoticed, see
+`compose/policy.md`).

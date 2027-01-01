@@ -1,15 +1,20 @@
 package io.github.teceli.resiliencia.compose;
 
 import io.github.teceli.resiliencia.core.api.Outcome;
-import io.github.teceli.resiliencia.core.api.ResilientException;
 import io.github.teceli.resiliencia.core.api.ResilientTimeoutException;
 import io.github.teceli.resiliencia.patterns.bulkhead.Bulkhead;
+import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadConfig;
 import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadEvent;
+import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadFullException;
+import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimitExceededException;
 import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiter;
+import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiterConfig;
+import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiterEvent;
 import io.github.teceli.resiliencia.patterns.retry.Retry;
+import io.github.teceli.resiliencia.patterns.retry.RetryConfig;
 import io.github.teceli.resiliencia.patterns.retry.RetryEvent;
-import io.github.teceli.resiliencia.patterns.retry.RetryInterruptedException;
 import io.github.teceli.resiliencia.patterns.timeout.Timeout;
+import io.github.teceli.resiliencia.patterns.timeout.TimeoutConfig;
 import io.github.teceli.resiliencia.patterns.timeout.TimeoutEvent;
 import org.junit.jupiter.api.Test;
 
@@ -23,31 +28,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
- * Integration tests for interrupt propagation when {@code Timeout} is composed
- * outermost around Retry, Bulkhead, or RateLimiter — the "Timeout wraps X" ordering flagged as a
- * {@code WARN} (construction still proceeds) by {@code Policy}'s order validation.
- *
- * <p>In this ordering, {@code Policy.compose(timeout).and(inner)} builds
- * {@code timeout.call(() -> inner.call(operation))}: the entire inner pattern — including its own
- * blocking waits (Retry's backoff sleep, a Bulkhead permit wait, a RateLimiter window wait) — runs
- * on the single virtual thread {@link Timeout} spawns and monitors (see {@code Timeout#outcome}).
- * When the deadline passes before that thread finishes, {@code Timeout} interrupts it — a real
- * interrupt, not polling.
- *
- * <p>These tests confirm two things that hold regardless of which pattern is innermost:
- * <ol>
- *   <li>The interrupt is not swallowed: it genuinely reaches whatever the inner pattern is
- *       blocked on, and that inner pattern reports it through its own normal interrupted-path
- *       behavior (a distinct exception/event for Retry; a wrapped {@link InterruptedException}
- *       for Bulkhead/RateLimiter) — never silently, and never misreported as a different failure
- *       kind (e.g. a Retry exhaustion instead of an interruption).</li>
- *   <li>Regardless of what the abandoned inner pattern eventually does with that interrupt, the
- *       caller always gets exactly {@code Timeout}'s own contract: an immediate
- *       {@link ResilientTimeoutException} / {@link Outcome.TimedOut} once the deadline passes
- *       — not a Retry/Bulkhead/RateLimiter exception masking the timeout. The inner pattern's own
- *       resolution is only observable afterwards, best-effort, via {@link
- *       TimeoutEvent.AbandonedWorkerFailed}.</li>
- * </ol>
+ * An expired outer Timeout must interrupt whatever wait the inner pattern is blocked on. The caller
+ * gets the timeout, or a rejection if the operation never got its first permit.
  */
 class PolicyInterruptPropagationTest {
 
@@ -56,26 +38,26 @@ class PolicyInterruptPropagationTest {
 
     @Test
     void should_interruptRetryBackoffAndSurfaceTimeoutToCaller_when_timeoutWrapsRetry() {
-        var retryInterrupted = new CountDownLatch(1);
+        var retryStopped = new CountDownLatch(1);
         var abandonedWorkerFailed = new CountDownLatch(1);
         var abandonedCause = new AtomicReference<Throwable>();
 
-        var retry = Retry.<String>create("retry-under-test")
+        var retry = Retry.of("retry-under-test", RetryConfig.defaults()
                 .withMaxAttempts(3)
-                .withInitialDelay(2_000)
-                .withShouldRetry(e -> true)
-                .withListener(event -> {
-                    if (event instanceof RetryEvent.Interrupted) {
-                        retryInterrupted.countDown();
-                    }
-                });
-        var timeout = Timeout.<String>of("timeout-under-test", SHORT_TIMEOUT)
-                .withListener(event -> {
-                    if (event instanceof TimeoutEvent.AbandonedWorkerFailed abandoned) {
-                        abandonedCause.set(abandoned.cause());
-                        abandonedWorkerFailed.countDown();
-                    }
-                });
+                .withInitialDelay(Duration.ofMillis(2_000))
+                .withShouldRetry(e -> true));
+        retry.events().subscribe(event -> {
+            if (event instanceof RetryEvent.Exhausted) {
+                retryStopped.countDown();
+            }
+        });
+        var timeout = Timeout.of("timeout-under-test", TimeoutConfig.of(SHORT_TIMEOUT));
+        timeout.events().subscribe(event -> {
+            if (event instanceof TimeoutEvent.AbandonedWorkerFailed abandoned) {
+                abandonedCause.set(abandoned.failure());
+                abandonedWorkerFailed.countDown();
+            }
+        });
         var policy = Policy.compose(timeout).and(retry);
 
         // The operation always fails fast with a retryable failure (shouldRetry always true),
@@ -85,40 +67,45 @@ class PolicyInterruptPropagationTest {
             throw new RuntimeException("always fails");
         });
 
-        assertThat(outcome).isInstanceOfSatisfying(Outcome.TimedOut.class,
-                timedOut -> assertThat(timedOut.timeout()).isEqualTo(SHORT_TIMEOUT));
+        assertThat(outcome).isInstanceOfSatisfying(Outcome.Failure.class, failure ->
+                assertThat(failure.cause()).isInstanceOfSatisfying(ResilientTimeoutException.class,
+                        expired -> assertThat(expired.timeout()).isEqualTo(SHORT_TIMEOUT)));
 
         var exception = assertThrows(ResilientTimeoutException.class, () -> policy.call(() -> {
             throw new RuntimeException("always fails");
         }));
         assertThat(exception.timeout()).isEqualTo(SHORT_TIMEOUT);
 
-        assertThat(awaitLatch(retryInterrupted))
+        assertThat(awaitLatch(retryStopped))
                 .as("Retry must observe the interrupt during its backoff wait, not miss it")
                 .isTrue();
         assertThat(awaitLatch(abandonedWorkerFailed))
                 .as("the abandoned worker running Retry must report how the interrupt resolved")
                 .isTrue();
         assertThat(abandonedCause.get())
-                .as("the interrupt must resolve as an interruption, never as exhaustion or rejection")
-                .isInstanceOf(RetryInterruptedException.class);
+                .as("nobody cancelled the call, so the retry loop just runs out of time")
+                .isInstanceOf(RuntimeException.class)
+                .hasMessage("always fails");
     }
 
     @Test
-    void should_interruptBulkheadPermitWaitAndSurfaceTimeoutToCaller_when_timeoutWrapsBulkhead() throws InterruptedException {
+    void should_interruptBulkheadPermitWaitAndRejectTheCall_when_timeoutWrapsBulkhead()
+            throws InterruptedException {
         var permitHeld = new CountDownLatch(1);
         var releaseHolder = new CountDownLatch(1);
-        var abandonedWorkerFailed = new CountDownLatch(1);
-        var abandonedCause = new AtomicReference<Throwable>();
+        var waitsEnded = new CountDownLatch(2);
+        var workerAbandoned = new AtomicBoolean(false);
         var innerOperationRan = new AtomicBoolean(false);
 
-        var bulkhead = Bulkhead.<String>of("policy-interrupt-propagation-test", 1)
-                .withMaxWait(Duration.ofSeconds(5))
-                .withListener(event -> {
-                    if (event instanceof BulkheadEvent.Permitted) {
-                        permitHeld.countDown();
-                    }
-                });
+        var bulkhead = Bulkhead.of("policy-interrupt-propagation-test", BulkheadConfig.of(1)
+                .withMaxWait(Duration.ofSeconds(5)));
+        bulkhead.events().subscribe(event -> {
+            if (event instanceof BulkheadEvent.Permitted) {
+                permitHeld.countDown();
+            } else if (event instanceof BulkheadEvent.Rejected) {
+                waitsEnded.countDown();
+            }
+        });
 
         // Hold the bulkhead's single permit on a separate thread for the whole test, so the
         // Policy-driven call below finds no permit available and must wait for one.
@@ -129,13 +116,12 @@ class PolicyInterruptPropagationTest {
         try {
             assertThat(awaitLatch(permitHeld)).as("holder must acquire the sole permit first").isTrue();
 
-            var timeout = Timeout.<String>of("timeout-under-test", SHORT_TIMEOUT)
-                    .withListener(event -> {
-                        if (event instanceof TimeoutEvent.AbandonedWorkerFailed abandoned) {
-                            abandonedCause.set(abandoned.cause());
-                            abandonedWorkerFailed.countDown();
-                        }
-                    });
+            var timeout = Timeout.of("timeout-under-test", TimeoutConfig.of(SHORT_TIMEOUT));
+            timeout.events().subscribe(event -> {
+                if (event instanceof TimeoutEvent.AbandonedWorkerFailed) {
+                    workerAbandoned.set(true);
+                }
+            });
             var policy = Policy.compose(timeout).and(bulkhead);
 
             var outcome = policy.outcome(() -> {
@@ -143,28 +129,22 @@ class PolicyInterruptPropagationTest {
                 return "never";
             });
 
-            assertThat(outcome).isInstanceOfSatisfying(Outcome.TimedOut.class,
-                    timedOut -> assertThat(timedOut.timeout()).isEqualTo(SHORT_TIMEOUT));
+            assertThat(outcome).isInstanceOfSatisfying(Outcome.Failure.class, failure ->
+                assertThat(failure.cause()).isInstanceOf(BulkheadFullException.class));
 
-            var exception = assertThrows(ResilientTimeoutException.class, () -> policy.call(() -> {
+            assertThrows(BulkheadFullException.class, () -> policy.call(() -> {
                 innerOperationRan.set(true);
                 return "never";
             }));
-            assertThat(exception.timeout()).isEqualTo(SHORT_TIMEOUT);
 
             assertThat(innerOperationRan.get())
                     .as("the operation must never run: it is the permit wait itself that gets interrupted")
                     .isFalse();
 
-            assertThat(awaitLatch(abandonedWorkerFailed))
-                    .as("the abandoned worker blocked on the bulkhead permit must report the interrupt")
+            assertThat(awaitLatch(waitsEnded))
+                    .as("both waits for the bulkhead permit must end when the timeout expires")
                     .isTrue();
-            assertThat(abandonedCause.get())
-                    .as("Bulkhead has no dedicated interrupted-exception type; interruption while " +
-                            "waiting for a permit is reported as a wrapped InterruptedException")
-                    .isInstanceOf(ResilientException.class)
-                    .hasCauseInstanceOf(InterruptedException.class)
-                    .hasMessageContaining("permit");
+            assertThat(workerAbandoned).isFalse();
         } finally {
             releaseHolder.countDown();
             holder.join(AWAIT_TIMEOUT.toMillis());
@@ -172,25 +152,30 @@ class PolicyInterruptPropagationTest {
     }
 
     @Test
-    void should_interruptRateLimiterWindowWaitAndSurfaceTimeoutToCaller_when_timeoutWrapsRateLimiter() {
-        var abandonedWorkerFailed = new CountDownLatch(1);
-        var abandonedCause = new AtomicReference<Throwable>();
+    void should_interruptRateLimiterWindowWaitAndRejectTheCall_when_timeoutWrapsRateLimiter() {
+        var waitsEnded = new CountDownLatch(2);
+        var workerAbandoned = new AtomicBoolean(false);
         var innerOperationRan = new AtomicBoolean(false);
 
-        var rateLimiter = RateLimiter.<String>of("policy-interrupt-propagation-test", 1, Duration.ofSeconds(2))
-                .withMaxWait(Duration.ofSeconds(5));
+        var rateLimiter = RateLimiter.of(
+                "policy-interrupt-propagation-test",
+                RateLimiterConfig.of(1, Duration.ofSeconds(2)).withMaxWait(Duration.ofSeconds(5)));
 
         // Consume the single permit for the current window up front, so the Policy-driven calls
         // below find none left and must wait for the next window to open.
         rateLimiter.call(() -> "priming call");
+        rateLimiter.events().subscribe(event -> {
+            if (event instanceof RateLimiterEvent.Rejected) {
+                waitsEnded.countDown();
+            }
+        });
 
-        var timeout = Timeout.<String>of("timeout-under-test", SHORT_TIMEOUT)
-                .withListener(event -> {
-                    if (event instanceof TimeoutEvent.AbandonedWorkerFailed abandoned) {
-                        abandonedCause.set(abandoned.cause());
-                        abandonedWorkerFailed.countDown();
-                    }
-                });
+        var timeout = Timeout.of("timeout-under-test", TimeoutConfig.of(SHORT_TIMEOUT));
+        timeout.events().subscribe(event -> {
+            if (event instanceof TimeoutEvent.AbandonedWorkerFailed) {
+                workerAbandoned.set(true);
+            }
+        });
         var policy = Policy.compose(timeout).and(rateLimiter);
 
         var outcome = policy.outcome(() -> {
@@ -198,28 +183,22 @@ class PolicyInterruptPropagationTest {
             return "never";
         });
 
-        assertThat(outcome).isInstanceOfSatisfying(Outcome.TimedOut.class,
-                timedOut -> assertThat(timedOut.timeout()).isEqualTo(SHORT_TIMEOUT));
+        assertThat(outcome).isInstanceOfSatisfying(Outcome.Failure.class, failure ->
+                assertThat(failure.cause()).isInstanceOf(RateLimitExceededException.class));
 
-        var exception = assertThrows(ResilientTimeoutException.class, () -> policy.call(() -> {
+        assertThrows(RateLimitExceededException.class, () -> policy.call(() -> {
             innerOperationRan.set(true);
             return "never";
         }));
-        assertThat(exception.timeout()).isEqualTo(SHORT_TIMEOUT);
 
         assertThat(innerOperationRan.get())
                 .as("the operation must never run: it is the window wait itself that gets interrupted")
                 .isFalse();
 
-        assertThat(awaitLatch(abandonedWorkerFailed))
-                .as("the abandoned worker blocked on the rate limiter window must report the interrupt")
+        assertThat(awaitLatch(waitsEnded))
+                .as("both waits for the next window must end when the timeout expires")
                 .isTrue();
-        assertThat(abandonedCause.get())
-                .as("RateLimiter has no dedicated interrupted-exception type; interruption while " +
-                        "waiting for the next window is reported as a wrapped InterruptedException")
-                .isInstanceOf(ResilientException.class)
-                .hasCauseInstanceOf(InterruptedException.class)
-                .hasMessageContaining("rate limiter");
+        assertThat(workerAbandoned).isFalse();
     }
 
     private static boolean awaitLatch(CountDownLatch latch) {

@@ -2,10 +2,10 @@
 set -euo pipefail
 
 # Cuts a resiliencia release: bumps the reactor version, commits, tags, and pushes the tag.
-# Pushing the tag triggers .github/workflows/release.yml, which builds, signs, and stages the
-# publishable modules (core, patterns, compose, metrics, micrometer, opentelemetry, test) on the
-# Central Publisher Portal. A manual "Publish" click on the Portal is still required after that,
-# since Central artifacts are immutable once released.
+# Pushing the tag triggers .github/workflows/release.yml, which builds, signs, and publishes the
+# publishable modules (core, patterns, compose, metrics, micrometer, opentelemetry, test) to Maven
+# Central. The workflow waits for the approval of the `release` environment, and after that nothing
+# else stops it. A published version can never be changed or removed.
 #
 # Usage: scripts/release.sh <version>   e.g. scripts/release.sh 1.0.0-beta.1
 
@@ -33,8 +33,8 @@ if [ "$CURRENT_BRANCH" != "main" ]; then
   exit 1
 fi
 
-if git rev-parse "$TAG" >/dev/null 2>&1; then
-  echo "Tag $TAG already exists." >&2
+if git rev-parse "$TAG" >/dev/null 2>&1 || [ -n "$(git ls-remote --tags origin "refs/tags/$TAG")" ]; then
+  echo "Tag $TAG already exists, here or on origin. Delete it only if that version was never published." >&2
   exit 1
 fi
 
@@ -46,15 +46,24 @@ echo "Verifying the reactor still builds (compile, test, package sources/javadoc
 mvn -q clean verify
 
 git add pom.xml resiliencia-*/pom.xml
-git commit -m "Release $VERSION"
+BUMPED=false
+# There is nothing to commit if the reactor already has this version.
+if ! git diff --cached --quiet; then
+  git commit -m "Release $VERSION"
+  BUMPED=true
+fi
 
-read -r -p "About to tag $TAG and push it, which triggers the release workflow. Continue? [y/N] " CONFIRM
+read -r -p "About to tag $TAG and push it. Once approved in GitHub, $VERSION is published to Maven Central for good. Continue? [y/N] " CONFIRM
 if [[ "$CONFIRM" != "y" && "$CONFIRM" != "Y" ]]; then
-  echo "Aborted before tagging. The version bump commit is still local; run 'git reset --hard HEAD~1' if you want to undo it." >&2
+  echo "Aborted before tagging." >&2
+  if [ "$BUMPED" = true ]; then
+    echo "The version bump commit is still local; run 'git reset --hard HEAD~1' if you want to undo it." >&2
+  fi
   exit 1
 fi
 
 git tag -a "$TAG" -m "Release $VERSION"
 git push origin main "$TAG"
 
-echo "Pushed $TAG. Watch the Release workflow, then review and Publish the staged bundle at https://central.sonatype.com/publishing."
+echo "Pushed $TAG. Approve the run: https://github.com/tec-eli/resiliencia/actions/workflows/release.yml."
+echo "The Release workflow passes once $VERSION is published: https://central.sonatype.com/publishing."

@@ -1,12 +1,13 @@
 package io.github.teceli.resiliencia.examples;
 
 import io.github.teceli.resiliencia.compose.Policy;
-import io.github.teceli.resiliencia.core.api.ResilientException;
 import io.github.teceli.resiliencia.patterns.retry.Retry;
+import io.github.teceli.resiliencia.patterns.retry.RetryConfig;
 import io.github.teceli.resiliencia.patterns.retry.RetryEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -14,7 +15,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  *
  * <ol>
  *   <li>Success after a transient failure</li>
- *   <li>Retry exhaustion</li>
+ *   <li>Retry exhaustion: the exception of the last attempt comes out unchanged</li>
  *   <li>Observing retry events through a listener</li>
  * </ol>
  */
@@ -22,7 +23,7 @@ public final class RetryExample {
     private static final Logger log = LoggerFactory.getLogger(RetryExample.class);
 
     private static final int MAX_ATTEMPTS = 3;
-    private static final long INITIAL_DELAY_MS = 50;
+    private static final Duration INITIAL_DELAY = Duration.ofMillis(50);
     private static final double BACKOFF_MULTIPLIER = 2.0;
 
     private static final String RESULT = "Result: {}";
@@ -45,11 +46,11 @@ public final class RetryExample {
         var attempts = new AtomicInteger();
 
         // The default Retry only retries I/O failures; this example fails with a different exception
-        var retry = Retry.<String>create("success-after-retry")
+        var retry = Retry.of("success-after-retry", RetryConfig.defaults()
                 .withMaxAttempts(MAX_ATTEMPTS)
-                .withInitialDelay(INITIAL_DELAY_MS)
+                .withInitialDelay(INITIAL_DELAY)
                 .withBackoffMultiplier(BACKOFF_MULTIPLIER)
-                .withShouldRetry(error -> true);
+                .withShouldRetry(error -> true));
 
         var policy = Policy.compose(retry);
 
@@ -63,7 +64,7 @@ public final class RetryExample {
             });
             log.info(RESULT, result);
             log.info(TOTAL_ATTEMPTS, attempts.get());
-        } catch (ResilientException e) {
+        } catch (IllegalStateException e) {
             log.warn(FAILURE, e.getMessage());
         }
     }
@@ -73,10 +74,10 @@ public final class RetryExample {
 
         var attempts = new AtomicInteger();
 
-        var retry = Retry.<String>create("retry-exhaustion")
+        var retry = Retry.of("retry-exhaustion", RetryConfig.defaults()
                 .withMaxAttempts(MAX_ATTEMPTS)
-                .withInitialDelay(INITIAL_DELAY_MS)
-                .withShouldRetry(error -> true);
+                .withInitialDelay(INITIAL_DELAY)
+                .withShouldRetry(error -> true));
 
         var policy = Policy.compose(retry);
 
@@ -85,7 +86,7 @@ public final class RetryExample {
                 throw new IllegalStateException("Always fails (attempt " + attempts.incrementAndGet() + ")");
             });
             log.info(RESULT, result);
-        } catch (ResilientException e) {
+        } catch (IllegalStateException e) {
             log.warn(FAILURE, e.getMessage());
             log.info(TOTAL_ATTEMPTS, attempts.get());
         }
@@ -96,19 +97,19 @@ public final class RetryExample {
 
         var attempts = new AtomicInteger();
 
-        var retry = Retry.<String>create("retry-with-listener")
+        var retry = Retry.of("retry-with-listener", RetryConfig.defaults()
                 .withMaxAttempts(MAX_ATTEMPTS)
-                .withInitialDelay(INITIAL_DELAY_MS)
-                .withShouldRetry(error -> true)
-                .withListener(event -> {
-                    if (event instanceof RetryEvent.AttemptFailed failed) {
-                        log.info("Attempt {} failed: {}", failed.attemptNumber(), failed.error().getMessage());
-                    } else if (event instanceof RetryEvent.Success success) {
-                        log.info("Succeeded after {} attempts", success.totalAttempts());
-                    } else if (event instanceof RetryEvent.Exhausted exhausted) {
-                        log.info("Exhausted after {} attempts", exhausted.totalAttempts());
-                    }
-                });
+                .withInitialDelay(INITIAL_DELAY)
+                .withShouldRetry(error -> true));
+        retry.events().subscribe(event -> {
+            if (event instanceof RetryEvent.AttemptFailed failed) {
+                log.info("Attempt {} failed: {}", failed.attempt(), failed.failure().getMessage());
+            } else if (event instanceof RetryEvent.Succeeded succeeded) {
+                log.info("Succeeded after {} attempts", succeeded.attempt());
+            } else if (event instanceof RetryEvent.Exhausted exhausted) {
+                log.info("Exhausted after {} attempts", exhausted.attempt());
+            }
+        });
 
         var policy = Policy.compose(retry);
 
@@ -121,7 +122,7 @@ public final class RetryExample {
                 return "Success!";
             });
             log.info(RESULT, result);
-        } catch (ResilientException e) {
+        } catch (IllegalStateException e) {
             log.warn(FAILURE, e.getMessage());
         }
     }

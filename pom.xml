@@ -57,10 +57,15 @@
     <properties>
         <java.version>21</java.version>
         <maven.compiler.release>21</maven.compiler.release>
+        <!-- A public type from a module that is not required as transitive breaks module path users. -->
+        <maven.compiler.failOnWarning>true</maven.compiler.failOnWarning>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 
         <!-- Test -->
         <junit.version>6.1.1</junit.version>
+
+        <assertj.version>3.27.7</assertj.version>
+        <mockito.version>5.23.0</mockito.version>
 
         <!-- Logging -->
         <slf4j.version>2.0.18</slf4j.version>
@@ -88,7 +93,7 @@
 
         <!--
             site/static/apidocs is committed, generated Oracle JDK javadoc-tool output (regenerated
-            and overwritten on every page deploy via javadoc:aggregate, see .github/workflows/pages.yml).
+            and overwritten on every page deploy via javadoc:aggregate).
             It is not project source, so Sonar's HTML/JS rules on it (e.g. the tool's own `<html lang>`
             with no value, its `var`-based scripts) are not actionable findings.
         -->
@@ -105,7 +110,17 @@
             <dependency>
                 <groupId>org.assertj</groupId>
                 <artifactId>assertj-core</artifactId>
-                <version>3.27.7</version>
+                <version>${assertj.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.mockito</groupId>
+                <artifactId>mockito-core</artifactId>
+                <version>${mockito.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.mockito</groupId>
+                <artifactId>mockito-junit-jupiter</artifactId>
+                <version>${mockito.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.slf4j</groupId>
@@ -157,9 +172,11 @@
                 replaces is sunset). extensions=true makes it the deployment mechanism for `mvn deploy`.
                 maven.deploy.skip has no effect on this plugin (a known gap: it aggregates the whole
                 reactor into one bundle regardless of that flag), so modules that aren't ready to
-                publish are excluded explicitly via excludeArtifacts instead. autoPublish is
-                deliberately false: a deployment lands as a staged, reviewable bundle in the Portal and
-                must be published manually, since Central artifacts are immutable once released.
+                publish are excluded explicitly via excludeArtifacts instead. autoPublish releases the
+                bundle as soon as Central validates it, with no manual step in the Portal. This cannot be
+                undone, since Central artifacts are immutable. waitUntil=published makes the build
+                succeed only once they are really published, and it can take longer than the default
+                limit of 30 minutes.
             -->
             <plugin>
                 <groupId>org.sonatype.central</groupId>
@@ -168,7 +185,9 @@
                 <extensions>true</extensions>
                 <configuration>
                     <publishingServerId>central</publishingServerId>
-                    <autoPublish>false</autoPublish>
+                    <autoPublish>true</autoPublish>
+                    <waitUntil>published</waitUntil>
+                    <waitMaxTime>3600</waitMaxTime>
                     <excludeArtifacts>
                         <excludeArtifact>resiliencia-spring</excludeArtifact>
                         <excludeArtifact>resiliencia-quarkus</excludeArtifact>
@@ -190,6 +209,7 @@
                         <release>${java.version}</release>
                         <compilerArgs>
                             <arg>-parameters</arg>
+                            <arg>-Xlint:exports,-requires-transitive-automatic</arg>
                         </compilerArgs>
                     </configuration>
                 </plugin>

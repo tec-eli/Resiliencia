@@ -49,25 +49,31 @@ invocation that started them — it is not a configurable property.
 Three outcomes are possible once the worker finishes or the deadline passes:
 
 - **Success within the deadline** — `outcome()` returns `Outcome.Success`; `call()` returns the value.
-- **Deadline passes first** — `outcome()` returns `Outcome.TimedOut`; `call()` throws
-  `ResilientTimeoutException`. `Outcome.TimedOut.fold()` also converts to a `ResilientTimeoutException`
-  for callers using the functional style.
+- **Deadline passes first** — `call()` throws `ResilientTimeoutException`, and `outcome()` returns an
+  `Outcome.Failure` with that exception.
 - **The operation itself throws** before the deadline — `outcome()` returns `Outcome.Failure`;
-  `call()` rethrows the original `RuntimeException` unchanged, or wraps a checked exception in a
-  `ResilientException`. An `Error` thrown by the operation is never wrapped — it is stored on the
-  worker and rethrown as-is on the caller's thread once `join()` confirms the worker has finished.
+  `call()` rethrows the original exception unchanged, checked or not. An `Error` thrown by the
+  operation is stored on the worker and rethrown as-is on the caller's thread once `join()` confirms the worker has finished.
+
+If the deadline passes while the call still waits for its first Bulkhead or RateLimiter permit, the operation never ran
+and that pattern is what failed. The caller gets `BulkheadFullException` or `RateLimitExceededException` instead of a
+timeout, the event is `Failed`, and the operation never starts later. If an earlier attempt already ran, the caller gets the timeout.
+
+This needs the patterns to be combined with `Policy`. In `timeout.call(() -> bulkhead.call(...))` the lambda is your own
+code, which may have done something before it waited for the permit, so the caller gets the timeout.
 
 When `cancelOnTimeout` is `false`, the worker is left to run to completion in the background instead
-of being interrupted — the caller still gets `Outcome.TimedOut` / `ResilientTimeoutException`
-immediately, only the worker's fate changes. In both cases, a worker that is still running when the
+of being interrupted — the caller still gets the `ResilientTimeoutException` immediately, only the worker's fate changes. In both cases, a worker that is still running when the
 deadline passes is "abandoned": its eventual result can no longer reach the caller (who already
-received `TimedOut`), so it is only reported best-effort via `AbandonedWorkerSucceeded` /
+received the timeout), so it is only reported best-effort via `AbandonedWorkerSucceeded` /
 `AbandonedWorkerFailed` events, never as a second `Outcome`.
+
+If an abandoned worker throws an `Error`, such as `OutOfMemoryError`, it is also logged, so it leaves a trace even
+without a listener.
 
 A separate edge case: if the *calling* thread itself is interrupted while blocked in `join()` — not
 the deadline elapsing — the worker is interrupted as a best-effort cleanup, the caller's interrupt
-status is restored, and `outcome()` returns `Outcome.Failure` wrapping a `ResilientException`
-("Interrupted while waiting for operation to complete"). No `TimeoutEvent` is emitted for this path,
+status is restored, and `outcome()` returns `Outcome.Failure` with a `CancelledException`, which `call()` throws. No `TimeoutEvent` is emitted for this path,
 since it never reached a normal completion or a deadline verdict.
 
 </div>
@@ -76,7 +82,36 @@ since it never reached a normal completion or a deadline verdict.
 
 <p className="eyebrow">03</p>
 
+## Thread context
+
+The operation runs on another thread, so it does not see the `ThreadLocal` values of the caller. This affects anything
+stored that way, such as the logging context (MDC), the current trace, a transaction or the security context. Read what
+you need before the call, and set it again inside the operation:
+
+```java
+var context = MDC.getCopyOfContextMap();
+
+var order = timeout.call(() -> {
+    if (context != null) {
+        MDC.setContextMap(context);
+    }
+    return api.fetchOrder(orderId);
+});
+```
+
+There is nothing to clean up afterwards, because each call uses a new thread. `callAsync` runs the operation on another
+thread too, in every pattern.
+
+</div>
+
+<div className="detail-block">
+
+<p className="eyebrow">04</p>
+
 ## Configuration
+
+The options live in an immutable `TimeoutConfig`. Each `withX` method returns a new configuration, and one
+configuration can be shared by several instances. Each instance keeps its own state.
 
 <div className="table-scroll">
 <table className="bom-table">
@@ -84,12 +119,13 @@ since it never reached a normal completion or a deadline verdict.
     <tr><th>property</th><th>required</th><th>description</th></tr>
   </thead>
   <tbody>
-    <tr><td>name</td><td>yes</td><td>Identifier used in every event, set via <code>of(name, timeout)</code> — no wither, not runtime-changeable</td></tr>
-    <tr><td>timeout</td><td>yes</td><td>Maximum time the caller waits before the operation is considered timed out, set via <code>of(name, timeout)</code>. Must be positive; no default</td></tr>
-    <tr><td>withTimeout()</td><td>no</td><td>Change the timeout on an existing instance, producing a new one. Must be positive</td></tr>
-    <tr><td>cancelOnTimeout</td><td>no</td><td>Interrupt the worker thread when the deadline passes. Default: true</td></tr>
-    <tr><td>withListener()</td><td>no</td><td>Subscribe to timeout events (e.g. Succeeded, TimedOut, Failed)</td></tr>
+    <tr><td>name</td><td>yes</td><td>Identifier used in every event, first argument of <code>Timeout.of(name, config)</code></td></tr>
+    <tr><td>timeout</td><td>yes</td><td>Maximum time the caller waits before the operation is considered timed out, set via <code>TimeoutConfig.of(timeout)</code>. Must be positive; no default</td></tr>
+    <tr><td>withTimeout()</td><td>no</td><td>A copy of the configuration with another timeout. Must be positive</td></tr>
+    <tr><td>cancelOnTimeout</td><td>no</td><td>Interrupt the worker thread when the deadline passes. If false, a running operation finishes on its own, but a wait for a Bulkhead or RateLimiter permit still ends and no more retries start. Default: true</td></tr>
     <tr><td>withClock()</td><td>no</td><td>Custom Clock for event timestamps only — does not affect the deadline, which is enforced against real elapsed time. Default: system clock</td></tr>
+    <tr><td>name() / config()</td><td>inspect</td><td>The name and the <code>TimeoutConfig</code> of the instance</td></tr>
+    <tr><td>events()</td><td>inspect</td><td>Subscribe to timeout events (e.g. Succeeded, TimedOut, Failed). Closing the returned subscription stops the delivery</td></tr>
   </tbody>
 </table>
 </div>
@@ -98,15 +134,15 @@ since it never reached a normal completion or a deadline verdict.
 
 <div className="detail-block">
 
-<p className="eyebrow">04</p>
+<p className="eyebrow">05</p>
 
 ## Events & failure
 
-- **Succeeded** — the operation completed within the deadline. Carries: timestamp, name, elapsed time.
-- **Failed** — the operation threw before the deadline elapsed. Carries: timestamp, name, the thrown error.
+- **Succeeded** — the operation completed within the deadline. Carries: timestamp, name, `elapsed`.
+- **Failed** — the operation threw before the deadline elapsed, or the deadline elapsed while it waited for its first Bulkhead or RateLimiter permit. Carries: timestamp, name, `failure`.
 - **TimedOut** — the deadline elapsed before the operation finished. Carries: timestamp, name, the configured timeout.
-- **AbandonedWorkerSucceeded** — a worker abandoned after `TimedOut` eventually succeeded anyway. Observability only; the caller already received `Outcome.TimedOut`. Carries: timestamp, name.
-- **AbandonedWorkerFailed** — a worker abandoned after `TimedOut` eventually threw. Observability only. Carries: timestamp, name, the thrown cause.
+- **AbandonedWorkerSucceeded** — a worker abandoned after `TimedOut` eventually succeeded anyway. Observability only; the caller already received the timeout. Carries: timestamp, name.
+- **AbandonedWorkerFailed** — a worker abandoned after `TimedOut` eventually threw. Observability only. Carries: timestamp, name, `failure`.
 
 <div style={{marginTop: '1rem'}}>
   Throws <code>ResilientTimeoutException</code> when the deadline passes. Field: the configured

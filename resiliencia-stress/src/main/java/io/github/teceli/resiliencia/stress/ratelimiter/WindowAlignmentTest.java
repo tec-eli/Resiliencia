@@ -1,7 +1,8 @@
 package io.github.teceli.resiliencia.stress.ratelimiter;
 
 import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiter;
-import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiterException;
+import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiterConfig;
+import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimitExceededException;
 import io.github.teceli.resiliencia.stress.support.ManualClock;
 import org.openjdk.jcstress.annotations.Actor;
 import org.openjdk.jcstress.annotations.Arbiter;
@@ -35,9 +36,9 @@ public class WindowAlignmentTest {
     private final AtomicInteger window2AdmittedCount = new AtomicInteger(0);
     private final ManualClock clock = ManualClock.create();
 
-    private final RateLimiter<String> limiter = RateLimiter.<String>of("stress-window-alignment", LIMIT, PERIOD)
+    private final RateLimiter limiter = RateLimiter.of("stress-window-alignment", RateLimiterConfig.of(LIMIT, PERIOD)
             .withClock(clock)
-            .withMaxWait(Duration.ZERO);
+            .withMaxWait(Duration.ZERO));
 
     /**
      * Fills the first window by making LIMIT calls sequentially.
@@ -48,7 +49,7 @@ public class WindowAlignmentTest {
         for (int i = 0; i < LIMIT; i++) {
             try {
                 limiter.call(() -> "ok");
-            } catch (RateLimiterException e) {
+            } catch (RateLimitExceededException e) {
                 throw new AssertionError("Setup failed: could not fill window 1", e);
             }
         }
@@ -60,7 +61,7 @@ public class WindowAlignmentTest {
         try {
             limiter.call(() -> "ok");
             window2AdmittedCount.incrementAndGet();
-        } catch (RateLimiterException rejected) {
+        } catch (RateLimitExceededException rejected) {
             // Expected: window 2 has been filled already by other actors
         }
     }

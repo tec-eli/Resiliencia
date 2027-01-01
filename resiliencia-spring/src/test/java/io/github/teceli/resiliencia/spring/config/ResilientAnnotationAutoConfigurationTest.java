@@ -1,6 +1,5 @@
 package io.github.teceli.resiliencia.spring.config;
 
-import io.github.teceli.resiliencia.core.api.Outcome;
 import io.github.teceli.resiliencia.core.api.Resilient;
 import io.github.teceli.resiliencia.spring.annotation.Retry;
 
@@ -37,16 +36,11 @@ class ResilientAnnotationAutoConfigurationTest {
         }
 
         @Bean
-        Resilient<Object> orderRetry() {
-            return new Resilient<>() {
+        Resilient orderRetry() {
+            return new Resilient() {
                 @Override
-                public Object call(Operation<Object> operation) {
+                public <T, X extends Exception> T call(Operation<T, X> operation) throws X {
                     return operation.execute();
-                }
-
-                @Override
-                public Outcome<Object> outcome(Operation<Object> operation) {
-                    throw new UnsupportedOperationException("not used by this test");
                 }
             };
         }

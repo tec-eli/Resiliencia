@@ -21,11 +21,17 @@ resiliencia/
 ├── resiliencia-core/           ← Interfaces, base types, SPI
 ├── resiliencia-patterns/       ← The resilience patterns
 ├── resiliencia-compose/        ← Policy and composition
-├── resiliencia-metrics/        ← Observability (Micrometer / OTel)
+├── resiliencia-metrics/        ← Metrics abstraction, independent of the backend
+├── resiliencia-micrometer/     ← Micrometer integration
+├── resiliencia-opentelemetry/  ← OpenTelemetry integration
+├── resiliencia-spring/         ← Spring Boot integration (early preview, not published)
+├── resiliencia-quarkus/        ← Quarkus integration (skeleton, not published)
+├── resiliencia-micronaut/      ← Micronaut integration (skeleton, not published)
+├── resiliencia-test/           ← Test helpers for users of the library
+├── resiliencia-stress/         ← Concurrency stress tests (not published)
 ├── resiliencia-examples/       ← Usage examples (not published)
-├── docs/
-│   ├── ARCHITECTURE.md
-│   └── specs/
+├── site/                       ← Documentation site
+├── docs/architecture/          ← ARCHITECTURE.md and one spec per concept
 ├── README.md
 └── CONTRIBUTING.md
 ```
@@ -73,7 +79,7 @@ Avoid anonymous classes and raw types.
 
 1. Open an issue describing the use case — not the implementation
 2. Wait for feedback before starting to code
-3. If it is a significant design decision, it may result in a new ADR
+3. If it is a significant design decision, it is recorded in the architecture docs
 
 ### Submitting a PR
 
@@ -96,7 +102,7 @@ mvn verify
 mvn verify -pl resiliencia-patterns
 
 # Run a specific test class
-mvn test -pl resiliencia-patterns -Dtest=RetryTest
+mvn test -pl resiliencia-patterns -Dtest=RetryPatternTest
 ```
 
 ### What to test
@@ -106,8 +112,8 @@ mvn test -pl resiliencia-patterns -Dtest=RetryTest
 - Concurrency — patterns must be thread-safe under concurrent load
 - Configuration edge cases — zero attempts, zero duration, etc.
 
-Internal packages may require `--add-opens` in the Surefire configuration. This is already set up in the parent POM. 
-Do not expose internal packages to work around this.
+Tests live in the same package as the code they test, so they can reach its package-private members. Do not export
+internal packages to test them.
 
 ---
 
@@ -121,10 +127,11 @@ Do not expose internal packages to work around this.
 
 ---
 
-## ADR — Architecture Decision Records
+## Design decisions
 
-When a contribution involves a significant design decision, document it as a new ADR in `docs/adr/`. Look at the 
-existing ADRs for format reference. Include the ADR in the same PR as the code.
+When a contribution involves a significant design decision, document it with its rationale in the spec of the concept it
+affects, under `docs/architecture/`, or in `docs/architecture/ARCHITECTURE.md` if it affects several modules. Include it
+in the same PR as the code.
 
 ---
 
