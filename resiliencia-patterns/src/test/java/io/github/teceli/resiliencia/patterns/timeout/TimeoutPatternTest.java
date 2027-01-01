@@ -4,6 +4,7 @@ import io.github.teceli.resiliencia.core.api.CancelledException;
 import io.github.teceli.resiliencia.core.api.Outcome;
 import io.github.teceli.resiliencia.core.api.PatternKind;
 import io.github.teceli.resiliencia.core.api.ResilientTimeoutException;
+import io.github.teceli.resiliencia.patterns.internal.Failures;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
@@ -234,6 +235,24 @@ class TimeoutPatternTest {
             throw boom;
         }));
 
+        assertThat(events)
+                .singleElement()
+                .isInstanceOfSatisfying(TimeoutEvent.Failed.class, f ->
+                        assertThat(f.failure()).isSameAs(boom));
+    }
+
+    @Test
+    void should_rethrowUnchanged_when_operationThrowsThrowableThatIsNotAnException() {
+        var events = new ArrayList<TimeoutEvent>();
+        var boom = new Throwable("boom");
+        var timeout = Timeout.of("timeout-under-test", TimeoutConfig.of(GENEROUS_TIMEOUT));
+        timeout.events().subscribe(events::add);
+
+        var thrown = assertThrows(Throwable.class, () -> timeout.call(() -> {
+            throw Failures.<RuntimeException>rethrow(boom);
+        }));
+
+        assertThat(thrown).isSameAs(boom);
         assertThat(events)
                 .singleElement()
                 .isInstanceOfSatisfying(TimeoutEvent.Failed.class, f ->

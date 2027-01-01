@@ -128,6 +128,31 @@ class ResilientCallAsyncTest {
         }
     }
 
+    @Test
+    @Execution(ExecutionMode.SAME_THREAD)
+    void should_completeExceptionally_when_operationThrowsThrowableThatIsNotAnException() {
+        var boom = new Throwable("boom");
+        var originalHandler = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((t, e) -> { });
+
+        try {
+            var future = passthrough().callAsync(() -> {
+                throw ResilientCallAsyncTest.<RuntimeException>sneaky(boom);
+            });
+
+            assertThatExceptionOfType(ExecutionException.class)
+                    .isThrownBy(() -> future.get(5, TimeUnit.SECONDS))
+                    .withCause(boom);
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(originalHandler);
+        }
+    }
+
+    @SuppressWarnings("unchecked") // Lets a test throw what Java code can't declare
+    private static <E extends Throwable> RuntimeException sneaky(Throwable thrown) throws E {
+        throw (E) thrown;
+    }
+
     /**
      * Minimal Resilient implementation so the interface's default callAsync is what's under test.
      */

@@ -8,6 +8,7 @@ import io.github.teceli.resiliencia.core.api.PatternKind;
 import io.github.teceli.resiliencia.core.api.RejectedException;
 import io.github.teceli.resiliencia.core.spi.Clock;
 import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadFullException;
+import io.github.teceli.resiliencia.patterns.internal.Failures;
 import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimitExceededException;
 import io.github.teceli.resiliencia.patterns.retry.Retry;
 import io.github.teceli.resiliencia.patterns.retry.RetryConfig;
@@ -788,6 +789,21 @@ class CircuitBreakerPatternTest {
 
         // The permit consumed by the Error's test call was resolved instead of leaking: the
         // circuit reopens, exactly as it would for a normal failed test call.
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Open.class);
+    }
+
+    @Test
+    void should_reopenCircuit_when_testCallThrowsThrowableThatIsNotAnException() {
+        var clock = new ManualClock();
+        var circuitBreaker = openedCircuitBreaker(clock);
+        var boom = new Throwable("boom");
+        clock.advance(WAIT_DURATION);
+
+        var thrown = assertThrows(Throwable.class, () -> circuitBreaker.call(() -> {
+            throw Failures.<RuntimeException>rethrow(boom);
+        }));
+
+        assertThat(thrown).isSameAs(boom);
         assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Open.class);
     }
 

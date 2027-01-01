@@ -176,6 +176,9 @@ signals a condition the JVM itself may not recover from — it is not a result a
 `Outcome.Failure` or retry/filter logic, and library code must not pretend otherwise. This matches resilience4j's
 behavior and is deliberate, not an oversight.
 
+The same rule covers a `Throwable` that is neither an `Exception` nor an `Error`. Java code cannot declare one in an
+operation, but Kotlin, Scala or Lombok can throw it. Everything below about `Error` applies to it too.
+
 Concretely, across `resiliencia-patterns`:
 
 - `outcome()` is implemented once, in `Resilient`, and only catches `Exception`. An `Error` thrown by the operation

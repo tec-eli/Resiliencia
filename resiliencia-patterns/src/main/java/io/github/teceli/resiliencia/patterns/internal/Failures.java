@@ -72,4 +72,15 @@ public final class Failures {
     public static <X extends Exception> X asDeclared(Exception failure) {
         return (X) failure;
     }
+
+    /**
+     * Throws something caught on another thread exactly as it was, even if the code that runs it can't
+     * declare it, such as a direct subclass of {@code Throwable} thrown from another language.
+     *
+     * @return never; it lets the caller write {@code throw}, so the compiler knows that the call ends there
+     */
+    @SuppressWarnings("unchecked") // Not checked at run time, which is what lets any Throwable through
+    public static <E extends Throwable> RuntimeException rethrow(Throwable thrown) throws E {
+        throw (E) thrown;
+    }
 }

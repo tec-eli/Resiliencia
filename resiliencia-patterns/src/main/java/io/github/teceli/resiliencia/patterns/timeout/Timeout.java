@@ -148,7 +148,7 @@ public final class Timeout extends Resilient {
         var now = config.clock().instant();
         if (execution.error != null) {
             events.emit(new TimeoutEvent.Failed(now, name, execution.error));
-            throw execution.error;
+            throw Failures.<RuntimeException>rethrow(execution.error);
         }
         if (execution.failure != null) {
             events.emit(new TimeoutEvent.Failed(now, name, execution.failure));
@@ -170,7 +170,7 @@ public final class Timeout extends Resilient {
         private final AtomicBoolean settled = new AtomicBoolean();
         private T value;
         private Exception failure;
-        private Error error;
+        private Throwable error; // anything that is not an Exception
         // Written before settling by the caller, and read by the worker only after failing to settle.
         private boolean callerCancelled;
 
@@ -187,8 +187,8 @@ public final class Timeout extends Resilient {
         }
 
         /**
-         * The caller leaves without a result. Whichever side settles last logs the {@code Error} of the
-         * operation, if any, because nobody else will ever see it.
+         * The caller leaves without a result. Whichever side settles last logs the error of the operation,
+         * if any, because nobody else will ever see it.
          */
         private void abandonByCancelledCaller() {
             callerCancelled = true;
@@ -204,7 +204,7 @@ public final class Timeout extends Resilient {
                 value = DeadlineScope.run(operation);
             } catch (Exception e) {
                 failure = Failures.isInterruption(e) && !DeadlineScope.isExpired() ? Failures.cancelled(e) : e;
-            } catch (Error e) {
+            } catch (Throwable e) {
                 // Rethrown on the thread of the caller, or reported as abandoned below.
                 error = e;
             }
@@ -230,7 +230,7 @@ public final class Timeout extends Resilient {
         private void logUnseenError(String when) {
             if (error != null) {
                 // The caller already has its answer, so without this an OutOfMemoryError could go unnoticed.
-                log.error("The operation of timeout '{}' threw an Error {}", name, when, error);
+                log.error("The operation of timeout '{}' failed {}", name, when, error);
             }
         }
     }

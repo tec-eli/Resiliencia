@@ -179,7 +179,7 @@ public final class CircuitBreaker extends Resilient {
                 throw Failures.cancelled(e);
             }
             throw e;
-        } catch (Error e) {
+        } catch (Throwable e) {
             // Recorded as a failed test call, so a HalfOpen permit consumed above is resolved
             // instead of leaking the circuit's HalfOpen budget forever.
             recordOutcome(admittedBy, true, startNanos);

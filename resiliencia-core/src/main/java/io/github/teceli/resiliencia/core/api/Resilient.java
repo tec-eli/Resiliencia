@@ -60,7 +60,8 @@ public abstract class Resilient {
      * {@code orTimeout}, does not stop the operation.
      *
      * <p>If the operation throws an {@code Error}, the future fails with it, so nobody is left
-     * waiting, and it is also rethrown on the virtual thread.
+     * waiting, and it is also rethrown on the virtual thread. The same applies to any other
+     * {@code Throwable} that is not an {@code Exception}.
      *
      * @throws NullPointerException if the operation is null
      */
@@ -72,7 +73,7 @@ public abstract class Resilient {
                 future.complete(call(operation));
             } catch (Exception e) {
                 future.completeExceptionally(e);
-            } catch (Error e) {
+            } catch (Throwable e) {
                 future.completeExceptionally(e);
                 throw e;
             }
