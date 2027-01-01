@@ -207,7 +207,8 @@ create another instance if you need two, such as a limit per second and another 
 
 ## 5. Connect the metrics
 
-Bind each pattern once instead of adding a listener to it. The names of the metrics are the same.
+Bind each pattern once instead of adding a listener to it. The names of the metrics are the same, except
+`resilience.retry.attempts`, which is now `resilience.retry.failed_attempts`.
 
 ```java title="beta.1"
 var metrics = new MicrometerResilienceMetrics(meterRegistry);
@@ -293,10 +294,11 @@ These changes compile without errors, but your code behaves differently:
   `withSlowCallDurationThreshold`. To not count slow calls, don't set the threshold.
 - **A `null` operation always throws `NullPointerException`,** also from `outcome`.
 
-Update your dashboards and alerts if they use these tags:
+Update your dashboards and alerts if they use any of these:
 
-- `cause` has the full class name: `java.io.IOException` instead of `IOException`.
-- `reason`, in `resilience.circuitbreaker.transitions`, is `TEST_CALL_FAILED` or `HALF_OPEN_TIMEOUT` when a HalfOpen circuit
+- `resilience.retry.attempts` is now `resilience.retry.failed_attempts`, which is what it always counted.
+- The `cause` tag has the full class name: `java.io.IOException` instead of `IOException`.
+- The `reason` tag, in `resilience.circuitbreaker.transitions`, is `TEST_CALL_FAILED` or `HALF_OPEN_TIMEOUT` when a HalfOpen circuit
   reopens for those reasons. It was always `FAILURE_RATE_EXCEEDED`.
 
 </div>

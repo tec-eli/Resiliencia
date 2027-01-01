@@ -118,7 +118,7 @@ when exporting to Prometheus. All metrics carry the `name` tag, except the Polic
 
 | Pattern        | Source                                                 | Metric name                                   | Type    | Other tags                          |
 |----------------|--------------------------------------------------------|-----------------------------------------------|---------|-------------------------------------|
-| Retry          | `AttemptFailed`                                        | `resilience.retry.attempts`                   | counter | `cause` (opt-in)                    |
+| Retry          | `AttemptFailed`                                        | `resilience.retry.failed_attempts`            | counter | `cause` (opt-in)                    |
 | Retry          | `Succeeded`                                            | `resilience.retry.success`                    | counter | —                                   |
 | Retry          | `Exhausted`                                            | `resilience.retry.exhausted`                  | counter | `cause` (opt-in)                    |
 | Retry          | `Rejected`                                             | `resilience.retry.rejected`                   | counter | `cause` (opt-in)                    |
@@ -139,7 +139,7 @@ when exporting to Prometheus. All metrics carry the `name` tag, except the Polic
 | RateLimiter    | `Permitted`, `Rejected`                                | `resilience.ratelimiter.calls`                | counter | `outcome`                           |
 | Policy         | `warnings()`                                           | `resilience.policy.validation_warnings`       | counter | `outer`, `inner` (no `name`)        |
 
-`resilience.retry.attempts` counts failed attempts and `resilience.retry.success` counts calls, so they cannot be
+`resilience.retry.failed_attempts` counts attempts and `resilience.retry.success` counts calls, so they cannot be
 combined directly into a success rate.
 
 Events added in a later version have no metric until the mapping covers them. The mapping ignores unknown ones.

@@ -54,7 +54,7 @@ class ResilienceMetricsTest {
             return "done";
         });
 
-        assertThat(sink.counter("resilience.retry.attempts", "name", "orders")).isEqualTo(2);
+        assertThat(sink.counter("resilience.retry.failed_attempts", "name", "orders")).isEqualTo(2);
         assertThat(sink.counter("resilience.retry.success", "name", "orders")).isEqualTo(1);
     }
 
@@ -65,7 +65,7 @@ class ResilienceMetricsTest {
 
         retry.outcome(() -> fail(new IllegalStateException("down")));
 
-        assertThat(sink.counter("resilience.retry.attempts", "name", "orders")).isEqualTo(3);
+        assertThat(sink.counter("resilience.retry.failed_attempts", "name", "orders")).isEqualTo(3);
         assertThat(sink.counter("resilience.retry.exhausted", "name", "orders")).isEqualTo(1);
     }
 

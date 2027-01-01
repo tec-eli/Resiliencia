@@ -165,7 +165,7 @@ public final class ResilienceMetrics {
     private void onRetryEvent(RetryEvent event) {
         switch (event) {
             case RetryEvent.AttemptFailed e ->
-                    count("resilience.retry.attempts", tagsWithCause(e.name(), e.failure()));
+                    count("resilience.retry.failed_attempts", tagsWithCause(e.name(), e.failure()));
             case RetryEvent.Succeeded e ->
                     count("resilience.retry.success", Map.of(TAG_NAME, e.name()));
             case RetryEvent.Exhausted e ->
