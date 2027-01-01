@@ -47,8 +47,9 @@ open-ended one. Do not proceed with an assumption on unresolved design questions
   ```
 - Run stress tests before releases (concurrency correctness):
   ```bash
+  mvn -pl resiliencia-stress -am package -DskipTests
   # In resiliencia-stress/
-  mvn test
+  java -jar target/resiliencia-stress-*-shaded.jar
   ```
 - **Do not introduce external dependencies** in `resiliencia-core`, `resiliencia-patterns`, or `resiliencia-compose`.
   **Accepted exception:** `slf4j-api` (compile-scope) in `resiliencia-patterns` and `resiliencia-compose`, since

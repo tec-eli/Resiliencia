@@ -13,7 +13,7 @@ the wrong reason.
 
 **It has many breaking changes.** The
 [migration guide](https://tec-eli.github.io/Resiliencia/docs/migration/beta-1-to-beta-2) explains how to update from
-beta. 1, with examples.
+beta.1, with examples.
 
 ### Added
 - One pattern instance can protect calls that return different types, such as a single `CircuitBreaker` for a whole
