@@ -277,6 +277,6 @@ Reasons for `Opened`:
 ## Failure
 
 Throws `CircuitBreakerOpenException` when a call is rejected: either the circuit is Open, or it is HalfOpen and every
-test-call permit has already been issued. Fields: name, open since, remaining wait. `openSince()` and
+test-call permit has already been issued. Fields: name, opened at, remaining wait. `openedAt()` and
 `remainingWait()` return `Optional`: both are present for an Open rejection and empty for a HalfOpen one, which has
 nothing equivalent to report.

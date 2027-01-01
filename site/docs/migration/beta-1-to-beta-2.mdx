@@ -119,6 +119,8 @@ name as the first argument.
 `RateLimitExceededException` has a new `estimatedWait()`, with the time left until the next window. If you create one
 yourself, pass it as the last argument.
 
+In `CircuitBreakerOpenException`, `openSince()` is now `openedAt()`, as in `CircuitState.Open`.
+
 With `outcome`, an expired timeout is one more `Failure`:
 
 ```java title="beta.1"

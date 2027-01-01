@@ -45,6 +45,7 @@ Everything in this section can break code written for beta.1.
 - A `null` operation always throws `NullPointerException`, and never counts as a failed call
 - `RateLimiterException` is now `RateLimitExceededException`, and its `estimatedWait()` tells how long until the next
   window. Its constructor takes it last
+- `openSince()` of `CircuitBreakerOpenException` is now `openedAt()`, as in `CircuitState.Open`
 - `InvalidPolicyException` extends `RuntimeException`, because it reports a mistake in the code. Its message also has the
   suggested fix
 

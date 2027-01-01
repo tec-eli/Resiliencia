@@ -136,9 +136,9 @@ configuration can be shared by several instances. Each instance keeps its own st
 
 <div style={{marginTop: '1rem'}}>
   Throws <code>CircuitBreakerOpenException</code> when a call is rejected — either the circuit is
-  Open, or it is HalfOpen with every permitted test call already issued. Fields: name, and, only for
-  the Open case, open since / remaining wait (both empty <code>Optional</code>s for a HalfOpen
-  rejection, which has nothing equivalent to report).
+  Open, or it is HalfOpen with every permitted test call already issued. Fields: <code>name()</code>, and, only
+  for the Open case, <code>openedAt()</code> and <code>remainingWait()</code> (both empty <code>Optional</code>s
+  for a HalfOpen rejection, which has nothing equivalent to report).
 </div>
 
 </div>

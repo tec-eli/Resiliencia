@@ -1197,7 +1197,7 @@ class CircuitBreakerPatternTest {
     }
 
     @Test
-    void should_carryNameOpenSinceAndRemainingWait_when_rejectedWhileOpen() {
+    void should_carryNameOpenedAtAndRemainingWait_when_rejectedWhileOpen() {
         var clock = new ManualClock();
         var openedAt = clock.instant();
         var circuitBreaker = openedCircuitBreaker(clock, "payments");
@@ -1209,13 +1209,13 @@ class CircuitBreakerPatternTest {
                 .isInstanceOfSatisfying(Outcome.Failure.class, f ->
                         assertThat(f.cause()).isInstanceOfSatisfying(CircuitBreakerOpenException.class, ex -> {
                             assertThat(ex.name()).isEqualTo("payments");
-                            assertThat(ex.openSince()).contains(openedAt);
+                            assertThat(ex.openedAt()).contains(openedAt);
                             assertThat(ex.remainingWait()).contains(WAIT_DURATION.dividedBy(2));
                         }));
     }
 
     @Test
-    void should_carryNameButNoOpenSinceOrRemainingWait_when_rejectedWhileHalfOpenPermitsExhausted()
+    void should_carryNameButNoOpenedAtOrRemainingWait_when_rejectedWhileHalfOpenPermitsExhausted()
             throws Exception {
         var clock = new ManualClock();
         var circuitBreaker = CircuitBreaker.of("halfopen-test", CircuitBreakerConfig.defaults()
@@ -1246,7 +1246,7 @@ class CircuitBreakerPatternTest {
                 .isInstanceOfSatisfying(Outcome.Failure.class, f ->
                         assertThat(f.cause()).isInstanceOfSatisfying(CircuitBreakerOpenException.class, ex -> {
                             assertThat(ex.name()).isEqualTo("halfopen-test");
-                            assertThat(ex.openSince()).isEmpty();
+                            assertThat(ex.openedAt()).isEmpty();
                             assertThat(ex.remainingWait()).isEmpty();
                         }));
     }
