@@ -70,6 +70,8 @@ public final class ResilienceMetrics {
     private static final String NO_REASON = "NONE";
     private static final String PERMITTED = "PERMITTED";
     private static final String REJECTED = "REJECTED";
+    private static final String SUCCEEDED = "SUCCEEDED";
+    private static final String FAILED = "FAILED";
 
     private final MetricSink sink;
     private final Set<Class<? extends Throwable>> causeAllowlist;
@@ -200,9 +202,9 @@ public final class ResilienceMetrics {
             case TimeoutEvent.TimedOut e ->
                     count("resilience.timeout.timed_out", Map.of(TAG_NAME, e.name()));
             case TimeoutEvent.AbandonedWorkerSucceeded e ->
-                    count("resilience.timeout.abandoned", Map.of(TAG_NAME, e.name(), TAG_OUTCOME, "SUCCEEDED"));
+                    count("resilience.timeout.abandoned", Map.of(TAG_NAME, e.name(), TAG_OUTCOME, SUCCEEDED));
             case TimeoutEvent.AbandonedWorkerFailed e ->
-                    count("resilience.timeout.abandoned", Map.of(TAG_NAME, e.name(), TAG_OUTCOME, "FAILED"));
+                    count("resilience.timeout.abandoned", Map.of(TAG_NAME, e.name(), TAG_OUTCOME, FAILED));
             default -> { /* an event without a metric */ }
         }
     }
@@ -225,7 +227,7 @@ public final class ResilienceMetrics {
             }
             case CircuitBreakerEvent.CallRecorded e ->
                     time("resilience.circuitbreaker.calls",
-                            Map.of(TAG_NAME, e.name(), "successful", String.valueOf(e.successful())), e.elapsed());
+                            Map.of(TAG_NAME, e.name(), TAG_OUTCOME, e.successful() ? SUCCEEDED : FAILED), e.elapsed());
             case CircuitBreakerEvent.Rejected e ->
                     count("resilience.circuitbreaker.rejected",
                             Map.of(TAG_NAME, e.name(), "phase", e.phase().name()));

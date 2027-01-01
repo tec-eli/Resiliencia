@@ -137,7 +137,7 @@ when exporting to Prometheus. All metrics carry the `name` tag, except the Polic
 | CircuitBreaker | `failureRate()`                                        | `resilience.circuitbreaker.failure_rate`      | gauge   | —                                   |
 | CircuitBreaker | `Opened`, `HalfOpened`, `Closed`                       | `resilience.circuitbreaker.transitions`       | counter | `to`, `reason` (`NONE` if not OPEN) |
 | CircuitBreaker | `Closed` (adds `successfulTestCalls`)                  | `resilience.circuitbreaker.closed_test_calls` | counter | —                                   |
-| CircuitBreaker | `CallRecorded`                                         | `resilience.circuitbreaker.calls`             | timer   | `successful`                        |
+| CircuitBreaker | `CallRecorded`                                         | `resilience.circuitbreaker.calls`             | timer   | `outcome`                           |
 | CircuitBreaker | `Rejected`                                             | `resilience.circuitbreaker.rejected`          | counter | `phase`                             |
 | Bulkhead       | `activeCalls()`                                        | `resilience.bulkhead.active_calls`            | gauge   | —                                   |
 | Bulkhead       | `Permitted`, `Rejected`                                | `resilience.bulkhead.calls`                   | counter | `outcome`                           |
@@ -163,7 +163,7 @@ window is an aggregation for the metrics backend.
 Backends degrade badly when a tag has unbounded values, so the bounds are part of this module instead of depending on
 each application's discipline.
 
-- **Bounded by design:** `outcome`, `to`, `reason`, `phase`, `successful`, `outer` and `inner` come from small, closed
+- **Bounded by design:** `outcome`, `to`, `reason`, `phase`, `outer` and `inner` come from small, closed
   sets.
 - **`name`** must be a static text, never derived from a request or a tenant. Names are not checked for uniqueness: two
   patterns of the same kind with the same name share their counters, and their gauges show the one bound last.

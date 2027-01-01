@@ -89,6 +89,8 @@ Everything in this section can break code written for beta.1.
 - `bind` returns a `Subscription`. Close it to disconnect a pattern that you replace or stop using
 - OpenTelemetry durations are in seconds instead of milliseconds, with the same names. Update your alerts
 - `DurationInstrumentationMode.DETAILED` needs OpenTelemetry 1.32 or later
+- The `successful` tag of `resilience.circuitbreaker.calls` is now `outcome`, like in the other metrics. Its values are
+  `SUCCEEDED` and `FAILED` instead of `true` and `false`
 - The `cause` tag has the full class name, such as `java.io.IOException`
 - Every `resilience.circuitbreaker.transitions` has a `reason` tag, which is `NONE` for `HALF_OPEN` and `CLOSED`
 

@@ -124,7 +124,7 @@ OTel already use natively. These are all of them:
     <tr><td>resilience.circuitbreaker.failure_rate</td><td>gauge</td><td>from 0 to 1</td></tr>
     <tr><td>resilience.circuitbreaker.transitions</td><td>counter</td><td>tags: to (OPEN, HALF_OPEN, CLOSED) and reason, which is NONE unless the circuit opens</td></tr>
     <tr><td>resilience.circuitbreaker.closed_test_calls</td><td>counter</td><td>successful test calls that closed the circuit</td></tr>
-    <tr><td>resilience.circuitbreaker.calls</td><td>timer</td><td>tag: successful (true, false)</td></tr>
+    <tr><td>resilience.circuitbreaker.calls</td><td>timer</td><td>tag: outcome (SUCCEEDED, FAILED)</td></tr>
     <tr><td>resilience.circuitbreaker.rejected</td><td>counter</td><td>calls that never ran. Tag: phase (OPEN, HALF_OPEN)</td></tr>
     <tr><td>resilience.bulkhead.active_calls</td><td>gauge</td><td>permits in use</td></tr>
     <tr><td>resilience.bulkhead.calls</td><td>counter</td><td>tag: outcome (PERMITTED, REJECTED)</td></tr>

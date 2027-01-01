@@ -157,8 +157,8 @@ class ResilienceMetricsTest {
         assertThat(sink.counter("resilience.circuitbreaker.closed_test_calls", "name", "orders")).isEqualTo(1);
         assertThat(sink.counter("resilience.circuitbreaker.rejected", "name", "orders", "phase", "OPEN"))
                 .isEqualTo(1);
-        assertThat(sink.timer("resilience.circuitbreaker.calls", "name", "orders", "successful", "false")).hasSize(2);
-        assertThat(sink.timer("resilience.circuitbreaker.calls", "name", "orders", "successful", "true")).hasSize(1);
+        assertThat(sink.timer("resilience.circuitbreaker.calls", "name", "orders", "outcome", "FAILED")).hasSize(2);
+        assertThat(sink.timer("resilience.circuitbreaker.calls", "name", "orders", "outcome", "SUCCEEDED")).hasSize(1);
     }
 
     @Test
@@ -348,7 +348,7 @@ class ResilienceMetricsTest {
         assertThat(sink.gaugeCount()).isZero();
         assertThat(sink.counter("resilience.retry.succeeded", "name", "orders")).isEqualTo(1);
         assertThat(sink.timer("resilience.timeout.duration", "name", "orders")).hasSize(1);
-        assertThat(sink.timer("resilience.circuitbreaker.calls", "name", "orders", "successful", "true")).hasSize(1);
+        assertThat(sink.timer("resilience.circuitbreaker.calls", "name", "orders", "outcome", "SUCCEEDED")).hasSize(1);
         assertThat(sink.counter("resilience.bulkhead.calls", "name", "orders", "outcome", "PERMITTED")).isEqualTo(1);
         assertThat(sink.counter("resilience.ratelimiter.calls", "name", "orders", "outcome", "PERMITTED"))
                 .isEqualTo(1);
@@ -410,7 +410,7 @@ class ResilienceMetricsTest {
         binding.close();
         circuitBreaker.call(() -> "not counted");
 
-        assertThat(failing.timer("resilience.circuitbreaker.calls", "name", "orders", "successful", "true"))
+        assertThat(failing.timer("resilience.circuitbreaker.calls", "name", "orders", "outcome", "SUCCEEDED"))
                 .hasSize(1);
     }
 

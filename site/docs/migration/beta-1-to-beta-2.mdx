@@ -319,6 +319,8 @@ Update your dashboards and alerts if they use any of these:
 - **OpenTelemetry durations are in seconds instead of milliseconds,** with the same names: `resilience.timeout.duration`
   and `resilience.circuitbreaker.calls`. An alert for more than `500` must now be for more than `0.5`, or it will never
   fire. Micrometer does not change.
+- The `successful` tag of `resilience.circuitbreaker.calls` is now `outcome`, with the values `SUCCEEDED` and `FAILED`
+  instead of `true` and `false`.
 - The `cause` tag has the full class name: `java.io.IOException` instead of `IOException`.
 - The `reason` tag, in `resilience.circuitbreaker.transitions`, is `TEST_CALL_FAILED` or `HALF_OPEN_TIMEOUT` when a
   HalfOpen circuit reopens for those reasons. It was always `FAILURE_RATE_EXCEEDED`.
