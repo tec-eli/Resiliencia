@@ -1,5 +1,7 @@
 package io.github.teceli.resiliencia.metrics;
 
+import io.github.teceli.resiliencia.core.spi.Subscription;
+
 import java.time.Duration;
 import java.util.Map;
 import java.util.function.DoubleSupplier;
@@ -29,9 +31,12 @@ public interface MetricSink {
     void time(String metric, Map<String, String> tags, Duration elapsed);
 
     /**
-     * Register a gauge, once. The value must be read each time the metric is reported, and not stored.
+     * Register a gauge. The value must be read each time the metric is reported, and not stored. It is
+     * not registered again with the same metric and tags until the previous one is closed.
      *
      * @param value reads the current value. It can be called from any thread
+     * @return closing it removes the gauge, so the metric is no longer reported and the value can be
+     *         garbage collected
      */
-    void gauge(String metric, Map<String, String> tags, DoubleSupplier value);
+    Subscription gauge(String metric, Map<String, String> tags, DoubleSupplier value);
 }

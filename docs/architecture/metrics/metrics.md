@@ -25,14 +25,16 @@ transitive`. The same rule applies to the backend modules and the library whose 
 public interface MetricSink {
     void count(String metric, Map<String, String> tags, long amount);
     void time(String metric, Map<String, String> tags, Duration elapsed);
-    void gauge(String metric, Map<String, String> tags, DoubleSupplier value);
+    Subscription gauge(String metric, Map<String, String> tags, DoubleSupplier value);
 }
 ```
 
 - `count` adds `amount` to a counter. It is 1 for everything except `resilience.circuitbreaker.closed_test_calls`, which
   adds several test calls at once.
 - `time` records a duration. How it is stored (timer, histogram or counter pair) is up to the backend.
-- `gauge` registers a gauge once. The backend calls `value` each time it reads the metric.
+- `gauge` registers a gauge. The backend calls `value` each time it reads the metric. Closing the `Subscription` removes
+  it. `ResilienceMetrics` never registers the same metric and tags again before closing the previous one, so a sink does
+  not have to handle duplicates.
 
 **Requirements for every implementation:**
 
@@ -53,19 +55,19 @@ OpenTelemetry repeated the same mapping of the same metrics, and storing gauge v
 public final class ResilienceMetrics {
     public ResilienceMetrics(MetricSink sink);
     public ResilienceMetrics(MetricSink sink, Set<Class<? extends Throwable>> causeAllowlist);
-    public void bind(Retry retry);
-    public void bind(Timeout timeout);
-    public void bind(CircuitBreaker circuitBreaker);
-    public void bind(Bulkhead bulkhead);
-    public void bind(RateLimiter rateLimiter);
-    public void bind(Policy policy);
+    public Subscription bind(Retry retry);
+    public Subscription bind(Timeout timeout);
+    public Subscription bind(CircuitBreaker circuitBreaker);
+    public Subscription bind(Bulkhead bulkhead);
+    public Subscription bind(RateLimiter rateLimiter);
+    public Subscription bind(Policy policy);
 }
 ```
 
 `bind` subscribes to the pattern's events for counters and timers, and registers its gauges. It rejects `null`.
 
-`bind(Policy)` only counts the entries of `warnings()`, once. It does **not** bind the patterns inside the Policy, since
-a pattern shared by several policies would be counted more than once.
+`bind(Policy)` only counts the entries of `warnings()`, once, so closing what it returns has no effect. It does **not**
+bind the patterns inside the Policy, since a pattern shared by several policies would be counted more than once.
 
 There is no no-op implementation: an application without metrics binds nothing.
 
@@ -90,8 +92,22 @@ rare, and throttling would add state to a module meant to stay minimal.
 ### Bind each instance once
 
 Binding the same instance twice counts every event twice. The library does not detect it, in line with "No global
-registry" in `ARCHITECTURE.md`. There is no `unbind` and no reset: metrics live as long as the pattern instance, which
-is created once and reused.
+registry" in `ARCHITECTURE.md`.
+
+### Closing a binding
+
+A pattern is usually created once and reused, so most applications never close anything. It is needed when an instance
+is replaced or no longer used: without it, the backend would keep reading the old instance and keep it in memory.
+
+Closing the `Subscription` stops the counters and timers and removes the gauges. What was already counted stays in the
+backend, which never lowers a counter.
+
+Two instances of the same kind with the same name share each gauge, which shows the one **bound last** among those
+still bound. The replacement can therefore be bound before or after closing the old one, and the gauge never points to
+an instance that was closed. This is solved once here, before the sink, instead of in each backend.
+
+**Rejected alternative:** an `unbind(pattern)` method. It would need a registry of bound instances, and it would be a
+second way of doing what `events().subscribe(...)` already does with a `Subscription`.
 
 ---
 
@@ -141,7 +157,7 @@ each application's discipline.
 - **Bounded by design:** `outcome`, `to`, `reason`, `phase`, `successful`, `outer` and `inner` come from small, closed
   sets.
 - **`name`** must be a static text, never derived from a request or a tenant. Names are not checked for uniqueness: two
-  patterns of the same kind with the same name share their counters, and one of their gauges may be ignored.
+  patterns of the same kind with the same name share their counters, and their gauges show the one bound last.
 - **`cause`** is off by default. It is enabled with `causeAllowlist`, and its value is the **full class name** of the
   most specific class in the list that matches the exception, or `other` if none does. There are never more than
   `allowlist.size() + 1` values, and two classes with the same simple name are not merged.
@@ -150,7 +166,8 @@ each application's discipline.
 As a last resort for names that are not static, `ResilienceMetrics` limits the distinct combinations of metric and tags
 it passes to the sink to 10,000. The limit covers counters, timers and gauges, and applies to every backend because it
 sits before the sink. Once reached, combinations already known keep working, new ones are dropped, and a single `WARN`
-is logged. Known ones are never evicted, since that would silently stop a metric in use. The limit is approximate under
+is logged. Known ones are never evicted, since that would silently stop a metric in use. Only closing a binding makes
+room, for its gauges. The limit is approximate under
 concurrent registration, to avoid a lock.
 
 **Rejected alternatives for `cause`:** an on/off flag, which does not limit the number of values; and a

@@ -193,6 +193,8 @@ public interface EventStream<E extends ResilienceEvent> {
 public interface Subscription extends AutoCloseable { void close(); }
 ```
 
+Metrics use `Subscription` too, for a pattern that is bound to them.
+
 `ResilienceEvent` is open, so custom patterns can define their own events. `name()` identifies the instance, so a
 listener shared by several patterns does not need to check each type.
 

@@ -1,5 +1,6 @@
 package io.github.teceli.resiliencia.opentelemetry;
 
+import io.github.teceli.resiliencia.core.spi.Subscription;
 import io.github.teceli.resiliencia.metrics.MetricSink;
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.metrics.DoubleCounter;
@@ -68,8 +69,11 @@ public final class OpenTelemetryMetricSink implements MetricSink {
      * tags.
      */
     @Override
-    public void gauge(String metric, Map<String, String> tags, DoubleSupplier value) {
-        gauges.computeIfAbsent(metric, this::registerGauge).add(new GaugeReading(attributesOf(tags), value));
+    public Subscription gauge(String metric, Map<String, String> tags, DoubleSupplier value) {
+        var readings = gauges.computeIfAbsent(metric, this::registerGauge);
+        var reading = new GaugeReading(attributesOf(tags), value);
+        readings.add(reading);
+        return () -> readings.remove(reading);
     }
 
     private List<GaugeReading> registerGauge(String metric) {

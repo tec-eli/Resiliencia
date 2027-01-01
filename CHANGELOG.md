@@ -71,6 +71,7 @@ Everything in this section can break code written for beta.1.
 **Metrics**
 - `new ResilienceMetrics(sink).bind(pattern)` connects a pattern, with a `MicrometerMetricSink` or an
   `OpenTelemetryMetricSink`. The names of the metrics are the same
+- `bind` returns a `Subscription`. Close it to disconnect a pattern that you replace or stop using
 - The `cause` tag has the full class name, such as `java.io.IOException`
 
 **Extending and testing**

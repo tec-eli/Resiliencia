@@ -1,5 +1,6 @@
 package io.github.teceli.resiliencia.test;
 
+import io.github.teceli.resiliencia.core.spi.Subscription;
 import io.github.teceli.resiliencia.metrics.MetricSink;
 
 import java.time.Duration;
@@ -33,8 +34,10 @@ public final class FakeMetricSink implements MetricSink {
     }
 
     @Override
-    public void gauge(String metric, Map<String, String> tags, DoubleSupplier value) {
-        gauges.putIfAbsent(new MetricId(metric, tags), value);
+    public Subscription gauge(String metric, Map<String, String> tags, DoubleSupplier value) {
+        var id = new MetricId(metric, tags);
+        gauges.put(id, value);
+        return () -> gauges.remove(id, value);
     }
 
     /**
@@ -53,7 +56,7 @@ public final class FakeMetricSink implements MetricSink {
     }
 
     /**
-     * The value of a gauge right now, or empty if it was never registered.
+     * The value of a gauge right now, or empty if it is not registered.
      */
     public OptionalDouble gauge(String metric, Map<String, String> tags) {
         var value = gauges.get(new MetricId(metric, tags));

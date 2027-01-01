@@ -224,9 +224,11 @@ metrics.bind(circuitBreaker);
 
 - For OpenTelemetry, use `new OpenTelemetryMetricSink(meter)`.
 - The list of exceptions for the `cause` tag is now the second argument of `ResilienceMetrics`.
+- If you replace a pattern while the application runs, close what `bind` returned for the old one. Otherwise it stays in
+  memory.
 - If you used `NoOpMetrics`, remove it. A pattern that is not bound records nothing.
 - If you implemented `ResilienceMetrics` for your own backend, implement `MetricSink` instead. It has three methods:
-  `count`, `time` and `gauge`.
+  `count`, `time` and `gauge`, which returns a `Subscription` that removes the gauge.
 
 </div>
 

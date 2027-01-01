@@ -1,6 +1,7 @@
 package io.github.teceli.resiliencia.metrics;
 
 import io.github.teceli.resiliencia.compose.Policy;
+import io.github.teceli.resiliencia.core.spi.Subscription;
 import io.github.teceli.resiliencia.patterns.bulkhead.Bulkhead;
 import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadEvent;
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreaker;
@@ -16,11 +17,16 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.DoubleSupplier;
 
 /**
@@ -34,7 +40,12 @@ import java.util.function.DoubleSupplier;
  * <p>Counters and timers come from the events of the pattern, on the thread of the call. Gauges read
  * the pattern itself whenever the backend asks, so they exist from the start and are never stale.
  *
- * <p>Binding the same instance twice counts everything twice, and there is no way to unbind it.
+ * <p>Binding the same instance twice counts everything twice. If a pattern is replaced or no longer
+ * used, close what {@code bind} returned: the backend stops reading it, so it can be garbage collected.
+ * What was already counted is kept.
+ *
+ * <p>Two instances of the same kind with the same name share their counters, and the gauges show the one
+ * bound last.
  *
  * <p>Every metric of a pattern has a {@code name} tag with the name of the instance. Use a fixed set
  * of names, never one derived from a request or a tenant: each new name creates new metrics, which
@@ -61,6 +72,8 @@ public final class ResilienceMetrics {
     private final Set<Class<? extends Throwable>> causeAllowlist;
     private final Set<Series> knownSeries = ConcurrentHashMap.newKeySet();
     private final AtomicBoolean limitLogged = new AtomicBoolean();
+    private final Lock gaugesLock = new ReentrantLock();
+    private final Map<Series, SharedGauge> gauges = new HashMap<>(); // guarded by gaugesLock
 
     /**
      * Metrics without a {@code cause} tag.
@@ -85,47 +98,68 @@ public final class ResilienceMetrics {
         this.causeAllowlist = Set.copyOf(Objects.requireNonNull(causeAllowlist, "causeAllowlist must not be null"));
     }
 
-    public void bind(Retry retry) {
+    /**
+     * @return closing it stops recording the metrics of this pattern
+     */
+    public Subscription bind(Retry retry) {
         Objects.requireNonNull(retry, "retry must not be null");
-        retry.events().subscribe(this::onRetryEvent);
+        return retry.events().subscribe(this::onRetryEvent);
     }
 
-    public void bind(Timeout timeout) {
+    /**
+     * @return closing it stops recording the metrics of this pattern
+     */
+    public Subscription bind(Timeout timeout) {
         Objects.requireNonNull(timeout, "timeout must not be null");
-        timeout.events().subscribe(this::onTimeoutEvent);
+        return timeout.events().subscribe(this::onTimeoutEvent);
     }
 
-    public void bind(CircuitBreaker circuitBreaker) {
+    /**
+     * @return closing it stops recording the metrics of this pattern and removes its gauges
+     */
+    public Subscription bind(CircuitBreaker circuitBreaker) {
         Objects.requireNonNull(circuitBreaker, "circuitBreaker must not be null");
         var tags = Map.of(TAG_NAME, circuitBreaker.name());
-        gauge("resilience.circuitbreaker.state", tags, () -> stateValue(circuitBreaker.state()));
-        gauge("resilience.circuitbreaker.failure_rate", tags, circuitBreaker::failureRate);
-        circuitBreaker.events().subscribe(this::onCircuitBreakerEvent);
+        return closingAll(
+                gauge("resilience.circuitbreaker.state", tags, () -> stateValue(circuitBreaker.state())),
+                gauge("resilience.circuitbreaker.failure_rate", tags, circuitBreaker::failureRate),
+                circuitBreaker.events().subscribe(this::onCircuitBreakerEvent));
     }
 
-    public void bind(Bulkhead bulkhead) {
+    /**
+     * @return closing it stops recording the metrics of this pattern and removes its gauge
+     */
+    public Subscription bind(Bulkhead bulkhead) {
         Objects.requireNonNull(bulkhead, "bulkhead must not be null");
-        gauge("resilience.bulkhead.active_calls", Map.of(TAG_NAME, bulkhead.name()), bulkhead::activeCalls);
-        bulkhead.events().subscribe(this::onBulkheadEvent);
+        return closingAll(
+                gauge("resilience.bulkhead.active_calls", Map.of(TAG_NAME, bulkhead.name()), bulkhead::activeCalls),
+                bulkhead.events().subscribe(this::onBulkheadEvent));
     }
 
-    public void bind(RateLimiter rateLimiter) {
+    /**
+     * @return closing it stops recording the metrics of this pattern and removes its gauge
+     */
+    public Subscription bind(RateLimiter rateLimiter) {
         Objects.requireNonNull(rateLimiter, "rateLimiter must not be null");
-        gauge("resilience.ratelimiter.remaining_permits", Map.of(TAG_NAME, rateLimiter.name()),
-                rateLimiter::remainingPermits);
-        rateLimiter.events().subscribe(this::onRateLimiterEvent);
+        return closingAll(
+                gauge("resilience.ratelimiter.remaining_permits", Map.of(TAG_NAME, rateLimiter.name()),
+                        rateLimiter::remainingPermits),
+                rateLimiter.events().subscribe(this::onRateLimiterEvent));
     }
 
     /**
      * Counts the warnings found when the Policy was built. It does not bind the patterns inside it,
      * because a pattern shared by several policies would be counted more than once.
+     *
+     * @return closing it has no effect, because the warnings are counted only once, here
      */
-    public void bind(Policy policy) {
+    public Subscription bind(Policy policy) {
         Objects.requireNonNull(policy, "policy must not be null");
         for (var warning : policy.warnings()) {
             count("resilience.policy.validation_warnings",
                     Map.of("outer", warning.outer().name(), "inner", warning.inner().name()));
         }
+        return closingAll();
     }
 
     private void onRetryEvent(RetryEvent event) {
@@ -243,8 +277,68 @@ public final class ResilienceMetrics {
         record(metric, tags, () -> sink.time(metric, tags, elapsed));
     }
 
-    private void gauge(String metric, Map<String, String> tags, DoubleSupplier value) {
-        record(metric, tags, () -> sink.gauge(metric, tags, value));
+    /**
+     * Reads the gauge from this value from now on. The sink sees a single gauge for each series, whatever
+     * the number of instances with the same name, so replacing one never leaves the old one behind.
+     */
+    private Subscription gauge(String metric, Map<String, String> tags, DoubleSupplier value) {
+        var series = new Series(metric, tags);
+        var reading = new Reading(value);
+        gaugesLock.lock();
+        try {
+            var gauge = gauges.get(series);
+            if (gauge == null) {
+                gauge = new SharedGauge(reading);
+                if (!register(series, gauge)) {
+                    return closingAll();
+                }
+                gauges.put(series, gauge);
+            } else {
+                gauge.add(reading);
+            }
+            var registered = gauge;
+            return () -> removeReading(series, registered, reading);
+        } finally {
+            gaugesLock.unlock();
+        }
+    }
+
+    private boolean register(Series series, SharedGauge gauge) {
+        if (!isWithinLimit(series)) {
+            return false;
+        }
+        try {
+            gauge.registration = sink.gauge(series.metric(), series.tags(), gauge);
+            return true;
+        } catch (Exception e) {
+            log.warn("Could not register the gauge {}", series.metric(), e);
+            return false;
+        }
+    }
+
+    /** Goes back to the previous instance with the same name, or removes the gauge if there is none. */
+    private void removeReading(Series series, SharedGauge gauge, Reading reading) {
+        gaugesLock.lock();
+        try {
+            if (!gauge.remove(reading) || gauge.hasReadings()) {
+                return;
+            }
+            gauges.remove(series);
+            knownSeries.remove(series);
+            gauge.registration.close();
+        } catch (Exception e) {
+            log.warn("Could not remove the gauge {}", series.metric(), e);
+        } finally {
+            gaugesLock.unlock();
+        }
+    }
+
+    private static Subscription closingAll(Subscription... subscriptions) {
+        return () -> {
+            for (var subscription : subscriptions) {
+                subscription.close();
+            }
+        };
     }
 
     /**
@@ -283,5 +377,49 @@ public final class ResilienceMetrics {
 
     /** A metric with one set of tags, which is what a backend keeps in memory. */
     private record Series(String metric, Map<String, String> tags) {
+    }
+
+    /** The value of one instance. Not a record: equality by identity keeps two instances apart. */
+    private static final class Reading {
+
+        private final DoubleSupplier value;
+
+        private Reading(DoubleSupplier value) {
+            this.value = value;
+        }
+    }
+
+    /** What the sink reads: the value of the instance bound last. Only reading it is safe without the lock. */
+    private static final class SharedGauge implements DoubleSupplier {
+
+        private final List<Reading> readings = new ArrayList<>();
+        private volatile Reading latest;
+        private Subscription registration;
+
+        private SharedGauge(Reading first) {
+            add(first);
+        }
+
+        private void add(Reading reading) {
+            readings.add(reading);
+            latest = reading;
+        }
+
+        private boolean remove(Reading reading) {
+            var removed = readings.remove(reading);
+            if (!readings.isEmpty()) {
+                latest = readings.getLast();
+            }
+            return removed;
+        }
+
+        private boolean hasReadings() {
+            return !readings.isEmpty();
+        }
+
+        @Override
+        public double getAsDouble() {
+            return latest.value.getAsDouble();
+        }
     }
 }

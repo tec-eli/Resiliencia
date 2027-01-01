@@ -46,7 +46,7 @@ and values, so it knows nothing about patterns:
 public interface MetricSink {
     void count(String metric, Map<String, String> tags, long amount);
     void time(String metric, Map<String, String> tags, Duration elapsed);
-    void gauge(String metric, Map<String, String> tags, DoubleSupplier value);
+    Subscription gauge(String metric, Map<String, String> tags, DoubleSupplier value);
 }
 ```
 
@@ -74,6 +74,18 @@ metrics.bind(Policy.compose(retry).and(circuitBreaker));
 
 Binding a `Policy` only counts its warnings: bind the patterns inside it too, once each. Binding the same instance
 twice counts everything twice.
+
+If you replace a pattern or stop using it, close what `bind` returned. Otherwise Micrometer keeps reading the old
+instance, and it stays in memory:
+
+```java
+var binding = metrics.bind(circuitBreaker);
+// later
+binding.close();
+```
+
+Its gauges disappear, and what was already counted is kept. If two instances of the same type of pattern have the same
+name, the gauges show the one you bound last.
 
 Gauges read the pattern whenever Micrometer asks, so they exist as soon as the pattern is bound and are never
 stale.

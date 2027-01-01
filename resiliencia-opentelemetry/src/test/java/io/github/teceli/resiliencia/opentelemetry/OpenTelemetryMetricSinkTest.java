@@ -79,6 +79,17 @@ class OpenTelemetryMetricSinkTest {
     }
 
     @Test
+    void should_stopReportingOnlyThatInstance_when_gaugeIsClosed() {
+        var orders = sink.gauge("active", TAGS, () -> 1);
+        sink.gauge("active", Map.of("name", "payments"), () -> 5);
+
+        orders.close();
+
+        assertThat(exported("active").getDoubleGaugeData().getPoints()).singleElement()
+                .satisfies(point -> assertThat(point.getAttributes().get(NAME)).isEqualTo("payments"));
+    }
+
+    @Test
     void should_exportThePatternMetrics_when_patternIsBound() {
         var circuitBreaker = CircuitBreaker.of("orders");
         new ResilienceMetrics(sink).bind(circuitBreaker);
