@@ -99,6 +99,21 @@ class PolicyPermitWaitTest {
                 failed -> assertThat(failed.failure()).isInstanceOf(BulkheadFullException.class));
     }
 
+    @Test
+    void should_blameTheTimeoutInTheMessage_when_itEndsTheWaitForAPermit() throws Exception {
+        fillBulkhead();
+        var rateLimiter = spentRateLimiter(LONG);
+
+        var fromBulkhead = Policy.compose(timeout(true)).and(bulkhead).outcome(runs::incrementAndGet);
+        var fromRateLimiter = Policy.compose(timeout(true)).and(rateLimiter).outcome(runs::incrementAndGet);
+
+        assertThat(List.of(fromBulkhead, fromRateLimiter)).allSatisfy(outcome ->
+                assertThat(outcome).isInstanceOfSatisfying(Outcome.Failure.class, failure ->
+                        assertThat(failure.cause())
+                                .hasMessageContaining("before a timeout around it expired")
+                                .hasMessageNotContaining("maximum wait")));
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void should_reportTheTimeout_when_anEarlierAttemptRan(boolean cancelOnTimeout) throws Exception {

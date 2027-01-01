@@ -109,7 +109,7 @@ public final class Bulkhead extends Resilient {
         if (!acquired) {
             events.emit(new BulkheadEvent.Rejected(
                     clock.instant(), name, config.maxConcurrentCalls(), config.maxWait()));
-            throw rejection();
+            throw DeadlineScope.isExpired() ? rejectionByTimeout() : rejection();
         }
         try {
             events.emit(new BulkheadEvent.Permitted(clock.instant(), name, activeCalls()));
@@ -141,7 +141,7 @@ public final class Bulkhead extends Resilient {
             return false;
         }
 
-        var wait = DeadlineScope.startWaiting(operation, this::rejection);
+        var wait = DeadlineScope.startWaiting(operation, this::rejectionByTimeout);
         var acquired = false;
         InterruptedException interruption = null;
         try {
@@ -167,6 +167,10 @@ public final class Bulkhead extends Resilient {
 
     private BulkheadFullException rejection() {
         return new BulkheadFullException(name, config.maxConcurrentCalls(), config.maxWait());
+    }
+
+    private BulkheadFullException rejectionByTimeout() {
+        return BulkheadFullException.whenTimeoutExpired(name, config.maxConcurrentCalls(), config.maxWait());
     }
 
     /** {@code maxWait} in nanoseconds, clamped to {@link Long#MAX_VALUE} instead of throwing on overflow. */
