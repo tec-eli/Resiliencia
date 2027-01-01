@@ -55,6 +55,8 @@ Everything in this section can break code written for beta.1.
 - `jitterFactor()` of `Retry` is now `jitter()`, like `withJitter`
 - `withRecordOn` and `withIgnoreOn` only take `Exception` types, because an `Error` was never matched against them: it
   always counts as a failure
+- The predicate of `withShouldRetry` receives an `Exception` instead of a `Throwable`, because an `Error` was never
+  retried
 - `CircuitBreaker` rejects a null or negative `waitDurationInOpenState` or `slowCallDurationThreshold`
 
 **Policy**

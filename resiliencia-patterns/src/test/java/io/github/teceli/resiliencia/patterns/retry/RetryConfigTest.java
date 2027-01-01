@@ -61,6 +61,15 @@ class RetryConfigTest {
     }
 
     @Test
+    void should_acceptAPredicateOfThrowable_when_shouldRetryConfigured() {
+        Predicate<Throwable> isIoFailure = failure -> failure instanceof IOException;
+
+        Predicate<Exception> shouldRetry = RetryConfig.defaults().withShouldRetry(isIoFailure).shouldRetry();
+
+        assertThat(shouldRetry).accepts(new IOException()).rejects(new IllegalStateException());
+    }
+
+    @Test
     void should_rejectInvalidValues_when_configured() {
         var config = RetryConfig.defaults();
 

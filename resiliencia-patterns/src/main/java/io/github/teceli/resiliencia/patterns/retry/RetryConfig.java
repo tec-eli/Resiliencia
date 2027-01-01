@@ -24,11 +24,11 @@ public final class RetryConfig {
     private final Duration maxDelay; // null means no limit
     private final double jitter;
     private final Duration overallDeadline; // null means no deadline
-    private final Predicate<Throwable> shouldRetry;
+    private final Predicate<Exception> shouldRetry;
     private final Clock clock;
 
     private RetryConfig(int maxAttempts, Duration initialDelay, double backoffMultiplier, Duration maxDelay,
-                        double jitter, Duration overallDeadline, Predicate<Throwable> shouldRetry,
+                        double jitter, Duration overallDeadline, Predicate<Exception> shouldRetry,
                         Clock clock) {
         if (maxAttempts < 1) {
             throw new IllegalArgumentException("maxAttempts must be >= 1");
@@ -49,7 +49,7 @@ public final class RetryConfig {
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
-    private static boolean isIoFailure(Throwable failure) {
+    private static boolean isIoFailure(Exception failure) {
         return failure instanceof IOException || failure instanceof UncheckedIOException;
     }
 
@@ -120,13 +120,13 @@ public final class RetryConfig {
     /**
      * Decides whether a failure is worth retrying. It is asked once per failed attempt, also after
      * the last one. If the predicate throws, that is logged and the failure is not retried. A cancelled
-     * call is never retried, whatever the predicate says.
+     * call is never retried, whatever the predicate says, and neither is an {@code Error}.
      *
      * <p>It replaces the default, so include I/O failures if they should still be retried. Default:
      * {@code IOException}, {@code UncheckedIOException} and their subclasses. Causes are not
      * inspected, and the rejections and timeouts of other patterns are not retried.
      */
-    public RetryConfig withShouldRetry(Predicate<? super Throwable> shouldRetry) {
+    public RetryConfig withShouldRetry(Predicate<? super Exception> shouldRetry) {
         Objects.requireNonNull(shouldRetry, "shouldRetry must not be null");
         return new RetryConfig(maxAttempts, initialDelay, backoffMultiplier, maxDelay, jitter,
                 overallDeadline, shouldRetry::test, clock);
@@ -194,7 +194,7 @@ public final class RetryConfig {
     /**
      * Decides whether a failure is worth retrying.
      */
-    public Predicate<Throwable> shouldRetry() {
+    public Predicate<Exception> shouldRetry() {
         return shouldRetry;
     }
 

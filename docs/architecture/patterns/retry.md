@@ -43,6 +43,9 @@ This also applies when `shouldRetry` covers rejections and the attempts run out.
 Only `IOException` and `UncheckedIOException`, and their subclasses, which are assumed to be transient. Anything else is
 assumed to be permanent, since retrying a bug only delays the report. The cause chain is not inspected.
 
+The predicate receives an `Exception`, and not a `Throwable`, because an `Error` is never retried: it means that the JVM
+or the code is broken, and another attempt would not help.
+
 `withShouldRetry` replaces the default entirely, so a custom predicate must still match I/O failures if they should be
 retried.
 
