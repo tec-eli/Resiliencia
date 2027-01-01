@@ -1759,7 +1759,7 @@ class CircuitBreakerPatternTest {
         assertThat(circuitBreaker.state())
                 .isInstanceOfSatisfying(CircuitState.HalfOpen.class, halfOpen -> {
                     assertThat(halfOpen.permitsIssued()).isEqualTo(permitsIssued);
-                    assertThat(halfOpen.successes()).isEqualTo(successes);
+                    assertThat(halfOpen.successfulTestCalls()).isEqualTo(successes);
                 });
     }
 

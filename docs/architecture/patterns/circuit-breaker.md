@@ -228,7 +228,8 @@ Invalid values are rejected when the configuration is built: `IllegalArgumentExc
 The instance is created with `CircuitBreaker.of(name)` or `CircuitBreaker.of(name, config)`, and exposes:
 
 - `name()`, `config()` and `events()`, like every pattern
-- `state()` — the current state (Closed, Open or HalfOpen). Open carries when it opened and the remaining wait
+- `state()` — the current state (Closed, Open or HalfOpen). Open carries when it opened and the remaining wait,
+  and HalfOpen carries `permitsIssued` and `successfulTestCalls`, named as in the `Closed` event
 - `failureRate()` — the failure rate of the current sliding window, or 0.0 while it is empty
 
 ---

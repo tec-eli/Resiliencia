@@ -69,6 +69,7 @@ Everything in this section can break code written for beta.1.
 - The same data has the same name in every event: `failure()`, `attempt()` and `elapsed()`. `RetryEvent.Success` is now
   `Succeeded`
 - The events and the circuit states are classes instead of records, so they can grow without breaking your code
+- `successes()` of `CircuitState.HalfOpen` is now `successfulTestCalls()`, as in the `Closed` event
 - A circuit that reopens from HalfOpen reports why: `TEST_CALL_FAILED` or `HALF_OPEN_TIMEOUT`
 
 **Metrics**
