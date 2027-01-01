@@ -13,7 +13,7 @@ Depends on `resiliencia-metrics`.
   modules, not here — this module has no wiring helper of its own yet).
 - `DurationInstrumentationMode`: controls how duration metrics (`resilience.timeout.duration`,
   `resilience.circuitbreaker.calls`) are recorded — `SAFE` (default) or `DETAILED` (opt-in). Pass it
-  as the second constructor argument; omitting it uses `SAFE`.
+  as the second constructor argument; omitting it uses `SAFE`. Durations are in seconds in both.
   - `SAFE`: a lock-free counter pair — `<name>.count` and `<name>.sum` — instead of the base metric
     name. No percentile/distribution data; mean is derivable as `sum / count` at query time. Zero
     per-call pinning risk by construction.

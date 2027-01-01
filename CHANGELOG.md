@@ -73,9 +73,10 @@ Everything in this section can break code written for beta.1.
 **Metrics**
 - `new ResilienceMetrics(sink).bind(pattern)` connects a pattern, with a `MicrometerMetricSink` or an
   `OpenTelemetryMetricSink`
-- `resilience.retry.attempts` is now `resilience.retry.failed_attempts`, which is what it always counted. The other names
-  are the same
+- `resilience.retry.attempts` is now `resilience.retry.failed_attempts`, which is what it always counted. The other
+  names are the same
 - `bind` returns a `Subscription`. Close it to disconnect a pattern that you replace or stop using
+- OpenTelemetry durations are in seconds instead of milliseconds, with the same names. Update your alerts
 - The `cause` tag has the full class name, such as `java.io.IOException`
 
 **Extending and testing**

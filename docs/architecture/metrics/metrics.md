@@ -293,6 +293,10 @@ histogram by not enabling an option. The OpenTelemetry sink therefore offers two
 - **`DETAILED` (opt-in)** — a `DoubleHistogram` with the base name. It provides the full distribution, with the pinning
   risk described above, which depends on the SDK version and the aggregation of the application.
 
+Durations are in **seconds** in both modes, as the OpenTelemetry conventions recommend. The default bucket boundaries of
+a histogram are meant for milliseconds, so `DETAILED` suggests its own, from 5 ms to 10 s. A `View` of the application
+takes precedence over them. Micrometer chooses the unit of its timers for each registry.
+
 Both modes are an internal choice of the sink: `time` gives it the name, the tags and the duration, which is all either
 one needs.
 
