@@ -31,11 +31,12 @@ public interface MetricSink {
     void time(String metric, Map<String, String> tags, Duration elapsed);
 
     /**
-     * Register a gauge. The value must be read each time the metric is reported, and not stored. It is
-     * not registered again with the same metric and tags until the previous one is closed.
+     * Register a gauge. The value must be read each time the metric is reported, and not stored. One
+     * {@code ResilienceMetrics} does not register the same metric and tags again until the previous gauge is
+     * closed, but two of them that share a backend can.
      *
      * @param value reads the current value. It can be called from any thread
-     * @return closing it removes the gauge, so the metric is no longer reported and the value can be
+     * @return closing it removes this gauge and no other one, so the value is no longer reported and can be
      *         garbage collected
      */
     Subscription gauge(String metric, Map<String, String> tags, DoubleSupplier value);

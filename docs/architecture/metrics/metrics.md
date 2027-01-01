@@ -33,8 +33,9 @@ public interface MetricSink {
   adds several test calls at once.
 - `time` records a duration. How it is stored (timer, histogram or counter pair) is up to the backend.
 - `gauge` registers a gauge. The backend calls `value` each time it reads the metric. Closing the `Subscription` removes
-  it. `ResilienceMetrics` never registers the same metric and tags again before closing the previous one, so a sink does
-  not have to handle duplicates.
+  it. One `ResilienceMetrics` never registers the same metric and tags again before closing the previous one. Two of them
+  over the same backend can, and then closing one must not remove the gauge of the other. Micrometer keeps the gauge
+  that was registered first.
 
 **Requirements for every implementation:**
 

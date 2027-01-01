@@ -41,11 +41,16 @@ public final class MicrometerMetricSink implements MetricSink {
      * {@inheritDoc}
      *
      * <p>The registry keeps a strong reference to what the gauge reads until it is closed. If it already
-     * has a gauge with the same name and tags, it keeps that one.
+     * has a gauge with the same name and tags, it keeps that one, and closing this one does not remove it.
      */
     @Override
     public Subscription gauge(String metric, Map<String, String> tags, DoubleSupplier value) {
+        var existing = registry.getMeters();
         var gauge = Gauge.builder(metric, value::getAsDouble).tags(tagsOf(tags)).register(registry);
+        // The registry returns the gauge it already had, which belongs to another sink or to the application.
+        if (existing.stream().anyMatch(meter -> meter == gauge)) {
+            return () -> { };
+        }
         // A second close must not remove a newer gauge with the same name and tags.
         var removed = new AtomicBoolean();
         return () -> {

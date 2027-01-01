@@ -93,6 +93,21 @@ class MicrometerMetricSinkTest {
     }
 
     @Test
+    void should_keepTheGaugeOfTheFirstMetrics_when_otherMetricsWithTheSameRegistryAreClosed() {
+        var bulkhead = Bulkhead.of("db", BulkheadConfig.of(1));
+        var first = new ResilienceMetrics(sink).bind(bulkhead);
+        var second = new ResilienceMetrics(new MicrometerMetricSink(registry))
+                .bind(Bulkhead.of("db", BulkheadConfig.of(1)));
+
+        second.close();
+
+        var active = bulkhead.call(() -> registry.get("resilience.bulkhead.active_calls").gauge().value());
+        assertThat(active).isEqualTo(1);
+        first.close();
+        assertThat(registry.find("resilience.bulkhead.active_calls").gauge()).isNull();
+    }
+
+    @Test
     void should_reportTheReplacement_when_patternIsReplacedWithTheSameName() {
         var metrics = new ResilienceMetrics(sink);
         var old = metrics.bind(Bulkhead.of("db", BulkheadConfig.of(1)));
