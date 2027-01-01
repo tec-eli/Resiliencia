@@ -248,27 +248,32 @@ function JavadocSection() {
               <tr>
                 <td><a href={useApidocsUrl('io.github.teceli.resiliencia.patterns/module-summary.html')}>resiliencia-patterns</a></td>
                 <td>Retry, Timeout, CircuitBreaker, Bulkhead, RateLimiter</td>
-                <td>none</td>
+                <td>slf4j-api</td>
               </tr>
               <tr>
                 <td><a href={useApidocsUrl('io.github.teceli.resiliencia.compose/module-summary.html')}>resiliencia-compose</a></td>
                 <td>Policy — fluent, validated composition</td>
-                <td>none</td>
+                <td>slf4j-api</td>
               </tr>
               <tr>
                 <td><a href={useApidocsUrl('io.github.teceli.resiliencia.metrics/module-summary.html')}>resiliencia-metrics</a></td>
-                <td>ResilienciaMetrics abstraction</td>
-                <td>none</td>
+                <td>ResilienceMetrics and the MetricSink interface</td>
+                <td>slf4j-api</td>
               </tr>
               <tr>
                 <td><a href={useApidocsUrl('io.github.teceli.resiliencia.micrometer/module-summary.html')}>resiliencia-micrometer</a></td>
-                <td>ResilienciaMetrics over Micrometer&apos;s MeterRegistry</td>
+                <td>MetricSink over Micrometer&apos;s MeterRegistry</td>
                 <td>Micrometer</td>
               </tr>
               <tr>
+                <td><a href={useApidocsUrl('io.github.teceli.resiliencia.opentelemetry/module-summary.html')}>resiliencia-opentelemetry</a></td>
+                <td>MetricSink over an OpenTelemetry Meter</td>
+                <td>OpenTelemetry API</td>
+              </tr>
+              <tr>
                 <td><a href={useApidocsUrl('io.github.teceli.resiliencia.test/module-summary.html')}>resiliencia-test</a></td>
-                <td>Fakes, ManualClock, JUnit 5 assertions</td>
-                <td>JUnit 5</td>
+                <td>Fakes, ManualClock, AssertJ assertions</td>
+                <td>AssertJ</td>
               </tr>
               <tr>
                 <td>resiliencia-spring <span className="module-status">(coming soon)</span></td>
