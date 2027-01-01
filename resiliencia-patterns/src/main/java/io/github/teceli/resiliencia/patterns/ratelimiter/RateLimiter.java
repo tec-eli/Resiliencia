@@ -171,18 +171,18 @@ public final class RateLimiter extends Resilient {
 
         var wait = DeadlineScope.startWaiting(operation,
                 () -> rejectionByTimeout(rejectedNow().estimatedWait()));
-        AcquireOutcome outcome = null;
-        InterruptedException interruption = null;
+        AcquireOutcome outcome;
         try {
             outcome = tryAcquire(startNanos, saturatedNanos(config.maxWait()));
         } catch (InterruptedException e) {
-            interruption = e;
+            wait.finish(false);
+            if (!wait.endedByDeadline()) {
+                throw e;
+            }
+            return rejectedNow();
         }
-        var started = wait.finish(outcome != null && outcome.acquired());
-        if (interruption != null && !wait.endedByDeadline()) {
-            throw interruption;
-        }
-        return started || (outcome != null && !outcome.acquired()) ? outcome : rejectedNow();
+        var started = wait.finish(outcome.acquired());
+        return started || !outcome.acquired() ? outcome : rejectedNow();
     }
 
     /** A rejection because a deadline passed, and not because the next window is too far away. */

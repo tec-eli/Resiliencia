@@ -32,7 +32,7 @@ jobs:
         run: |
           mvn -B -pl '!resiliencia-stress,!resiliencia-examples,!resiliencia-spring' \
             javadoc:aggregate \
-            -Dstylesheetfile="${{ github.workspace }}/site/_legacy/resiliencia-javadoc.css"
+            -Dstylesheetfile="${{ github.workspace }}/site/javadoc/resiliencia-javadoc.css"
 
       - name: Copy Javadoc into Docusaurus static assets
         run: |
