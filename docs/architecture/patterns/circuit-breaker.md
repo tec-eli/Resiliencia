@@ -1,6 +1,6 @@
 # Spec — CircuitBreaker
 
-Monitors call outcomes and opens the circuit when failure or slow-call rates exceed configured thresholds. Prevents
+Monitors call outcomes and opens the circuit when failure or slow-call rates reach configured thresholds. Prevents
 calls to a degraded downstream service from propagating load.
 
 ---
@@ -103,8 +103,9 @@ toward closing a circuit that is already Open). Exactly one `Opened` event is em
 how many admitted trial calls fail.
 
 A stale call is still reported via `CallRecorded`, with its real outcome and elapsed time, because the call really
-happened: every call that runs emits exactly one `CallRecorded`, except calls ignored via `ignoreOn`, which are never
-recorded. For metrics this means the call counter and the duration timer count every call, stale ones included,
+happened: every call that runs emits exactly one `CallRecorded`, except those that are never recorded: calls ignored via
+`ignoreOn`, calls cancelled by the caller, and calls that an inner Bulkhead, RateLimiter or custom pattern rejected. For
+metrics this means the call counter and the duration timer count every call, stale ones included,
 while the failure-rate gauge and every breaker decision only consider the sliding window, which holds calls of the
 current generation. The counters therefore never reconcile with the window, which only covers the last N calls
 anyway.

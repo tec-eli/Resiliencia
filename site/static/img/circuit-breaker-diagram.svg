@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 440" role="img" aria-labelledby="cb-diagram-title cb-diagram-desc">
   <title id="cb-diagram-title">CircuitBreaker state machine</title>
-  <desc id="cb-diagram-desc">Closed transitions to Open when the failure or slow-call rate exceeds its
+  <desc id="cb-diagram-desc">Closed transitions to Open when the failure or slow-call rate reaches its
     threshold. Open transitions to HalfOpen after the configured wait duration. HalfOpen transitions to Closed
     when all permitted test calls succeed, or back to Open when any test call fails.</desc>
   <defs>
