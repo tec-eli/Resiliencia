@@ -18,9 +18,10 @@ Depends on `resiliencia-metrics`.
     name. No percentile/distribution data; mean is derivable as `sum / count` at query time. Zero
     per-call pinning risk by construction.
   - `DETAILED`: a `DoubleHistogram` under the base metric name, giving full percentile/distribution
-    data. Accepts a known risk: the OpenTelemetry SDK's default histogram aggregation synchronizes
-    on every recorded value, which can pin a virtual thread. Only opt in if you also control the
-    `MeterProvider`'s `View` configuration for that instrument. See `DurationInstrumentationMode`'s
+    data. Accepts a known risk: some histogram aggregations of the OpenTelemetry SDK synchronize on
+    every recorded value, which can pin a virtual thread. The exponential one does, and so does the
+    default one in older versions such as 1.63.0, but not in 1.69.1. Only opt in if you control the
+    SDK version and the `View` configuration of the `MeterProvider`. See `DurationInstrumentationMode`'s
     Javadoc and `docs/architecture/metrics/metrics.md`'s "Backend audit" section for the full
     rationale.
 

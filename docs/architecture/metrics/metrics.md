@@ -179,10 +179,10 @@ concrete `MeterRegistry` the app supplies (`SimpleMeterRegistry`, `PrometheusMet
 **Consequence:** a blanket guarantee that "`MetricSink` implementations must not pin
 virtual threads" is not achievable end-to-end for OTel- or Micrometer-backed consumers, because
 pinning can originate inside a concrete backend implementation resiliencia does not control. For
-example, the OpenTelemetry Java SDK's `Histogram` aggregation implementations synchronize on every
-recorded measurement, by design (see "Verified findings" below for the exact class) — if an
-application wires in a `MeterProvider` backed by the SDK's default aggregation, pinning risk exists
-regardless of resiliencia's own code.
+example, some `Histogram` aggregations of the OpenTelemetry Java SDK synchronize on every recorded
+measurement, and which ones do depends on the SDK version (see "Verified findings" below) — if an
+application wires in a `MeterProvider` backed by one of them, pinning risk exists regardless of
+resiliencia's own code.
 
 **Decision — scope the contract precisely, don't weaken it globally.** "Must not pin virtual
 threads" applies strictly to code resiliencia itself writes (see "`MetricSink`" above).
@@ -198,16 +198,16 @@ issue above. **Note the asymmetry with OTel:** for Micrometer this is avoidable 
 `publishPercentileHistogram()`/`serviceLevelObjectives()` are opt-in calls resiliencia's own
 `Timer`-creation code simply never makes. For OTel, `resiliencia-opentelemetry` records durations
 via `DoubleHistogram.record(...)` (see the table above — `resilience.timeout.duration`,
-`resilience.circuitbreaker.calls`), and the OTel SDK's **default** aggregation for any `Histogram`
-instrument is the explicit-bucket histogram, which synchronizes on every record (see below). Unlike
-the Micrometer case, resiliencia's own code has no equivalent "don't opt in" lever here — the
+`resilience.circuitbreaker.calls`), and whether that synchronizes depends on the aggregation and on the
+version of the OTel SDK (see below). Unlike the Micrometer case, resiliencia's own code has no equivalent
+"don't opt in" lever here — the
 aggregation strategy is chosen by the consuming application via SDK `View` configuration, not by
 anything the `Histogram.record()` API surface exposes to the caller. This is a second, narrower
 instance of the same structural finding above, not a new, independently-avoidable risk.
 
 **Verified findings** (direct source read against the pinned versions, GitHub tags
-`v1.17.0` of `micrometer-metrics/micrometer` and `v1.63.0` of `open-telemetry/opentelemetry-java`,
-July 2026):
+`v1.17.0` of `micrometer-metrics/micrometer`, July 2026, and the published sources of
+`opentelemetry-sdk-metrics` 1.69.1, January 2027):
 
 *Micrometer 1.17.0 (`micrometer-core`):*
 
@@ -233,7 +233,7 @@ July 2026):
   width), not incurred on every single recorded value — still a genuine, avoidable risk once
   percentile/SLO histograms are enabled, just less frequent in practice than "every call."
 
-*OpenTelemetry 1.63.0 (`opentelemetry-sdk-metrics`, the module an application wires in behind the
+*OpenTelemetry 1.69.1 (`opentelemetry-sdk-metrics`, the module an application wires in behind the
 `opentelemetry-api` interfaces `resiliencia-opentelemetry` depends on):*
 
 - The shared base class across all aggregations is
@@ -244,35 +244,37 @@ July 2026):
   `LongCounter`/`DoubleCounter`): `doRecordLong`/`doRecordDouble` is `current.add(value)` against a
   `LongAdder`/`DoubleAdder` field. No `synchronized`. Lock-free, confirmed.
 - **Gauge-equivalent** (`DoubleLastValueAggregator.Handle`, backing `DoubleGauge`/observable
-  gauges): backed by `AtomicReference`/`AtomicLong`. No `synchronized`. Lock-free, confirmed.
+  gauges): a write to a `volatile` field. No `synchronized`. Lock-free, confirmed.
 - **Histogram** (`DoubleExplicitBucketHistogramAggregator.Handle` — the SDK's **default**
   aggregation for any `Histogram` instrument absent an explicit `View` override — backing
   `DoubleHistogram`/`LongHistogram`, which is what `resiliencia-opentelemetry` uses for duration
-  metrics): `doRecordDouble` synchronizes on a private `Object lock` field on **every** recorded
-  value (`synchronized (lock) { this.sum += value; ...; this.counts[bucketIndex]++; }`) —
-  unconditionally, not periodically like Micrometer's rotation case above.
-  `DoubleBase2ExponentialHistogramAggregator.Handle` (the alternative exponential-histogram
-  aggregation, selectable via a `View`) also declares `doRecordDouble` and
+  metrics): lock-free. Bucket counts and sum are `LongAdder`/`DoubleAdder` fields, and a recording
+  that meets a collection in progress waits for it with `Thread.yield()`, which does not pin. In
+  1.63.0, the version audited before, the same class synchronized on **every** recorded value. The
+  application chooses the SDK version, so the risk remains with older ones.
+- **Exponential histogram** (`DoubleBase2ExponentialHistogramAggregator.Handle`, the alternative
+  aggregation, selectable via a `View`): still synchronizes on every recorded value. It declares
+  `doRecordDouble` and
   `doAggregateThenMaybeResetDoubles` as `synchronized` methods.
 - `io.opentelemetry.api.metrics.DefaultMeter` (the no-op implementation used when no SDK
   `MeterProvider` is configured, i.e. plain `opentelemetry-api` with nothing wired in) has trivial
   empty-body `add(...)` methods — confirms that with the API dependency alone (no SDK), there is no
-  pinning risk at all; the risk only materializes once a consuming application adds the SDK and
-  records durations through a `Histogram`-kind instrument.
+  pinning risk at all; the risk only materializes once a consuming application adds an SDK whose
+  histogram aggregation synchronizes.
 
 **Confidence:** high for all bullets above — each is a direct read of the exact source file at the
-exact pinned tag (`v1.17.0` / `v1.63.0`), not inference from general recollection or a different
+exact version (1.17.0 / 1.69.1), not inference from general recollection or a different
 version.
 
 ### Duration modes in `resiliencia-opentelemetry`
 
-Unlike with Micrometer's percentile histograms, resiliencia cannot avoid the cost of the OpenTelemetry histogram by not
-enabling an option. The OpenTelemetry sink therefore offers two modes for `time`:
+Unlike with Micrometer's percentile histograms, resiliencia cannot avoid the possible lock of an OpenTelemetry
+histogram by not enabling an option. The OpenTelemetry sink therefore offers two modes for `time`:
 
 - **`SAFE` (default)** — a lock-free pair of counters, `<name>.count` and `<name>.sum`. The mean can be calculated, but
   there are no percentiles. A dashboard built on the base name alone finds nothing in this mode.
 - **`DETAILED` (opt-in)** — a `DoubleHistogram` with the base name. It provides the full distribution, with the pinning
-  risk described above on every recorded call.
+  risk described above, which depends on the SDK version and the aggregation of the application.
 
 Both modes are an internal choice of the sink: `time` gives it the name, the tags and the duration, which is all either
 one needs.
