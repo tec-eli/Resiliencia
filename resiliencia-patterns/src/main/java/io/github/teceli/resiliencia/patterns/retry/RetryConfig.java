@@ -98,9 +98,9 @@ public final class RetryConfig {
 
     /**
      * Draw each wait at random between {@code delay * (1 - factor)} and {@code delay * (1 + factor)},
-     * so that clients that failed together do not retry together. A result longer than
-     * {@link #withMaxDelay} is shortened to it.
-     * Must be between 0.0, which disables it, and 1.0. Default: 0.0.
+     * so that clients that failed together do not retry together. The range never goes above
+     * {@link #withMaxDelay}: a delay already at that limit is drawn between {@code delay * (1 - factor)} and
+     * the limit. Must be between 0.0, which disables it, and 1.0. Default: 0.0.
      */
     public RetryConfig withJitter(double jitterFactor) {
         return new RetryConfig(maxAttempts, initialDelay, backoffMultiplier, maxDelay, jitterFactor,
