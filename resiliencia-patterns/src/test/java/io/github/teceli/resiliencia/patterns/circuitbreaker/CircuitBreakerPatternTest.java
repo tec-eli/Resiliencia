@@ -473,6 +473,24 @@ class CircuitBreakerPatternTest {
     }
 
     @Test
+    void should_openCircuit_when_operationThrowsErrorThatNoListCovers() {
+        var circuitBreaker = CircuitBreaker.of("test", CircuitBreakerConfig.defaults()
+                .withSlidingWindowSize(2)
+                .withRecordOn(List.of(IOException.class))
+                .withIgnoreOn(List.of(Exception.class)));
+        var error = new AssertionError("boom");
+
+        for (int i = 0; i < 2; i++) {
+            var thrown = assertThrows(AssertionError.class, () -> circuitBreaker.call(() -> {
+                throw error;
+            }));
+            assertThat(thrown).isSameAs(error);
+        }
+
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Open.class);
+    }
+
+    @Test
     void should_onlyCountConfiguredTypes_when_recordOnConfigured() {
         var circuitBreaker = CircuitBreaker.of("test", CircuitBreakerConfig.defaults()
                 .withSlidingWindowSize(2)

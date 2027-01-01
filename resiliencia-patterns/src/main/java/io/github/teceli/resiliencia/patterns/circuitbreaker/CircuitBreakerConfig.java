@@ -110,19 +110,21 @@ public final class CircuitBreakerConfig {
     /**
      * Exception types that count as failures. Any other exception of the operation is recorded as a
      * successful call. An expired timeout or an open circuit inside this one always counts as a failure,
-     * unless {@link #withIgnoreOn} lists its exception. Default: an empty list, which means every
-     * {@code Exception}.
+     * unless {@link #withIgnoreOn} lists its exception. Any other rejected call is never recorded, even if
+     * this list covers it, because the operation never ran. An {@code Error} always counts as a failure.
+     * Default: an empty list, which means every {@code Exception}.
      */
-    public CircuitBreakerConfig withRecordOn(List<Class<? extends Throwable>> recordOn) {
+    public CircuitBreakerConfig withRecordOn(List<Class<? extends Exception>> recordOn) {
         var copy = List.copyOf(Objects.requireNonNull(recordOn, "recordOn must not be null"));
         return with(changed -> changed.recordOn = copy);
     }
 
     /**
      * Exception types that are not recorded at all, neither as a failure nor as a success. They take
-     * precedence over {@link #withRecordOn}. Default: none.
+     * precedence over {@link #withRecordOn}. An {@code Error} can't be ignored: it always counts as a
+     * failure. Default: none.
      */
-    public CircuitBreakerConfig withIgnoreOn(List<Class<? extends Throwable>> ignoreOn) {
+    public CircuitBreakerConfig withIgnoreOn(List<Class<? extends Exception>> ignoreOn) {
         var copy = List.copyOf(Objects.requireNonNull(ignoreOn, "ignoreOn must not be null"));
         return with(changed -> changed.ignoreOn = copy);
     }
@@ -229,14 +231,14 @@ public final class CircuitBreakerConfig {
     /**
      * Exception types that count as failures. Empty if every {@code Exception} does.
      */
-    public List<Class<? extends Throwable>> recordOn() {
+    public List<Class<? extends Exception>> recordOn() {
         return values.recordOn;
     }
 
     /**
      * Exception types that are not recorded.
      */
-    public List<Class<? extends Throwable>> ignoreOn() {
+    public List<Class<? extends Exception>> ignoreOn() {
         return values.ignoreOn;
     }
 
@@ -266,8 +268,8 @@ public final class CircuitBreakerConfig {
         private Duration waitDurationInOpenState = Duration.ofSeconds(60);
         private int permittedCallsInHalfOpenState = 3;
         private Duration maxWaitDurationInHalfOpenState = Duration.ofSeconds(60);
-        private List<Class<? extends Throwable>> recordOn = List.of();
-        private List<Class<? extends Throwable>> ignoreOn = List.of();
+        private List<Class<? extends Exception>> recordOn = List.of();
+        private List<Class<? extends Exception>> ignoreOn = List.of();
         private Predicate<Object> recordOnResult; // null means that returned values are not tested
         private Clock clock = Clock.systemClock();
 

@@ -52,6 +52,8 @@ Everything in this section can break code written for beta.1.
 - The patterns and `Policy` have no type parameter. `withRecordOnResult` takes the result type instead
 - `Retry.create` is now `Retry.of`, and its delays and deadline are a `Duration` instead of milliseconds
 - `jitterFactor()` of `Retry` is now `jitter()`, like `withJitter`
+- `withRecordOn` and `withIgnoreOn` only take `Exception` types, because an `Error` was never matched against them: it
+  always counts as a failure
 - `CircuitBreaker` rejects a null or negative `waitDurationInOpenState` or `slowCallDurationThreshold`
 
 **Policy**

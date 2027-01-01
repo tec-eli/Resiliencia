@@ -59,7 +59,7 @@ class CircuitBreakerConfigTest {
 
     @Test
     void should_notSeeLaterChanges_when_listIsMutable() {
-        var types = new ArrayList<Class<? extends Throwable>>(List.of(IOException.class));
+        var types = new ArrayList<Class<? extends Exception>>(List.of(IOException.class));
         var config = CircuitBreakerConfig.defaults().withRecordOn(types).withIgnoreOn(types);
 
         types.clear();

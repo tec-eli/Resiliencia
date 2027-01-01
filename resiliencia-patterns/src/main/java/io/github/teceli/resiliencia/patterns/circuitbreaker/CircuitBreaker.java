@@ -257,7 +257,7 @@ public final class CircuitBreaker extends Resilient {
     }
 
     /** Whether the failure of the operation is one of {@code types}. */
-    private static boolean matches(List<Class<? extends Throwable>> types, Throwable thrown) {
+    private static boolean matches(List<Class<? extends Exception>> types, Throwable thrown) {
         var failure = failureOf(thrown);
         return types.stream().anyMatch(type -> type.isInstance(failure));
     }

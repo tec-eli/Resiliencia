@@ -195,9 +195,9 @@ r.status() >= 500)`, because one circuit can protect calls with different result
 `null`, is never tested and counts as successful. A primitive type such as `int.class` works as its wrapper, because
 results are always objects. Only one predicate is active: a later call replaces it.
 
-`Error` is never matched by `recordOn`/`ignoreOn` — it isn't a business failure. A `java.lang.Error` signals a
-condition the JVM itself may not recover from, so it is never wrapped into `Outcome.Failure` or evaluated against
-these filters; it always propagates uncaught on the calling thread (library-wide convention, see "Error handling" in
+Both lists only take `Exception` types, so `Error` is never matched by them — it isn't a business failure. A
+`java.lang.Error` signals a condition the JVM itself may not recover from, so it is never wrapped into
+`Outcome.Failure`; it always propagates uncaught on the calling thread (library-wide convention, see "Error handling" in
 `docs/architecture/ARCHITECTURE.md`). An `Error` thrown by the operation is still recorded as a failed call before
 propagating, so the circuit's accounting stays consistent: in HalfOpen it resolves the consumed test-call permit
 (counted as a failed test call), so it cannot leak the HalfOpen budget; in Closed it enters the sliding window as a

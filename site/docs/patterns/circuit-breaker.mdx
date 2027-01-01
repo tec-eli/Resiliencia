@@ -107,7 +107,7 @@ configuration can be shared by several instances. Each instance keeps its own st
     <tr><td>permittedCallsInHalfOpenState</td><td>no</td><td>Test calls allowed in HalfOpen. Default: 3</td></tr>
     <tr><td>maxWaitDurationInHalfOpenState</td><td>no</td><td>How long to wait for the test calls once all of them were let through, before opening again. Default: 60s</td></tr>
     <tr><td>recordOn</td><td>no</td><td>Exception types that count as failures. An expired Timeout or an open circuit inside this one always counts, unless it is in ignoreOn. Default: any Exception</td></tr>
-    <tr><td>ignoreOn</td><td>no</td><td>Exception types that are not recorded</td></tr>
+    <tr><td>ignoreOn</td><td>no</td><td>Exception types that are not recorded. An Error always counts as a failure</td></tr>
     <tr><td>recordOnResult</td><td>no</td><td>Result type and predicate — record a failure based on return value</td></tr>
     <tr><td>withClock()</td><td>no</td><td>Use a custom Clock instead of system (mainly for testing)</td></tr>
     <tr><td>state()</td><td>inspect</td><td>Get current state (Closed/Open/HalfOpen) with remaining wait</td></tr>
