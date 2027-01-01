@@ -34,7 +34,9 @@ public sealed interface CircuitBreakerEvent extends ResilienceEvent {
      * The state of the circuit that rejected a call.
      */
     enum RejectingPhase {
+        /** The wait before the next test call had not passed yet. */
         OPEN,
+        /** Every permitted test call had already been let through. */
         HALF_OPEN
     }
 

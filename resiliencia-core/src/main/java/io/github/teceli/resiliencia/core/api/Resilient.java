@@ -63,6 +63,9 @@ public abstract class Resilient {
      * waiting, and it is also rethrown on the virtual thread. The same applies to any other
      * {@code Throwable} that is not an {@code Exception}.
      *
+     * <p>Since the operation runs on another thread, it does not see the {@code ThreadLocal} values of
+     * the caller.
+     *
      * @throws NullPointerException if the operation is null
      */
     public final <T, X extends Exception> CompletableFuture<T> callAsync(Operation<T, X> operation) {
@@ -119,6 +122,12 @@ public abstract class Resilient {
      */
     @FunctionalInterface
     public interface Operation<T, X extends Exception> {
+        /**
+         * Runs the operation.
+         *
+         * @return its result, which can be {@code null}
+         * @throws X if it fails
+         */
         T execute() throws X;
     }
 }

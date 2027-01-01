@@ -23,6 +23,13 @@ public final class BulkheadFullException extends RejectedException {
     private final int maxConcurrentCalls;
     private final Duration maxWait;
 
+    /**
+     * A rejection by a full bulkhead.
+     *
+     * @param name               the name of the bulkhead
+     * @param maxConcurrentCalls the concurrency limit that was reached
+     * @param maxWait            the configured maximum wait for a permit
+     */
     public BulkheadFullException(String name, int maxConcurrentCalls, Duration maxWait) {
         super(name, "Bulkhead '" + Objects.requireNonNull(name, "name must not be null") + "' is full: "
                 + maxConcurrentCalls + " concurrent calls in flight"

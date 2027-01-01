@@ -52,10 +52,17 @@ public final class CircuitBreakerOpenException extends RejectedException {
             name, null, null);
     }
 
+    /**
+     * When the circuit opened, or empty if it was HalfOpen when it rejected the call.
+     */
     public Optional<Instant> openSince() {
         return Optional.ofNullable(openSince);
     }
 
+    /**
+     * How long until the circuit lets a test call through, such as for an HTTP {@code Retry-After} header.
+     * It is empty if the circuit was HalfOpen when it rejected the call.
+     */
     public Optional<Duration> remainingWait() {
         return Optional.ofNullable(remainingWait);
     }

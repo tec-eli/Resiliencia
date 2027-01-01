@@ -44,6 +44,9 @@ public final class OpenTelemetryMetricSink implements MetricSink {
         this(meter, DurationInstrumentationMode.SAFE);
     }
 
+    /**
+     * Records durations in the given mode.
+     */
     public OpenTelemetryMetricSink(Meter meter, DurationInstrumentationMode durationMode) {
         this.meter = Objects.requireNonNull(meter, "meter must not be null");
         this.durationMode = Objects.requireNonNull(durationMode, "durationMode must not be null");

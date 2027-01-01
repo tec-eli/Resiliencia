@@ -25,7 +25,7 @@ import java.util.concurrent.locks.StampedLock;
  * failing or slow downstream once the failure or slow-call rate crosses its threshold,
  * rejecting calls immediately instead of piling more load onto something already struggling.
  *
- * Holds live state (the current {@link CircuitState} and its sliding window) and is thread-safe:
+ * <p>Holds live state (the current {@link CircuitState} and its sliding window) and is thread-safe:
  * create it once and share it across all callers that must observe the same outcomes.
  */
 public final class CircuitBreaker extends Resilient {

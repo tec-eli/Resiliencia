@@ -13,7 +13,7 @@ import java.util.concurrent.locks.ReentrantLock;
  * {@link #advance} or when a pattern sleeps, so timing-based behavior (Retry backoff,
  * RateLimiter windows) can be asserted exactly and runs instantly.
  *
- * Thread-safe: patterns may read and sleep on this clock from multiple threads.
+ * <p>Thread-safe: patterns may read and sleep on this clock from multiple threads.
  */
 public final class ManualClock implements Clock {
 

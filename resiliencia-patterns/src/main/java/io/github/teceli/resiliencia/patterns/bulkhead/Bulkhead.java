@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit;
  * fast with {@link BulkheadFullException} (default, {@code maxWait} zero) or block for up to
  * {@code maxWait} until a permit frees up; blocking a virtual thread is cheap.
  *
- * Holds live state (the permits) and is thread-safe: create it once and share it across all
+ * <p>Holds live state (the permits) and is thread-safe: create it once and share it across all
  * callers that must compete for the same permits.
  */
 public final class Bulkhead extends Resilient {

@@ -4,14 +4,29 @@ package io.github.teceli.resiliencia.core.api;
  * The kind of a resilience pattern, used for internal identity checks — e.g. Policy order
  * validation — without coupling to concrete pattern types.
  *
- * This is not an observability concept: human-readable identification (events, metrics, logs)
+ * <p>This is not an observability concept: human-readable identification (events, metrics, logs)
  * uses {@link Resilient#patternName()} instead.
  */
 public enum PatternKind {
+    /**
+     * Runs the operation again when it fails.
+     */
     RETRY,
+    /**
+     * Limits how long the caller waits.
+     */
     TIMEOUT,
+    /**
+     * Stops calling a service that is failing or slow.
+     */
     CIRCUIT_BREAKER,
+    /**
+     * Limits how many calls run at the same time.
+     */
     BULKHEAD,
+    /**
+     * Limits how many calls start in each period.
+     */
     RATE_LIMITER,
     /**
      * A user-defined {@link Resilient} implementation that is none of the built-in patterns.

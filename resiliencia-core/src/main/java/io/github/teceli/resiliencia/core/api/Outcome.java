@@ -20,6 +20,11 @@ public sealed interface Outcome<T> {
      * rejected the call, a deadline expired or the call was cancelled.
      */
     record Failure<T>(Throwable cause) implements Outcome<T> {
+        /**
+         * A failure with the given cause.
+         *
+         * @throws NullPointerException if the cause is null
+         */
         public Failure {
             Objects.requireNonNull(cause, "cause must not be null");
         }

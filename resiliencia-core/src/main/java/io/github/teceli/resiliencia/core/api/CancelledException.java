@@ -13,12 +13,20 @@ public final class CancelledException extends ResilientException {
     @Serial
     private static final long serialVersionUID = 1L;
 
+    /**
+     * A cancellation of a call whose operation had not failed.
+     *
+     * @param message what was interrupted
+     */
     public CancelledException(String message) {
         super(message);
     }
 
     /**
-     * @param cause the failure of the operation
+     * A cancellation of a call whose operation failed because of the interruption.
+     *
+     * @param message what was interrupted
+     * @param cause   the failure of the operation
      */
     public CancelledException(String message, Throwable cause) {
         super(message, cause);

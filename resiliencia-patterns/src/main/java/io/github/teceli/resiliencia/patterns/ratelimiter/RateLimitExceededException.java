@@ -26,6 +26,15 @@ public final class RateLimitExceededException extends RejectedException {
     private final Duration maxWait;
     private final Duration estimatedWait;
 
+    /**
+     * A rejection by a rate limiter without permits left.
+     *
+     * @param name          the name of the rate limiter
+     * @param limit         the number of calls permitted per window
+     * @param period        the window length
+     * @param maxWait       the configured maximum wait for a permit
+     * @param estimatedWait how long until the next window opens
+     */
     public RateLimitExceededException(String name, int limit, Duration period, Duration maxWait,
                                       Duration estimatedWait) {
         super(name, "Rate limiter '" + Objects.requireNonNull(name, "name must not be null") + "' exceeded: "

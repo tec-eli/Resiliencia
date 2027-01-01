@@ -102,6 +102,8 @@ public final class ResilienceMetrics {
     }
 
     /**
+     * Reports the attempts and the final result of each call.
+     *
      * @return closing it stops recording the metrics of this pattern
      */
     public Subscription bind(Retry retry) {
@@ -110,6 +112,8 @@ public final class ResilienceMetrics {
     }
 
     /**
+     * Reports how long the calls take, and the ones that fail or time out.
+     *
      * @return closing it stops recording the metrics of this pattern
      */
     public Subscription bind(Timeout timeout) {
@@ -118,6 +122,8 @@ public final class ResilienceMetrics {
     }
 
     /**
+     * Reports the state, the failure rate, the calls and the transitions.
+     *
      * @return closing it stops recording the metrics of this pattern and removes its gauges
      */
     public Subscription bind(CircuitBreaker circuitBreaker) {
@@ -130,6 +136,8 @@ public final class ResilienceMetrics {
     }
 
     /**
+     * Reports the active calls, and the ones let through or rejected.
+     *
      * @return closing it stops recording the metrics of this pattern and removes its gauge
      */
     public Subscription bind(Bulkhead bulkhead) {
@@ -140,6 +148,8 @@ public final class ResilienceMetrics {
     }
 
     /**
+     * Reports the permits left, and the calls let through or rejected.
+     *
      * @return closing it stops recording the metrics of this pattern and removes its gauge
      */
     public Subscription bind(RateLimiter rateLimiter) {
