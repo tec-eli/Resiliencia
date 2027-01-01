@@ -41,6 +41,28 @@ To sanity-check a production build locally before deploying:
 npm run serve
 ```
 
+## Javadoc
+
+The Javadoc is not committed. Every deploy generates it from the source, styled with
+`javadoc/resiliencia-javadoc.css` to match the site. `resiliencia-stress` and `resiliencia-examples` are excluded: both
+fail `javadoc:aggregate` on a JPMS module-path conflict, and neither is part of the public API. `resiliencia-spring` is
+excluded too, because it is not published yet.
+
+To generate it locally:
+
+```bash
+# from the repository root
+mvn -pl '!resiliencia-stress,!resiliencia-examples,!resiliencia-spring' javadoc:aggregate -Dstylesheetfile="$(pwd)/site/javadoc/resiliencia-javadoc.css"
+```
+
+```powershell
+# from the repository root (PowerShell)
+mvn -pl '!resiliencia-stress,!resiliencia-examples,!resiliencia-spring' javadoc:aggregate "-Dstylesheetfile=$PWD\site\javadoc\resiliencia-javadoc.css"
+```
+
+The output is in `target/reports/apidocs/`. Maven does not notice a change in the stylesheet alone, so delete that folder
+first to rebuild it. To see it in the local site, copy it to `static/apidocs/`, which git ignores.
+
 ## Deployment
 
 Run the "Deploy GitHub Pages" workflow by hand from the Actions tab. It generates the aggregated Javadoc, builds the

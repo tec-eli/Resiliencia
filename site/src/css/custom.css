@@ -3,8 +3,8 @@
  * bundles Infima by default. Infima is a CSS framework designed to
  * work well for content-centric websites.
  *
- * The legacy site (site/_legacy/index.html) has one fixed "blueprint" dark-navy
- * identity with no light/dark toggle. The light/dark switch is disabled
+ * The site has one fixed "blueprint" dark-navy identity with no light/dark
+ * toggle. The light/dark switch is disabled
  * (see docusaurus.config.ts colorMode.disableSwitch) and blueprint is mapped
  * as the only theme, via :root, so it applies regardless of prefers-color-scheme.
  */
@@ -34,7 +34,7 @@
 }
 
 :root {
-  /* ---------- legacy blueprint tokens (kept as custom vars, no direct Infima equivalent) ---------- */
+  /* ---------- blueprint tokens (kept as custom vars, no direct Infima equivalent) ---------- */
   --blue: #003070;
   --blue-deep: #001c40;
   --header-blue: #002e64;
