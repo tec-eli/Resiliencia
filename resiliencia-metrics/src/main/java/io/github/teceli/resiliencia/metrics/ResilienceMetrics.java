@@ -25,6 +25,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.DoubleSupplier;
@@ -289,11 +290,11 @@ public final class ResilienceMetrics {
     }
 
     private void count(String metric, Map<String, String> tags, long amount) {
-        record(metric, tags, () -> sink.count(metric, tags, amount));
+        recordSafely(metric, tags, () -> sink.count(metric, tags, amount));
     }
 
     private void time(String metric, Map<String, String> tags, Duration elapsed) {
-        record(metric, tags, () -> sink.time(metric, tags, elapsed));
+        recordSafely(metric, tags, () -> sink.time(metric, tags, elapsed));
     }
 
     /**
@@ -364,7 +365,7 @@ public final class ResilienceMetrics {
      * Isolates each call to the sink, so when one event feeds two metrics the second one is recorded
      * even if the first one fails.
      */
-    private void record(String metric, Map<String, String> tags, Runnable recording) {
+    private void recordSafely(String metric, Map<String, String> tags, Runnable recording) {
         if (!isWithinLimit(new Series(metric, tags))) {
             return;
         }
@@ -412,7 +413,7 @@ public final class ResilienceMetrics {
     private static final class SharedGauge implements DoubleSupplier {
 
         private final List<Reading> readings = new ArrayList<>();
-        private volatile Reading latest;
+        private final AtomicReference<Reading> latest = new AtomicReference<>();
         private Subscription registration;
 
         private SharedGauge(Reading first) {
@@ -421,13 +422,13 @@ public final class ResilienceMetrics {
 
         private void add(Reading reading) {
             readings.add(reading);
-            latest = reading;
+            latest.set(reading);
         }
 
         private boolean remove(Reading reading) {
             var removed = readings.remove(reading);
             if (!readings.isEmpty()) {
-                latest = readings.getLast();
+                latest.set(readings.getLast());
             }
             return removed;
         }
@@ -438,7 +439,7 @@ public final class ResilienceMetrics {
 
         @Override
         public double getAsDouble() {
-            return latest.value.getAsDouble();
+            return latest.get().value.getAsDouble();
         }
     }
 }

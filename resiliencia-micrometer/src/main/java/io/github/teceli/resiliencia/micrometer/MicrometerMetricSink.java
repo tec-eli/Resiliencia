@@ -32,7 +32,7 @@ public final class MicrometerMetricSink implements MetricSink {
 
     @Override
     public void count(String metric, Map<String, String> tags, long amount) {
-        registry.counter(metric, tagsOf(tags)).increment(amount);
+        registry.counter(metric, tagsOf(tags)).increment((double) amount);
     }
 
     @Override
