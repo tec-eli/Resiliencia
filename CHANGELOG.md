@@ -83,8 +83,9 @@ Everything in this section can break code written for beta.1.
 **Metrics**
 - `new ResilienceMetrics(sink).bind(pattern)` connects a pattern, with a `MicrometerMetricSink` or an
   `OpenTelemetryMetricSink`
-- `resilience.retry.attempts` is now `resilience.retry.failed_attempts`, which is what it always counted, and
-  `resilience.retry.rejected` is now `resilience.retry.not_retryable`. The other names are the same
+- `resilience.retry.attempts` is now `resilience.retry.failed_attempts`, which is what it always counted,
+  `resilience.retry.rejected` is now `resilience.retry.not_retryable`, and `resilience.retry.success` is now
+  `resilience.retry.succeeded`. The other names are the same
 - `bind` returns a `Subscription`. Close it to disconnect a pattern that you replace or stop using
 - OpenTelemetry durations are in seconds instead of milliseconds, with the same names. Update your alerts
 - `DurationInstrumentationMode.DETAILED` needs OpenTelemetry 1.32 or later

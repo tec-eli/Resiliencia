@@ -125,7 +125,7 @@ when exporting to Prometheus. All metrics carry the `name` tag, except the Polic
 | Pattern        | Source                                                 | Metric name                                   | Type    | Other tags                          |
 |----------------|--------------------------------------------------------|-----------------------------------------------|---------|-------------------------------------|
 | Retry          | `AttemptFailed`                                        | `resilience.retry.failed_attempts`            | counter | `cause` (opt-in)                    |
-| Retry          | `Succeeded`                                            | `resilience.retry.success`                    | counter | —                                   |
+| Retry          | `Succeeded`                                            | `resilience.retry.succeeded`                  | counter | —                                   |
 | Retry          | `Exhausted`                                            | `resilience.retry.exhausted`                  | counter | `cause` (opt-in)                    |
 | Retry          | `NotRetryable`                                         | `resilience.retry.not_retryable`              | counter | `cause` (opt-in)                    |
 | Retry          | `Interrupted`                                          | `resilience.retry.interrupted`                | counter | `cause` (opt-in)                    |
@@ -145,7 +145,7 @@ when exporting to Prometheus. All metrics carry the `name` tag, except the Polic
 | RateLimiter    | `Permitted`, `Rejected`                                | `resilience.ratelimiter.calls`                | counter | `outcome`                           |
 | Policy         | `warnings()`                                           | `resilience.policy.validation_warnings`       | counter | `outer`, `inner` (no `name`)        |
 
-`resilience.retry.failed_attempts` counts attempts and `resilience.retry.success` counts calls, so they cannot be
+`resilience.retry.failed_attempts` counts attempts and `resilience.retry.succeeded` counts calls, so they cannot be
 combined directly into a success rate.
 
 Every series of a metric has the same tags, with a fixed value such as `NONE` when one does not apply. Prometheus

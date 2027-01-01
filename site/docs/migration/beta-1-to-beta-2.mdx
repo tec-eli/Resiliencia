@@ -216,9 +216,13 @@ create another instance if you need two, such as a limit per second and another 
 
 ## 5. Connect the metrics
 
-Bind each pattern once instead of adding a listener to it. The names of the metrics are the same, except two:
-`resilience.retry.attempts` is now `resilience.retry.failed_attempts`, and `resilience.retry.rejected` is now
-`resilience.retry.not_retryable`.
+Bind each pattern once instead of adding a listener to it. The names of the metrics are the same, except three:
+
+| beta.1 | beta.2 |
+|---|---|
+| `resilience.retry.attempts` | `resilience.retry.failed_attempts` |
+| `resilience.retry.rejected` | `resilience.retry.not_retryable` |
+| `resilience.retry.success` | `resilience.retry.succeeded` |
 
 ```java title="beta.1"
 var metrics = new MicrometerResilienceMetrics(meterRegistry);
@@ -250,7 +254,7 @@ metrics.bind(circuitBreaker);
 ## 6. Update the tests
 
 - `FakeMetricSink` replaces `FakeResilienceMetrics`. Look up each metric by name and tags:
-  `sink.counter("resilience.retry.success", Map.of("name", "orders"))`.
+  `sink.counter("resilience.retry.succeeded", Map.of("name", "orders"))`.
 - Connect a `CapturingListener` with `pattern.events().subscribe(listener)`.
 - `ManualClock.sleep` takes a `Duration` and throws `InterruptedException`, like `Thread.sleep`. `advance` has not changed.
 - `resiliencia-test` no longer brings JUnit. If you relied on that, declare your own dependency.
@@ -311,6 +315,7 @@ Update your dashboards and alerts if they use any of these:
 
 - `resilience.retry.attempts` is now `resilience.retry.failed_attempts`, which is what it always counted.
 - `resilience.retry.rejected` is now `resilience.retry.not_retryable`.
+- `resilience.retry.success` is now `resilience.retry.succeeded`.
 - **OpenTelemetry durations are in seconds instead of milliseconds,** with the same names: `resilience.timeout.duration`
   and `resilience.circuitbreaker.calls`. An alert for more than `500` must now be for more than `0.5`, or it will never
   fire. Micrometer does not change.
