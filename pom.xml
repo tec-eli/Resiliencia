@@ -64,6 +64,9 @@
         <!-- Test -->
         <junit.version>6.1.1</junit.version>
 
+        <assertj.version>3.27.7</assertj.version>
+        <mockito.version>5.23.0</mockito.version>
+
         <!-- Logging -->
         <slf4j.version>2.0.18</slf4j.version>
 
@@ -90,7 +93,7 @@
 
         <!--
             site/static/apidocs is committed, generated Oracle JDK javadoc-tool output (regenerated
-            and overwritten on every page deploy via javadoc:aggregate, see .github/workflows/pages.yml).
+            and overwritten on every page deploy via javadoc:aggregate).
             It is not project source, so Sonar's HTML/JS rules on it (e.g. the tool's own `<html lang>`
             with no value, its `var`-based scripts) are not actionable findings.
         -->
@@ -107,7 +110,17 @@
             <dependency>
                 <groupId>org.assertj</groupId>
                 <artifactId>assertj-core</artifactId>
-                <version>3.27.7</version>
+                <version>${assertj.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.mockito</groupId>
+                <artifactId>mockito-core</artifactId>
+                <version>${mockito.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.mockito</groupId>
+                <artifactId>mockito-junit-jupiter</artifactId>
+                <version>${mockito.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.slf4j</groupId>
