@@ -3,6 +3,8 @@ package io.github.teceli.resiliencia.compose;
 import io.github.teceli.resiliencia.core.api.Outcome;
 import io.github.teceli.resiliencia.core.api.ResilientTimeoutException;
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreaker;
+import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreakerConfig;
+import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitState;
 import io.github.teceli.resiliencia.patterns.retry.Retry;
 import io.github.teceli.resiliencia.patterns.retry.RetryConfig;
 import io.github.teceli.resiliencia.patterns.timeout.Timeout;
@@ -14,6 +16,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -204,6 +207,19 @@ class PolicyTimeoutTest {
         assertThat(outcome).isInstanceOfSatisfying(Outcome.Failure.class, failure ->
                 assertThat(failure.cause()).isInstanceOfSatisfying(ResilientTimeoutException.class,
                         expired -> assertThat(expired.timeout()).isEqualTo(Duration.ofMillis(50))));
+    }
+
+    @Test
+    void should_openCircuit_when_innerTimeoutExpiresAndRecordOnDoesNotListIt() {
+        var circuitBreaker = CircuitBreaker.of("breaker-under-test", CircuitBreakerConfig.defaults()
+                .withSlidingWindowSize(2)
+                .withRecordOn(List.of(IOException.class)));
+        var policy = Policy.useOptimumOrder(circuitBreaker, shortTimeout());
+
+        policy.outcome(PolicyTimeoutTest::blockUntilInterrupted);
+        policy.outcome(PolicyTimeoutTest::blockUntilInterrupted);
+
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Open.class);
     }
 
     private static Timeout shortTimeout() {

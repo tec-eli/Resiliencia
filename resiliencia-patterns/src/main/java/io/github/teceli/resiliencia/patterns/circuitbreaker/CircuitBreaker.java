@@ -4,6 +4,7 @@ import io.github.teceli.resiliencia.core.api.CancelledException;
 import io.github.teceli.resiliencia.core.api.PatternKind;
 import io.github.teceli.resiliencia.core.api.RejectedException;
 import io.github.teceli.resiliencia.core.api.Resilient;
+import io.github.teceli.resiliencia.core.api.ResilientTimeoutException;
 import io.github.teceli.resiliencia.core.spi.Clock;
 import io.github.teceli.resiliencia.core.spi.EventStream;
 import io.github.teceli.resiliencia.patterns.internal.DeadlineScope;
@@ -243,10 +244,16 @@ public final class CircuitBreaker extends Resilient {
 
     /**
      * Whether a thrown, non-ignored exception counts as a failure for rate purposes. When
-     * {@code recordOn} is empty (the default), any exception counts.
+     * {@code recordOn} is empty (the default), any exception counts. It only filters the exceptions of
+     * the operation, so an expired timeout or an open circuit further in counts even if it is not listed:
+     * otherwise the circuit would stay closed in front of a hung service.
      */
     private boolean isFailure(Throwable thrown) {
-        return config.recordOn().isEmpty() || matches(config.recordOn(), thrown);
+        var failure = failureOf(thrown);
+        return config.recordOn().isEmpty()
+                || failure instanceof ResilientTimeoutException
+                || failure instanceof CircuitBreakerOpenException
+                || matches(config.recordOn(), thrown);
     }
 
     /** Whether the failure of the operation is one of {@code types}. */

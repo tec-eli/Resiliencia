@@ -288,6 +288,8 @@ These changes compile without errors, but your code behaves differently:
 - **Waiting for a permit is not a timeout.** In a `Policy`, if a `Timeout` expires while the call still waits for its first
   permit, you get `BulkheadFullException` or `RateLimitExceededException`, and the operation never runs.
 - **A `CircuitBreaker` ignores rejections and cancelled calls.** They no longer open the circuit.
+- **With `withRecordOn`, an expired `Timeout` counts as a failure** even if you don't list `ResilientTimeoutException`, and
+  so does an open circuit inside this one. They used to count as successful calls. To not record them, use `withIgnoreOn`.
 - **A HalfOpen circuit can reopen in two more cases:** if its test calls are too slow, or if they do not finish within 60
   seconds. Change that limit with `withMaxWaitDurationInHalfOpenState`.
 - **`Retry` also retries `UncheckedIOException` by default.** If you set your own `shouldRetry`, nothing changes.

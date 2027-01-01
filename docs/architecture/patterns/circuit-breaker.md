@@ -145,6 +145,11 @@ is recorded as a successful call (it enters the window as a non-failure, emits a
 HalfOpen counts as a passed test call). The exception still reaches the caller unchanged. To keep such an exception
 out of the circuit's accounting altogether, list it in `ignoreOn`.
 
+`recordOn` only filters the exceptions of the operation. Two exceptions come from a pattern inside the breaker, and
+count as failures even if `recordOn` does not list them: `ResilientTimeoutException` and `CircuitBreakerOpenException`.
+Otherwise, a breaker that only records `IOException` would stay closed in front of a hung service, and timed-out test
+calls would close it. `ignoreOn` still applies to both.
+
 An ignored call is neither a success nor a failure: it is not added to the sliding window, emits no `CallRecorded`,
 and never evaluates a transition. The exception still reaches the caller unchanged (`call()` throws it, `outcome()`
 returns it as a `Failure`). In HalfOpen, an ignored call gives its test-call permit back, so another call can be the

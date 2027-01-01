@@ -6,6 +6,7 @@ import io.github.teceli.resiliencia.core.api.CancelledException;
 import io.github.teceli.resiliencia.core.api.Outcome;
 import io.github.teceli.resiliencia.core.api.PatternKind;
 import io.github.teceli.resiliencia.core.api.RejectedException;
+import io.github.teceli.resiliencia.core.api.ResilientTimeoutException;
 import io.github.teceli.resiliencia.core.spi.Clock;
 import io.github.teceli.resiliencia.patterns.bulkhead.BulkheadFullException;
 import io.github.teceli.resiliencia.patterns.internal.Failures;
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -493,6 +495,60 @@ class CircuitBreakerPatternTest {
 
         assertThrows(CircuitBreakerOpenException.class, () ->
             circuitBreaker.call(() -> "rejected"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("failuresOfInnerPatterns")
+    void should_openCircuit_when_recordOnDoesNotListTheFailureOfAnInnerPattern(RuntimeException failure) {
+        var circuitBreaker = CircuitBreaker.of("test", baseConfig(new ManualClock())
+                .withSlidingWindowSize(2)
+                .withRecordOn(List.of(IOException.class)));
+
+        for (int i = 0; i < 2; i++) {
+            circuitBreaker.outcome(() -> {
+                throw failure;
+            });
+        }
+
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Open.class);
+    }
+
+    @ParameterizedTest
+    @MethodSource("failuresOfInnerPatterns")
+    void should_reopenCircuit_when_recordOnDoesNotListTheFailureOfATestCall(RuntimeException failure) {
+        var clock = new ManualClock();
+        var circuitBreaker = openCircuit(CircuitBreaker.of("test", baseConfig(clock)
+                .withPermittedCallsInHalfOpenState(1)
+                .withRecordOn(List.of(IllegalStateException.class))));
+        clock.advance(WAIT_DURATION);
+
+        circuitBreaker.outcome(() -> {
+            throw failure;
+        });
+
+        assertThat(circuitBreaker.state()).isInstanceOf(CircuitState.Open.class);
+    }
+
+    @ParameterizedTest
+    @MethodSource("failuresOfInnerPatterns")
+    void should_notRecordCall_when_ignoreOnListsTheFailureOfAnInnerPattern(RuntimeException failure) {
+        var events = new ArrayList<CircuitBreakerEvent>();
+        var circuitBreaker = CircuitBreaker.of("test", baseConfig(new ManualClock())
+                .withRecordOn(List.of(IOException.class))
+                .withIgnoreOn(List.of(failure.getClass())));
+        circuitBreaker.events().subscribe(events::add);
+
+        circuitBreaker.outcome(() -> {
+            throw failure;
+        });
+
+        assertThat(events).isEmpty();
+    }
+
+    private static List<RuntimeException> failuresOfInnerPatterns() {
+        return List.of(
+                new ResilientTimeoutException("inner", Duration.ofSeconds(1)),
+                CircuitBreakerOpenException.forHalfOpenState("inner"));
     }
 
     @Test

@@ -108,8 +108,10 @@ public final class CircuitBreakerConfig {
     }
 
     /**
-     * Exception types that count as failures. Any other exception is recorded as a successful call.
-     * Default: an empty list, which means every {@code Exception}.
+     * Exception types that count as failures. Any other exception of the operation is recorded as a
+     * successful call. An expired timeout or an open circuit inside this one always counts as a failure,
+     * unless {@link #withIgnoreOn} lists its exception. Default: an empty list, which means every
+     * {@code Exception}.
      */
     public CircuitBreakerConfig withRecordOn(List<Class<? extends Throwable>> recordOn) {
         var copy = List.copyOf(Objects.requireNonNull(recordOn, "recordOn must not be null"));
