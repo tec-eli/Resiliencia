@@ -26,7 +26,7 @@ open-ended one. Do not proceed with an assumption on unresolved design questions
 
 - **Java 21** (LTS minimum) — use features available in Java 21; do not assume preview features are enabled
 - Use `var` where it improves readability without losing type clarity
-- Use **records** for immutable data carriers and value objects
+- Use **records** for closed value objects that will not grow; patterns, configurations and events are final classes
 - Use **sealed classes/interfaces** to model closed hierarchies (e.g., `Outcome<T>`, `CircuitState`, event types)
 - Use **pattern matching** (`instanceof`, `switch` expressions) where appropriate
 - Use **text blocks** for multiline strings (SQL, JSON, templates)
@@ -47,8 +47,9 @@ open-ended one. Do not proceed with an assumption on unresolved design questions
   ```
 - Run stress tests before releases (concurrency correctness):
   ```bash
+  mvn -pl resiliencia-stress -am package -DskipTests
   # In resiliencia-stress/
-  mvn test
+  java -jar target/resiliencia-stress-*-shaded.jar
   ```
 - **Do not introduce external dependencies** in `resiliencia-core`, `resiliencia-patterns`, or `resiliencia-compose`.
   **Accepted exception:** `slf4j-api` (compile-scope) in `resiliencia-patterns` and `resiliencia-compose`, since
@@ -96,36 +97,33 @@ resiliencia/
 
 **2. Sealed interfaces for domain types**
 
-Patterns use sealed interfaces to model closed hierarchies (`Outcome<T>` with Success/Failure/TimedOut,
+Patterns use sealed interfaces to model closed hierarchies (`Outcome<T>` with Success/Failure,
 `CircuitState` with Closed/Open/HalfOpen). Users cannot extend them; the library controls all valid subtypes,
 enabling exhaustive pattern matching and preventing invalid states.
 
-**3. Fluent API with reusable objects**
+**3. Configuration separated from state**
 
-Patterns are configured fluently but produce immutable, reusable objects (not disposable builders). Once configured,
-the same instance is used many times across multiple calls. Objects are thread-safe by design and injectable into
-containers (Spring, Quarkus).
+Each pattern has an immutable `XConfig`, refined with `withX` methods, and an instance created once with `of(name,
+config)` that holds the state and the event subscribers. Instances are thread-safe and injectable into containers
+(Spring, Quarkus).
 
 **4. Event-driven observability**
 
 Patterns emit typed events (sealed event interfaces per pattern). Metrics and logging consume these events — core
 never depends on Micrometer or OTel.
 
-**5. Unchecked exceptions only**
+**5. One failure contract**
 
-All resiliencia exceptions extend `RuntimeException`. Users can catch specific exceptions (e.g.,
-`CircuitBreakerOpenException`), catch all with `ResilientException`, or use `outcome()` to avoid exceptions
-entirely.
+If the operation fails, its exception reaches the caller unchanged, never wrapped. The library throws its own unchecked
+exceptions, which extend `ResilientException`, only when it decides: a rejection, an expired deadline or a cancellation.
+`outcome()` returns the same failure as a value.
 
 **6. Policy order validation**
 
-`Policy.and(pattern)` checks the new pattern's `PatternKind` against everything already in the chain (transitive,
-not just adjacent):
-- **Retry wrapping CircuitBreaker** → throws `InvalidPolicyException` at construction time — no legitimate use case.
-- **Timeout wrapping Retry** → logs `WARN` via SLF4J, construction proceeds — valid for per-attempt timeout, only a
-  footgun if the user wanted an overall retry-loop deadline (not modeled yet).
+`Policy` validates the order of the whole flattened chain when it is built: an order that breaks a pattern's guarantee
+throws `InvalidPolicyException`, and one that is valid but often a mistake logs a `WARN`.
 
-Use `Resilient<T>.patternKind()` for this kind of internal check, never `instanceof` and never the observability
+Use `Resilient.patternKind()` for this kind of internal check, never `instanceof` and never the observability
 `patternName(): String`. See `docs/architecture/compose/policy.md` for full rationale before touching this logic.
 
 ---
@@ -143,7 +141,7 @@ Use `Resilient<T>.patternKind()` for this kind of internal check, never `instanc
 ### Immutability
 
 - Prefer `final` fields; make classes immutable when possible
-- Use **records** for DTOs and value objects
+- Use **records** for closed value objects
 - Return defensive copies of mutable collections, or use `Collections.unmodifiableList` / `List.copyOf`
 
 ### Null handling
@@ -154,12 +152,13 @@ Use `Resilient<T>.patternKind()` for this kind of internal check, never `instanc
 
 ### Error handling
 
-Hierarchy: `ResilientException` (base) extends `RuntimeException`, with `RetryExhaustedException`,
-`RetryRejectedException`, `RetryInterruptedException`, `ResilientTimeoutException`, `CircuitBreakerOpenException`,
-`BulkheadFullException`, `RateLimiterException`, `InvalidPolicyException` as subtypes.
+Hierarchy: `ResilientException` (base) extends `RuntimeException`, with `RejectedException`, `ResilientTimeoutException`
+and `CancelledException` as subtypes. `CircuitBreakerOpenException`, `BulkheadFullException` and
+`RateLimitExceededException` extend `RejectedException`. `InvalidPolicyException` extends `RuntimeException` directly.
 
 - **Specific exceptions:** catch individual exceptions for fine-grained control
-- **General catch:** use `ResilientException` to catch all library-related failures
+- **General catch:** use `ResilientException` to catch every decision of the library; it does not cover failures of the
+  operation
 - **No exceptions:** use `outcome()` instead of `call()` for functional/Result-oriented style — never throws
 - **Event listening:** subscribe to pattern events for observability, even if you don't catch exceptions
 - Never swallow exceptions silently; always handle explicitly, log, or rethrow
@@ -242,7 +241,7 @@ void should_calculateTotal_when_discountApplied() {
 
 - Located in `resiliencia-stress/` (separate module), uses **jcstress**
 - Run before each release — verify CircuitBreaker, Bulkhead, RateLimiter are thread-safe under contention
-- Not published to Maven Central; CI runs them on merges to main touching core, patterns or stress, and before publishing
+- Not published to Maven Central; CI runs them only on PRs to main touching core, patterns or stress
 - At most 4 actors per test: jcstress silently skips tests with more actors than the runner has CPUs
 
 ---
@@ -250,8 +249,8 @@ void should_calculateTotal_when_discountApplied() {
 ## Module Responsibilities
 
 ### resiliencia-core
-Foundation: `Resilient` (call, callAsync, outcome), sealed `Outcome<T>`, exception hierarchy, `PatternKind`, SPI
-(listeners, metrics collector), internal utilities. **Zero external dependencies. Never add any.**
+Foundation: `Resilient` (call, run, callAsync, outcome), sealed `Outcome<T>`, exception hierarchy, `PatternKind`,
+SPI (`Clock`, events), internal utilities. **Zero external dependencies. Never add any.**
 
 ### resiliencia-patterns
 The 5 resilience patterns — Retry, Timeout, CircuitBreaker, Bulkhead, RateLimiter. Each implements `Resilient`, emits
@@ -263,17 +262,17 @@ above. Never add any other.**
 **Zero external dependencies beyond the accepted `slf4j-api` exception above. Never add any other.**
 
 ### resiliencia-metrics
-Abstract `ResilienciaMetrics` interface (counter, gauge, timer) and `NoOpMetrics` default. **Zero external
-dependencies.** Other modules depend on this.
+`ResilienceMetrics`, which maps patterns to metrics once, and the `MetricSink` interface (count, time, gauge) that each
+backend implements. **No metrics-library dependencies.** Other modules depend on this.
 
 ### resiliencia-micrometer, resiliencia-opentelemetry
-Implement `ResilienciaMetrics` over Micrometer `MeterRegistry` or OpenTelemetry SDK. May have external dependencies.
+Implement `MetricSink` over Micrometer `MeterRegistry` or OpenTelemetry SDK. May have external dependencies.
 
 ### resiliencia-spring, resiliencia-quarkus, resiliencia-micronaut
-Framework integrations: auto-configuration, AOP annotations (`@WithRetry`, `@WithCircuitBreaker`), injectable beans.
+Framework integrations: auto-configuration, AOP annotations (`@Retry`, `@CircuitBreaker`), injectable beans.
 
 ### resiliencia-test
-Test helpers for library users: `Fake*` implementations, `ManualClock`, `ResilienciaAssertions` (JUnit 5).
+Test helpers for library users: `Fake*` implementations, `ManualClock`, `ResilienciaAssertions` (AssertJ).
 
 ### resiliencia-stress
 jcstress concurrency tests. Not published. Run before releases.
@@ -299,19 +298,22 @@ jcstress concurrency tests. Not published. Run before releases.
 
 ### Do not
 
-- **Create git commits without explicit user request.** Only commit when the user explicitly asks. Staging changes is OK, but commits require authorization.
+- **Create git commits without explicit user request.** Only commit when the user explicitly asks. Staging changes is
+  OK, but commits require authorization.
 - Refactor, rename, or restructure existing code unless explicitly asked
-- Add external dependencies to `resiliencia-core`, `resiliencia-patterns`, or `resiliencia-compose` without explicit approval — including to the accepted `slf4j-api` exception itself; that one dependency is fixed, not a precedent for adding others
+- Add external dependencies to `resiliencia-core`, `resiliencia-patterns`, or `resiliencia-compose` without explicit
+  approval — including to the accepted `slf4j-api` exception itself; that one dependency is fixed, not a precedent for
+  adding others
 - Add external dependencies to other modules without approval
 - Generate placeholder or `TODO` implementations and present them as done
 - Use `System.out.println` in production code
 - Use `@SuppressWarnings("unchecked")` without a comment explaining why
 - Invent APIs or methods that don't exist in the JDK or declared dependencies
 - Import `internal/` packages — these are not exported by the module system
-- Use checked exceptions — all exceptions must extend `RuntimeException`
+- Define checked exceptions in the library — its own exceptions must extend `RuntimeException`
 - Use `ExecutorService` with platform threads in core modules
 - Use structured concurrency in `resiliencia-core`, `resiliencia-patterns`, or `resiliencia-compose`
-- Depend on Micrometer or other observability libraries in core modules — use the `ResilienceEventListener` SPI instead
+- Depend on Micrometer or other observability libraries in core modules — use events instead
 - Silently reorder a user-supplied `Policy` pattern chain
 
 ---

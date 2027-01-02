@@ -1,651 +1,193 @@
 # Spec — Metrics
 
-Backend-neutral translation of pattern and Policy events into counter/gauge/timer emissions.
-`resiliencia-metrics` does not ship a metrics backend itself — it defines the contract
-(`ResilienceMetrics`) and the event→metric translation (`ResilienceMetricsListener`) that
-`resiliencia-micrometer` and `resiliencia-opentelemetry` implement against.
+Backend-neutral translation of patterns and Policy into counters, timers and gauges. The mapping from events to metrics
+exists **once**, in `resiliencia-metrics`. A backend only implements `MetricSink`, which knows nothing about patterns.
+
+```java
+var metrics = new ResilienceMetrics(sink);
+metrics.bind(circuitBreaker);
+metrics.bind(retry);
+```
 
 ---
 
 ## Dependency
 
-`resiliencia-metrics` depends on `resiliencia-core`, `resiliencia-patterns`, **and**
-`resiliencia-compose` — not only on `patterns`.
-
-`ResilienceMetricsListener` performs an exhaustive switch over every event type it can observe.
-`PolicyValidationWarning` (see "Policy validation warnings" below) is defined in `compose`, not in
-`patterns`, because that's where order-validation logic actually lives. Depending only on
-`patterns` would leave the switch structurally unable to reference that type — the alternative
-would be duplicating/relocating the event into `patterns` purely to satisfy a dependency
-constraint, which breaks the existing separation of concerns between `patterns` and `compose`.
-
-This is a legal dependency: `metrics` sits above `compose` in the module layering (`core` →
-`patterns`/`compose` → `metrics` → `micrometer`/`opentelemetry`), and a higher-layer module
-depending on a lower one doesn't introduce a cycle — `compose` still depends only on `core` (via
-`Resilient<T>` and `ResilienceEvent`), never on `patterns` or `metrics`.
-
-**Rejected alternative:** keep `metrics` dependent only on `patterns`/`core` and surface Policy's
-validation warnings as a `patterns`-level event instead. Rejected — it relocates event ownership
-away from where the event actually originates, purely to satisfy a dependency constraint.
+`resiliencia-metrics` depends on `resiliencia-core`, `resiliencia-patterns` and `resiliencia-compose`, because `bind`
+takes the concrete patterns and Policy. All three appear in its public API, so its `module-info` declares them `requires
+transitive`. The same rule applies to the backend modules and the library whose types their constructors take.
 
 ---
 
-## The `ResilienceMetrics` contract
+## `MetricSink`
 
 ```java
-public interface ResilienceMetrics {
-    void observe(Snapshot snapshot);
-    void observe(Counters counters);
+public interface MetricSink {
+    void count(String metric, Map<String, String> tags, long amount);
+    void time(String metric, Map<String, String> tags, Duration elapsed);
+    Subscription gauge(String metric, Map<String, String> tags, DoubleSupplier value);
 }
 ```
 
-Two methods, not one per pattern and not a stringly-typed generic API. `Snapshot` and `Counters`
-are sealed roots (see "Sealed metric types" below); each backend implementation performs its own
-exhaustive `switch` over the sealed hierarchy inside its `observe(...)` method body.
+- `count` adds `amount` to a counter. It is 1 for everything except `resilience.circuitbreaker.closed_test_calls`, which
+  adds several test calls at once.
+- `time` records a duration. How it is stored (timer, histogram or counter pair) is up to the backend.
+- `gauge` registers a gauge. The backend calls `value` each time it reads the metric. Closing the `Subscription` removes
+  it. One `ResilienceMetrics` never registers the same metric and tags again before closing the previous one. Two of them
+  over the same backend can, and then closing one must not remove the gauge of the other. Micrometer keeps the gauge
+  that was registered first.
+- Reading a gauge can fail, for example with a faulty custom `Clock`. The other gauges must still be reported.
 
-Named `observe`, not `record` — `record` collides with the `record` keyword introduced in Java 16,
-which is confusing directly adjacent to the `Snapshot`/`Counters` sealed hierarchies that are
-themselves implemented as records.
+**Requirements for every implementation:**
 
-**Options considered:**
+- **Non-blocking.** No I/O and no lock that could wait.
+- **Few allocations**, since `count` and `time` run on every call.
+- **No `synchronized` in resiliencia's own code.** What the application's metrics library does is out of its control;
+  see "Backend audit".
 
-- **Stringly-typed generic** (`incrementCounter(String name, Map<String,String> tags)`,
-  `setGauge(String name, Map<String,String> tags, double value)`) — closest 1:1 mapping to
-  Micrometer's own API, but throws away the compile-time exhaustiveness that sealed types +
-  records are meant to provide throughout this codebase. Doesn't even fully eliminate adaptation
-  work for OpenTelemetry, whose tagging model isn't identical to Micrometer's either. Rejected.
-- **One method per concrete pattern** (`onCircuitBreakerSnapshot(...)`, `onBulkheadCounters(...)`,
-  one pair per pattern) — maximal compile-time safety: adding a new pattern is a compiler error
-  for every backend until updated. But the interface grows unboundedly as patterns are added, and
-  every backend implements N method pairs instead of 2. Rejected.
-- **Hybrid (chosen):** small, stable 2-method interface — the signature never changes when a new
-  pattern is added — while still carrying full type information via the sealed `Snapshot`/
-  `Counters` roots, so a backend's own `switch` gets exhaustiveness for free.
-
-**Trade-off accepted knowingly:** with the hybrid shape, "every case must be handled" is enforced
-inside each backend's own `switch`, not by the `ResilienceMetrics` interface itself — a backend
-author could technically write a non-exhaustive `if/else` and silently drop a case. Accepted
-because (a) an idiomatic `switch` over a sealed type without a `default` branch still gets
-compiler errors for missing cases, and (b) no backend implementation exists yet, so there's no
-legacy constraint forcing a different shape — revisit if this proves a real problem once
-`resiliencia-micrometer`/`resiliencia-opentelemetry` exist.
-
-**Implementation contract** (binding on every `ResilienceMetrics` implementation):
-
-- **Non-blocking.** No I/O, no lock acquisition that could wait.
-- **Allocation-light.** Avoid unnecessary object creation on the hot path.
-- **Must not pin virtual threads in code resiliencia itself writes.** This applies strictly to the
-  event→metric mapping code inside `resiliencia-metrics`, `resiliencia-micrometer`, and
-  `resiliencia-opentelemetry` — it must not introduce `synchronized` blocks or other pinning-prone
-  constructs. It does **not**, and cannot, extend as a guarantee over whatever concrete backend
-  registry the consuming application wires in at runtime — see "Backend audit" below for why that
-  boundary is drawn exactly there, not weakened globally.
-- If a specific backend genuinely needs async dispatch (unusual — treat as an exception, not the
-  norm), that's an internal concern of that backend module, not a knob exposed on
-  `ResilienceMetrics` or the shared listener.
+**Rejected alternative:** the previous typed contract, with sealed `Snapshot` and `Counters` records and a `switch` in
+each backend. It was chosen before any backend existed, for its compile-time exhaustiveness. In practice, Micrometer and
+OpenTelemetry repeated the same mapping of the same metrics, and storing gauge values from events left them stale.
 
 ---
 
-## Sealed metric types
+## `ResilienceMetrics`
 
 ```java
-public sealed interface Snapshot permits
-    CircuitBreakerSnapshot, BulkheadSnapshot, RateLimiterSnapshot {}
-
-public sealed interface Counters permits
-    RetryCounters, TimeoutCounters, CircuitBreakerCounters, BulkheadCounters,
-    RateLimiterCounters, PolicyCounters {}
-```
-
-`Snapshot` only has three permitted implementations — Retry and Timeout have no live,
-gauge-worthy state (no window, no permit count), so they never produce a `Snapshot`, only
-`Counters`. `permits` does not require implementations to share a file or package with the sealed
-root (see "Folder layout" below) — this keeps compiler-enforced exhaustiveness without collapsing
-every pattern's records into one large file.
-
-Each per-pattern type is itself a small sealed interface (same pattern the rest of the codebase
-already uses for `RetryEvent`, `CircuitBreakerEvent`, etc.), so each variant carries exactly the
-fields its source event actually has — no variant is ever constructed from partial information or
-requires the listener to remember a previous event's fields. This is what keeps "mirror, never
-recompute" (see below) literally true at the type level, not just as a documented intention.
-
-```java
-// circuitbreaker/CircuitBreakerSnapshot.java
-public sealed interface CircuitBreakerSnapshot extends Snapshot {
-    enum Phase { CLOSED, OPEN, HALF_OPEN }
-
-    record State(String name, Phase phase) implements CircuitBreakerSnapshot {}
-    record FailureRate(String name, double rate) implements CircuitBreakerSnapshot {}
-}
-
-// circuitbreaker/CircuitBreakerCounters.java
-public sealed interface CircuitBreakerCounters extends Counters {
-    record Transition(String name, CircuitBreakerSnapshot.Phase to,
-                      CircuitBreakerEvent.Reason reason) implements CircuitBreakerCounters {}
-
-    /**
-     * Emitted alongside a Transition(to=CLOSED): every Closed transition originates from
-     * HalfOpen in the current state machine, and successfulTestCalls only has meaning for that
-     * specific case. Kept as its own variant rather than a field on Transition, whose fields are
-     * meaningful for every (to, reason) pair it represents — folding a HalfOpen-only value into
-     * it would mean constructing Transition from partial information depending on which
-     * transition fired, which no variant in this module does (see above).
-     */
-    record ClosedFromHalfOpen(String name, int successfulTestCalls) implements CircuitBreakerCounters {}
-
-    record CallRecorded(String name, boolean successful, Duration elapsed)
-        implements CircuitBreakerCounters {}
-
-    /**
-     * A call rejected without executing, because the circuit was Open or HalfOpen with no
-     * permits left. Reuses CircuitBreakerEvent.RejectingPhase directly — the enum the source
-     * event carries — rather than a metrics-local duplicate, the same convention Transition
-     * already follows by reusing CircuitBreakerEvent.Reason as-is.
-     */
-    record Rejected(String name, CircuitBreakerEvent.RejectingPhase phase)
-        implements CircuitBreakerCounters {}
+public final class ResilienceMetrics {
+    public ResilienceMetrics(MetricSink sink);
+    public ResilienceMetrics(MetricSink sink, Set<Class<? extends Throwable>> causeAllowlist);
+    public Subscription bind(Retry retry);
+    public Subscription bind(Timeout timeout);
+    public Subscription bind(CircuitBreaker circuitBreaker);
+    public Subscription bind(Bulkhead bulkhead);
+    public Subscription bind(RateLimiter rateLimiter);
+    public Subscription bind(Policy policy);
 }
 ```
 
-`Phase` is deliberately a small, stable enum, not a reuse of `patterns`' own `CircuitState` sealed
-type. `CircuitState.Open` carries `openedAt`/`remainingWait` — useful to the pattern, irrelevant
-and unstable as gauge content. `Transition.reason` is `null` for `Closed`/`HalfOpened` transitions
-(`CircuitBreakerEvent.Reason` is only populated on `Opened`, per `circuit-breaker.md`).
+`bind` subscribes to the pattern's events for counters and timers, and registers its gauges. It rejects `null`.
 
-```java
-// bulkhead/BulkheadSnapshot.java
-public sealed interface BulkheadSnapshot extends Snapshot {
-    record ActiveCalls(String name, int count) implements BulkheadSnapshot {}
-}
+`bind(Policy)` only counts the entries of `warnings()`, once, so closing what it returns has no effect. It does **not**
+bind the patterns inside the Policy, since a pattern shared by several policies would be counted more than once.
 
-// bulkhead/BulkheadCounters.java
-public sealed interface BulkheadCounters extends Counters {
-    enum Outcome { PERMITTED, REJECTED }
-    record Call(String name, Outcome outcome) implements BulkheadCounters {}
-}
-```
+There is no no-op implementation: an application without metrics binds nothing.
 
-```java
-// ratelimiter/RateLimiterSnapshot.java
-public sealed interface RateLimiterSnapshot extends Snapshot {
-    record RemainingPermits(String name, int remaining) implements RateLimiterSnapshot {}
-}
+### Counters and timers come from events, gauges read the live value
 
-// ratelimiter/RateLimiterCounters.java
-public sealed interface RateLimiterCounters extends Counters {
-    enum Outcome { PERMITTED, REJECTED }
-    record Call(String name, Outcome outcome) implements RateLimiterCounters {}
-}
-```
+Counters and timers are recorded synchronously, on the thread that emits the event. It is in-memory work; exporting is
+done by the metrics library on its own threads.
 
-```java
-// retry/RetryCounters.java
-public sealed interface RetryCounters extends Counters {
-    /**
-     * One failed attempt, sourced from RetryEvent.AttemptFailed, which fires once per failed
-     * attempt within a call.
-     */
-    record AttemptFailed(String name, String cause) implements RetryCounters {}
+Gauges read the pattern when the backend asks: `state()` and `failureRate()` on CircuitBreaker, `activeCalls()` on
+Bulkhead, `remainingPermits()` on RateLimiter. Therefore:
 
-    /**
-     * The call succeeded — sourced from RetryEvent.Success, emitted exactly once per call, when
-     * the retry loop as a whole succeeds. Distinct from AttemptFailed rather than a shared
-     * Outcome enum on one record: the two represent different units — one call vs. one attempt —
-     * and Success has no per-attempt equivalent to pair with. totalAttempts is carried on the
-     * record for backends that want to build a distribution of attempts-per-call; the default
-     * listener does not tag by it (see "Cardinality / tagging contract").
-     */
-    record Success(String name, int totalAttempts) implements RetryCounters {}
+- they exist as soon as the pattern is bound, without waiting for a first event;
+- events that arrive out of order cannot leave a wrong value behind;
+- an idle RateLimiter reports its renewed permits without needing a call.
 
-    record Exhausted(String name, String cause) implements RetryCounters {}
-    record Rejected(String name, String cause) implements RetryCounters {}
-    record Interrupted(String name, String cause) implements RetryCounters {}
-}
-```
+### A failing backend never affects a call
 
-```java
-// timeout/TimeoutCounters.java
-public sealed interface TimeoutCounters extends Counters {
-    enum AbandonedOutcome { SUCCEEDED, FAILED }
-    record Succeeded(String name, Duration elapsed) implements TimeoutCounters {}
-    record Failed(String name, String cause) implements TimeoutCounters {}
-    record TimedOut(String name) implements TimeoutCounters {}
-    record Abandoned(String name, AbandonedOutcome outcome) implements TimeoutCounters {}
-}
-```
+Each call to the sink is isolated. If it throws an `Exception` or a `LinkageError`, it is logged at `WARN` and ignored,
+and when an event feeds two metrics, the second one is still recorded. A `LinkageError` is what Java throws when the
+library of the backend is a version without a class or method the sink uses. Any other `Error`, such as
+`OutOfMemoryError`, is about the whole application, so it is not hidden.
 
-```java
-// policy/PolicyCounters.java
-public sealed interface PolicyCounters extends Counters {
-    record ValidationWarning(PatternKind outer, PatternKind inner) implements PolicyCounters {}
-}
-```
+The log is not throttled: a backend that fails on every call is rare, and throttling would add state to a module meant
+to stay minimal.
 
-`cause` fields are `String`, already resolved to a bounded value by `ResilienceMetricsListener`
-before construction (see "Cardinality/tagging contract") — never a raw `Throwable`, never
-`getMessage()`. `null`/absent means cause tagging is disabled (empty allowlist, the default).
+### Bind each instance once
+
+Binding the same instance twice counts every event twice. The library does not detect it, in line with "No global
+registry" in `ARCHITECTURE.md`.
+
+### Closing a binding
+
+A pattern is usually created once and reused, so most applications never close anything. It is needed when an instance
+is replaced or no longer used: without it, the backend would keep reading the old instance and keep it in memory.
+
+Closing the `Subscription` stops the counters and timers and removes the gauges. What was already counted stays in the
+backend, which never lowers a counter.
+
+Two instances of the same kind with the same name share each gauge, which shows the one **bound last** among those
+still bound. The replacement can therefore be bound before or after closing the old one, and the gauge never points to
+an instance that was closed. This is solved once here, before the sink, instead of in each backend.
+
+**Rejected alternative:** an `unbind(pattern)` method. It would need a registry of bound instances, and it would be a
+second way of doing what `events().subscribe(...)` already does with a `Subscription`.
 
 ---
 
-## `ResilienceMetricsListener`
+## Metrics
 
-```java
-public final class ResilienceMetricsListener implements ResilienceEvent.Listener {
-    public ResilienceMetricsListener(ResilienceMetrics metrics) { ... }
-    public ResilienceMetricsListener(ResilienceMetrics metrics,
-                                      Set<Class<? extends Throwable>> causeAllowlist) { ... }
+Names follow `resilience.<pattern>.<metric>`. Both Micrometer and OpenTelemetry use dots natively, and translate them
+when exporting to Prometheus. All metrics carry the `name` tag, except the Policy one.
 
-    @Override
-    public void onEvent(ResilienceEvent event) {
-        switch (event) {
-            case RetryEvent e -> handleRetry(e);
-            case TimeoutEvent e -> handleTimeout(e);
-            case CircuitBreakerEvent e -> handleCircuitBreaker(e);
-            case BulkheadEvent e -> handleBulkhead(e);
-            case RateLimiterEvent e -> handleRateLimiter(e);
-            case PolicyValidationWarning e -> handlePolicy(e);
-            default -> { } // CUSTOM patterns / unknown ResilienceEvent implementations — ignored
-        }
-    }
-}
-```
+| Pattern        | Source                                                 | Metric name                                   | Type    | Other tags                          |
+|----------------|--------------------------------------------------------|-----------------------------------------------|---------|-------------------------------------|
+| Retry          | `AttemptFailed`                                        | `resilience.retry.failed_attempts`            | counter | `cause` (opt-in)                    |
+| Retry          | `Succeeded`                                            | `resilience.retry.succeeded`                  | counter | —                                   |
+| Retry          | `Exhausted`                                            | `resilience.retry.exhausted`                  | counter | `cause` (opt-in)                    |
+| Retry          | `NotRetryable`                                         | `resilience.retry.not_retryable`              | counter | `cause` (opt-in)                    |
+| Retry          | `Interrupted`                                          | `resilience.retry.interrupted`                | counter | `cause` (opt-in)                    |
+| Timeout        | `Succeeded`                                            | `resilience.timeout.duration`                 | timer   | —                                   |
+| Timeout        | `Failed`                                               | `resilience.timeout.failed`                   | counter | `cause` (opt-in)                    |
+| Timeout        | `TimedOut`                                             | `resilience.timeout.timed_out`                | counter | —                                   |
+| Timeout        | `AbandonedWorkerSucceeded`, `AbandonedWorkerFailed`    | `resilience.timeout.abandoned`                | counter | `outcome`                           |
+| CircuitBreaker | `state()`                                              | `resilience.circuitbreaker.state`             | gauge   | — (Closed 0, Open 1, HalfOpen 2)    |
+| CircuitBreaker | `failureRate()`                                        | `resilience.circuitbreaker.failure_rate`      | gauge   | —                                   |
+| CircuitBreaker | `Opened`, `HalfOpened`, `Closed`                       | `resilience.circuitbreaker.transitions`       | counter | `to`, `reason` (`NONE` if not OPEN) |
+| CircuitBreaker | `Closed` (adds `successfulTestCalls`)                  | `resilience.circuitbreaker.closed_test_calls` | counter | —                                   |
+| CircuitBreaker | `CallRecorded`                                         | `resilience.circuitbreaker.calls`             | timer   | `outcome`                           |
+| CircuitBreaker | `Rejected`                                             | `resilience.circuitbreaker.rejected`          | counter | `phase`                             |
+| Bulkhead       | `activeCalls()`                                        | `resilience.bulkhead.active_calls`            | gauge   | —                                   |
+| Bulkhead       | `Permitted`, `Rejected`                                | `resilience.bulkhead.calls`                   | counter | `outcome`                           |
+| RateLimiter    | `remainingPermits()`                                   | `resilience.ratelimiter.remaining_permits`    | gauge   | —                                   |
+| RateLimiter    | `Permitted`, `Rejected`                                | `resilience.ratelimiter.calls`                | counter | `outcome`                           |
+| Policy         | `warnings()`                                           | `resilience.policy.validation_warnings`       | counter | `outer`, `inner` (no `name`)        |
 
-One shared listener, registered via each pattern's existing `.withListener(...)` (and via
-`Policy.withListener(...)`, see "Policy validation warnings" below) — not one listener type per
-pattern. `ResilienceEvent` itself is a plain interface, not sealed (a `CUSTOM`-kind user pattern
-could implement it), so the `default` branch is required for exhaustiveness and is the correct,
-intentional way to ignore events this listener doesn't understand.
+`resilience.retry.failed_attempts` counts attempts and `resilience.retry.succeeded` counts calls, so they cannot be
+combined directly into a success rate.
 
-### One event can feed more than one metric
+Every series of a metric has the same tags, with a fixed value such as `NONE` when one does not apply. Prometheus
+requires it, and with Micrometer 1.16 and earlier the series that arrive with other tags are lost.
 
-A single event may drive more than one `observe(...)` call in the same `onEvent()` invocation, when
-the event already carries the data for both. Concrete example — `CircuitBreakerEvent`:
+Events added in a later version have no metric until the mapping covers them. The mapping ignores unknown ones.
 
-```java
-private void handleCircuitBreaker(CircuitBreakerEvent event) {
-    switch (event) {
-        case CircuitBreakerEvent.CallRecorded e -> {
-            safeObserve(new CircuitBreakerCounters.CallRecorded(e.name(), e.isSuccessful(), e.elapsedTime()));
-            safeObserve(new CircuitBreakerSnapshot.FailureRate(e.name(), e.currentFailureRate()));
-        }
-        case CircuitBreakerEvent.Opened e -> {
-            safeObserve(new CircuitBreakerCounters.Transition(e.name(), CircuitBreakerSnapshot.Phase.OPEN, e.reason()));
-            safeObserve(new CircuitBreakerSnapshot.State(e.name(), CircuitBreakerSnapshot.Phase.OPEN));
-        }
-        case CircuitBreakerEvent.HalfOpened e -> {
-            safeObserve(new CircuitBreakerCounters.Transition(e.name(), CircuitBreakerSnapshot.Phase.HALF_OPEN, null));
-            safeObserve(new CircuitBreakerSnapshot.State(e.name(), CircuitBreakerSnapshot.Phase.HALF_OPEN));
-        }
-        case CircuitBreakerEvent.Closed e -> {
-            safeObserve(new CircuitBreakerCounters.Transition(e.name(), CircuitBreakerSnapshot.Phase.CLOSED, null));
-            safeObserve(new CircuitBreakerCounters.ClosedFromHalfOpen(e.name(), e.numberOfSuccessfulTestCalls()));
-            safeObserve(new CircuitBreakerSnapshot.State(e.name(), CircuitBreakerSnapshot.Phase.CLOSED));
-        }
-        case CircuitBreakerEvent.Rejected e ->
-            safeObserve(new CircuitBreakerCounters.Rejected(e.name(), e.phase()));
-    }
-}
-```
-
-**Rejected alternative — strict 1:1 mapping** (each event feeds exactly one metric type; a gauge
-update would require its own dedicated event). Rejected because it directly contradicts "mirror,
-never recompute" below — if an event already carries the data for a second metric (e.g.
-`CallRecorded`'s `currentFailureRate`, `Closed`'s `numberOfSuccessfulTestCalls`), forcing a second
-metric to wait for a separate event means either inventing a new event type purely to satisfy an
-arbitrary rule, or not using data that's already there. Neither is justified.
-
-### Execution model — synchronous, on the calling thread
-
-The listener runs synchronously, on the virtual thread executing the protected call. This is not
-in tension with virtual threads: the pinning concern applies to **blocking I/O** inside a
-`synchronized` block — waiting on a network response, a lock, a sleep — because that's what
-prevents a virtual thread from being unmounted from its carrier. Incrementing a counter or setting
-a gauge is CPU-bound, O(1), in-memory work, not a wait. Actual export to a backend (Prometheus
-scrape, OTel collector push) happens on threads owned by those libraries, already decoupled from
-the call that recorded the measurement.
-
-Three reasons synchronous was chosen over dispatching to a separate executor:
-
-1. **Contract consistency.** `ResilienceEvent.Listener` is already a plain synchronous
-   `void onEvent(...)` contract, defined once in `core`. A different dispatch model for the
-   metrics listener specifically would be an undocumented inconsistency other listeners don't have.
-2. **Ordering correctness.** Gauges (`activeCalls`, `remainingPermits`, circuit state) are
-   last-writer-wins. Dispatching to a separate executor risks out-of-order delivery, which can
-   silently and intermittently flip a gauge to a stale value — a subtle bug class synchronous
-   dispatch avoids by construction.
-3. **No throughput to gain.** Metric recording is meant to be O(1) and non-blocking in both
-   Micrometer and OTel; the expensive part (export, batching, network I/O) is already decoupled
-   inside those libraries. An executor hop here buys nothing.
-
-The actual virtual-thread-pinning risk is a different axis entirely — `synchronized` blocks inside
-a *backend's* concrete implementation, not resiliencia's synchronous dispatch decision. See
-"Backend audit" below.
-
-### Exception isolation — the listener protects itself
-
-`onEvent()` wraps **each** delegation to `ResilienceMetrics.observe(...)` in its own try/catch — not
-one try/catch around the whole method, so that when an event drives two `observe(...)` calls (see
-above), one backend failure doesn't suppress the other. This is deliberately **not** based on an
-assumption that `core` guarantees listener exception isolation generally — that guarantee isn't
-confirmed to exist, and `resiliencia-metrics` shouldn't depend on a contract it doesn't own.
-Principle: a failure in observability must never cause a failure in the thing being observed.
-
-On a caught exception: log at **WARN**, via SLF4J, with **no throttling or rate-limiting**.
-
-**Options considered for the logging behavior:**
-
-- **(A) WARN every time, no throttling (chosen).** Simple, no new state. Floods logs during a
-  full backend outage, but that failure mode is rare and already self-evident through other
-  signals (empty dashboards, missing data, absence-of-metrics alerting) — doesn't justify adding
-  throttling complexity to a module meant to stay minimal. Revisit only if this proves a real
-  operational pain point in practice.
-- **(B) Log-once-per-exception-type with a counted summary.** Bounds the flood, but requires new
-  internal state (e.g. a `Set<Class<?>>`) in a module that should stay lightweight. Rejected for
-  now.
-- **(C) SLF4J-native rate limiting.** Doesn't exist natively in SLF4J; would need an extra
-  dependency (e.g. a Logback `TurboFilter`) or custom throttling code — contradicts the goal of
-  keeping this module minimal. Rejected.
+`resiliencia-metrics` never computes its own rates or windows; it reports what the pattern calculated. A different time
+window is an aggregation for the metrics backend.
 
 ---
 
-## Policy validation warnings
+## Cardinality
 
-`compose/Policy.java` only logs ordering diagnostics via `log.warn(...)` at construction time (see
-`policy.md`'s "Order validation" section) — nothing is retained on the instance by default. To make
-this observable by `ResilienceMetricsListener`, `Policy` carries:
+Backends degrade badly when a tag has unbounded values, so the bounds are part of this module instead of depending on
+each application's discipline.
 
-- A `List<ResilienceEvent.Listener>` field, propagated through `.and(...)` the same way `patterns`
-  is already propagated.
-- A `Policy<T> withListener(ResilienceEvent.Listener listener)` wither, mirroring every pattern's
-  own `withListener(...)`.
-- `PolicyValidationWarning(Instant timestamp, PatternKind outer, PatternKind inner, String problem,
-  String suggestedFix) implements ResilienceEvent` (`patternName()` returns `"policy"`), emitted to
-  the currently-registered listeners **in addition to**, not instead of, the SLF4J `WARN` log,
-  whenever a WARN-severity `OrderingRule` fires and isn't suppressed.
+- **Bounded by design:** `outcome`, `to`, `reason`, `phase`, `outer` and `inner` come from small, closed
+  sets.
+- **`name`** must be a static text, never derived from a request or a tenant. Names are not checked for uniqueness: two
+  patterns of the same kind with the same name share their counters, and their gauges show the one bound last.
+- **`cause`** is off by default. It is enabled with `causeAllowlist`, and its value is the **full class name** of the
+  most specific class in the list that matches the exception, or `other` if none does. There are never more than
+  `allowlist.size() + 1` values, and two classes with the same simple name are not merged.
+- **Never used as a tag:** exception messages, request or user IDs, URLs, stack traces or any other free text.
 
-**`InvalidPolicyException` (ERROR-severity rules) can never produce this event.** Construction
-fails before a `Policy` instance exists to attach a listener to — there is nothing to emit to.
-This is not a gap to close; it's the direct consequence of ERROR-severity rules rejecting
-construction outright rather than producing an instance. Only WARN-severity rules, where
-construction proceeds, have an instance capable of holding listeners.
+As a last resort for names that are not static, `ResilienceMetrics` limits the distinct combinations of metric and tags
+it passes to the sink to 10,000. The limit covers counters, timers and gauges, and applies to every backend because it
+sits before the sink. Once reached, combinations already known keep working, new ones are dropped, and a single `WARN`
+is logged. Known ones are never evicted, since that would silently stop a metric in use. Only closing a binding makes
+room, for its gauges. The limit is approximate under
+concurrent registration, to avoid a lock.
 
-**Known limitation, documented rather than solved:** a listener only observes warnings raised by
-`.and()` calls made *after* it was attached via `.withListener(...)`. `Policy.useOptimumOrder(...)`
-builds its entire chain in a single static call with no opportunity to attach a listener mid-build,
-so any warning it triggers internally is never observed as an event — only via the SLF4J log,
-which is unaffected and always fires. This is the same category of best-effort observability
-already accepted elsewhere in this project (see `timeout.md`'s `AbandonedWorkerSucceeded`/
-`AbandonedWorkerFailed`, "best-effort and may be missed").
-
-`listeners` is copied via `List.copyOf(...)` at construction — immutable, so no shared-mutable-list
-hazard across `Policy` instances derived from a common `.and()` chain. The SLF4J log and the
-`PolicyValidationWarning` emission always fire from the same branch, never one without the other.
-`outer`/`inner` are resolved as `PatternKind`, never as the concrete pattern instance.
+**Rejected alternatives for `cause`:** an on/off flag, which does not limit the number of values; and a
+`Function<Throwable, String>`, which would let messages or other free text through.
 
 ---
 
-## Naming convention
+## Testing
 
-`resilience.<pattern>.<metric>` — dot-namespaced, no `Resiliencia`/`resiliencia` stutter in the
-metric name string itself (see "Naming" below for the equivalent in-code convention). This is the
-separator both Micrometer and OTel already use natively.
-
-**Options considered:**
-
-- **Dot-namespace, OTel-style (chosen).** Zero-friction mapping into either backend; both already
-  use `.` as their hierarchical separator internally.
-- **Prometheus-native snake_case with prefix** (`resilience_circuitbreaker_calls_total`).
-  Rejected — Micrometer and OTel already perform the dots-to-underscores translation automatically
-  when exporting *to* Prometheus specifically; doing that conversion at the point of origin
-  duplicates a step the backend already owns, and actively works against OTel-style consumption if
-  a different backend is used.
-- **Custom non-hierarchical short names** (`resilience-cb-calls`). Rejected — no benefit, moves
-  away from an existing convention, harder for consumers to bring dashboard/query knowledge from
-  other instrumented libraries (e.g. Resilience4j's own metric naming).
-
-### Mapping table
-
-Canonical name each backend should map the corresponding `Snapshot`/`Counters` variant to:
-
-| Pattern | Record variant | Metric name | Type | Notes |
-|---|---|---|---|---|
-| Retry | `RetryCounters.AttemptFailed` | `resilience.retry.attempts` | counter | opt-in `cause`; per-attempt, failed attempts only |
-| Retry | `RetryCounters.Success` | `resilience.retry.success` | counter | per-call, not per-attempt; `totalAttempts` carried but not tagged by default |
-| Retry | `RetryCounters.Exhausted` | `resilience.retry.exhausted` | counter | opt-in `cause` |
-| Retry | `RetryCounters.Rejected` | `resilience.retry.rejected` | counter | opt-in `cause` |
-| Retry | `RetryCounters.Interrupted` | `resilience.retry.interrupted` | counter | opt-in `cause` |
-| Timeout | `TimeoutCounters.Succeeded` | `resilience.timeout.duration` | timer | `elapsed` |
-| Timeout | `TimeoutCounters.Failed` | `resilience.timeout.failed` | counter | opt-in `cause` |
-| Timeout | `TimeoutCounters.TimedOut` | `resilience.timeout.timed_out` | counter | — |
-| Timeout | `TimeoutCounters.Abandoned` | `resilience.timeout.abandoned` | counter | tag: `outcome` |
-| CircuitBreaker | `CircuitBreakerSnapshot.State` | `resilience.circuitbreaker.state` | gauge | `phase` as 0/1/2 |
-| CircuitBreaker | `CircuitBreakerCounters.Transition` | `resilience.circuitbreaker.transitions` | counter | tags: `to`, `reason` (null on Closed/HalfOpened) |
-| CircuitBreaker | `CircuitBreakerCounters.ClosedFromHalfOpen` | `resilience.circuitbreaker.closed_test_calls` | counter/summary | `successfulTestCalls`; emitted alongside `Transition(to=CLOSED)` |
-| CircuitBreaker | `CircuitBreakerSnapshot.FailureRate` | `resilience.circuitbreaker.failure_rate` | gauge | — |
-| CircuitBreaker | `CircuitBreakerCounters.CallRecorded` | `resilience.circuitbreaker.calls` | timer | tag: `successful` |
-| CircuitBreaker | `CircuitBreakerCounters.Rejected` | `resilience.circuitbreaker.rejected` | counter | tag: `phase` |
-| Bulkhead | `BulkheadSnapshot.ActiveCalls` | `resilience.bulkhead.active_calls` | gauge | emitted from `Permitted` and `Finished` |
-| Bulkhead | `BulkheadCounters.Call` | `resilience.bulkhead.calls` | counter | tag: `outcome` |
-| RateLimiter | `RateLimiterSnapshot.RemainingPermits` | `resilience.ratelimiter.remaining_permits` | gauge | — |
-| RateLimiter | `RateLimiterCounters.Call` | `resilience.ratelimiter.calls` | counter | tag: `outcome` |
-| Policy | `PolicyCounters.ValidationWarning` | `resilience.policy.validation_warnings` | counter | tags: `outer`, `inner` |
-
-**A note on `resilience.retry.attempts` vs `resilience.retry.success`:** the two metrics count
-different units — `attempts` counts individual failed attempts (many possible per call), `success`
-counts calls (exactly one per successful call). They are not directly comparable as a ratio
-without accounting for that difference; a consumer wanting "success rate per attempt" needs
-`totalAttempts` from `Success` records aggregated against the attempt counts, not a naive
-`success / (success + attempts)` division.
-
-**A note on the two `timer`-typed rows (`resilience.timeout.duration`,
-`resilience.circuitbreaker.calls`):** the base name in the table above is only what's emitted
-under `DurationInstrumentationMode.DETAILED` (a `DoubleHistogram`/`DistributionSummary`). Under the
-**default** `SAFE` mode, the same row is instead exposed as a name-suffixed counter pair —
-`<name>.count` (call count) and `<name>.sum` (accumulated duration) — to stay lock-free and avoid
-the histogram's per-record pinning risk documented below. A consumer building a dashboard against
-the base name alone will find nothing under the default mode; see "Backend audit" below for the
-full SAFE/DETAILED rationale.
-
----
-
-## Identity (`name`)
-
-Every pattern — including `Retry` and `Timeout` — carries a required `name`, matching the
-already-established convention: `CircuitBreaker.of(String name)`, `Bulkhead.of(String name, ...)`,
-`RateLimiter.of(String name, ...)` all take `name` as the first positional factory argument,
-required, with no wither (identity, fixed at construction, not runtime-changeable configuration).
-See `retry.md`/`timeout.md` for the corresponding change on those two patterns — this closes the
-prior asymmetry: `ResilienceMetricsListener` never special-cases Retry/Timeout for lack of a `name`
-tag, no fallback bucket, no conditional logic based on which pattern emitted the event.
-
-**Uniqueness is a documentation convention, not an enforced constraint.** There is no global
-registry to check `name` against — deliberately, per `ARCHITECTURE.md`'s "No global registry"
-principle. Two `CircuitBreaker`s (or any two same-kind patterns) named identically will silently
-produce colliding, indistinguishable time series. This isn't `resiliencia-metrics`'s problem to
-solve, but the failure mode becomes externally visible exactly here — a confusing dashboard, not a
-compile error or exception — so it's restated explicitly at this point, not left implicit.
-
----
-
-## Windowing coherence — mirror, never recompute
-
-`resiliencia-metrics` never maintains an independent window or rate calculation. This isn't a
-style preference — it's structurally forced: `CircuitBreaker`'s sliding window and `RateLimiter`'s
-permit bucket are internal live state with no public accessor, by design (see `ARCHITECTURE.md`'s
-record-vs-class rationale, which exists specifically to prevent external code reaching into a
-pattern's live state). The only numbers available to `resiliencia-metrics` are whatever the
-pattern already computed and chose to put on the event.
-
-Concretely: `currentFailureRate` arrives already computed on `CallRecorded` → the gauge is a pure
-mirror of that value, nothing derived, no averaging or recalculation across events.
-`remainingPermits` on `RateLimiter`'s `Permitted` → same treatment. `numberOfSuccessfulTestCalls`
-on `Closed` follows the same rule — mirrored as-is into `ClosedFromHalfOpen`, never recomputed by
-counting `HalfOpened`→`CallRecorded` events across time inside the listener.
-
-If a consumer wants a *different* time window than the pattern's own — "failure rate over the last
-5 minutes" instead of the CircuitBreaker's own N-call window — that's ordinary Micrometer/OTel
-aggregation performed by the backend over the counters/timers `resiliencia-metrics` feeds it. No
-different from consuming any other instrumented library.
-
-**Hard rule:** no independent aggregation state inside `resiliencia-metrics`, ever — this is a
-constraint on future contributors, not just a description of current behavior. It exists to
-prevent someone later adding a rolling average inside this module because it seemed convenient.
-
----
-
-## Cardinality / tagging contract
-
-Prometheus-style backends degrade badly — real memory and cost blowup — when a tag/label turns out
-to be unbounded. This module is opinionated specifically to prevent that by construction, not by
-relying on consumer discipline.
-
-**Tier 1 — bounded, safe by default, no opt-in required:** `name` (bounded by construction
-discipline — Design Principle #3 in `ARCHITECTURE.md` already mandates patterns be constructed
-once and reused, not per-request, so the set of distinct `name` values is bounded by how many
-pattern instances exist, not by request volume); `outcome`/`to`/`from` (fixed 2-3 value enums);
-`reason` (`CircuitBreakerEvent.Reason`, closed enum, 2 values today); `phase`
-(`CircuitBreakerEvent.RejectingPhase`, closed enum, 2 values — `OPEN`/`HALF_OPEN` — same tier as
-`reason` for the same reason: fixed, small, closed).
-
-**Tier 2 — bounded in practice, not by the type system; opt-in, not default-on:** the failure
-`cause` field — `Throwable.getClass().getSimpleName()` only, never `getMessage()`. A given call
-site usually throws from a small closed set of exception types, but `Throwable` itself is an
-unbounded hierarchy — nothing stops a new type appearing (a dependency bump, an unanticipated code
-path) and silently creating a new time series.
-
-**Sealed decision — explicit allowlist, not a boolean flag.** `ResilienceMetricsListener` takes a
-`Set<Class<? extends Throwable>> causeAllowlist` (empty by default — cause tagging off). Any
-thrown exception whose runtime type is not in the allowlist maps to a fixed `"other"` bucket
-instead of creating a new tag value. This bounds cardinality *by construction*: the maximum number
-of distinct `cause` values is `allowlist.size() + 1`, guaranteed by the API shape, not by hoping
-the exception space stays small.
-
-- **Rejected — boolean flag** (`.withCauseTagging(true)`), off by default. Only makes the
-  *decision to accept the risk* opt-in; doesn't bound the risk itself. Once enabled, still fully
-  exposed to unbounded cardinality the moment an unanticipated exception type appears.
-- **Rejected — `Function<Throwable, String>` mapper.** Most dangerous option: nothing stops a
-  consumer from putting `getMessage()` or other high-entropy content inside that function,
-  delegating all responsibility for boundedness to the consumer with no safety net. Contradicts
-  this module's opinionated stance of not trusting consumer discipline by default.
-
-**Tier 3 — never, full stop, no exceptions:** exception messages, request IDs, user IDs, raw URLs,
-stack traces, or any other free-text/high-entropy value. Stated here as an explicit prohibition,
-not left as an implication derived from the tiers above.
-
----
-
-## Multi-registration
-
-No dedup guard anywhere — neither in `core`'s listener registration nor in
-`resiliencia-metrics`. Documented as a usage contract instead.
-
-All `withListener()` implementations across `patterns` and `Policy` share the identical shape — a
-plain, append-only `List`, no `equals()`-based check:
-
-```java
-public Bulkhead<T> withListener(ResilienceEvent.Listener listener) {
-    var newListeners = new ArrayList<>(listeners);
-    newListeners.add(listener);
-    return new Bulkhead<>(name, maxConcurrentCalls, maxWait, newListeners, clock);
-}
-```
-
-Registering the same listener instance twice means `emit()`'s for-loop calls it twice per event —
-silent duplication of every increment, for **any** listener type, not just metrics. `core` does
-not own or attempt to prevent this, and neither does `resiliencia-metrics`.
-
-**Why a `Set`-based dedup was rejected:** it would only catch identity-duplicates — the narrow,
-less realistic case — while actively breaking a legitimate one: two distinct listener instances of
-the same class, differently configured, both intentionally attached. It gives a false sense of
-safety without catching the failure mode that actually matters — the same shared metrics listener
-attached via two different code paths.
-
-This is a direct extension of "No global registry" (`ARCHITECTURE.md`): the same philosophy that
-already avoids centrally tracking pattern instances extends to not tracking which listeners are
-attached where.
-
-**Consequence differs by metric kind** — state this precisely, not as one blanket warning:
-gauges are harmless under double-delivery (`.set(x)` twice is a no-op in effect, last-write-wins).
-Counters and timers are not — `increment()` twice is a real, silent `+2`.
-
-**Usage contract:** attach the metrics listener to a given pattern instance (or `Policy`) exactly
-once. The library does not detect or prevent duplicate registration. No code-level guard is
-planned, in either `core` or `resiliencia-metrics`.
-
----
-
-## Reset / lifecycle
-
-No reset operation is exposed anywhere in the `ResilienceMetrics` contract. A counter/gauge's
-lifetime is tied 1:1 to the lifetime of the pattern instance it's derived from. To reset, destroy
-the pattern instance and construct a new one (with the name-collision caveat from "Identity"
-above if reusing the same `name`).
-
-**Options considered:**
-
-- **No reset (chosen).** Coincides with "no global registry" and with patterns being constructed
-  once and reused (Design Principle #3) — introduces the least new state, consistent with how the
-  rest of the library treats pattern instances as long-lived and immutable-in-identity.
-- **Explicit reset method** (`resetMetrics()`). Rejected — adds a mutable operation to a module
-  that's otherwise purely reactive to events, and opens the door to "reset triggered by accident
-  mid-production" bugs, for a need not confirmed to exist.
-- **Reset delegated to the backend, outside resiliencia's contract.** Effectively what "no reset"
-  already implies in practice — if a backend (e.g. Micrometer's `MeterRegistry`) has native
-  reset/clear capability, a consumer uses that directly, bypassing `resiliencia-metrics` entirely.
-  No new surface needed.
-
-**`resiliencia-test` is not the answer here.** That module exists to test *pattern behavior* —
-fakes and `ManualClock` for controlling time in Retry/RateLimiter/etc. — not to test
-metrics-backend behavior; these are genuinely different concerns with no overlap. Testing
-`resiliencia-metrics` itself means testing against a fake `ResilienceMetrics` implementation of
-one's own, reset however that fake chooses to allow.
-
----
-
-## Folder layout (module-internal)
-
-```
-metrics/
-  ResilienceMetricsListener.java
-  ResilienceMetrics.java          (backend interface)
-  Snapshot.java                   (sealed interface, permits clause)
-  Counters.java                   (sealed interface, permits clause)
-  circuitbreaker/
-    CircuitBreakerSnapshot.java
-    CircuitBreakerCounters.java
-  bulkhead/
-    BulkheadSnapshot.java
-    BulkheadCounters.java
-  ratelimiter/
-    RateLimiterSnapshot.java
-    RateLimiterCounters.java
-  retry/
-    RetryCounters.java
-  timeout/
-    TimeoutCounters.java
-  policy/
-    PolicyCounters.java
-    PolicyValidationWarning.java
-```
-
-**How this shape was reached** (kept for context, not to be re-litigated):
-
-- **By responsibility** (top-level `snapshot/`, `counter/` folders) — scales if counters/gauges
-  grow real logic of their own, but adding a pattern means touching multiple folders.
-- **By pattern** (mirrors `resiliencia-patterns/`) — coherent with existing organization; adding a
-  pattern is one self-contained folder. Weakness: cross-pattern aggregates don't naturally belong
-  inside any single pattern's folder.
-- **Flat, single-file sealed hierarchy** — maximizes compiler-enforced exhaustiveness and avoids
-  folder navigation, but risks producing very large single files as patterns are added.
-
-**Resolution:** sealed hierarchy, not collapsed into one file. `sealed` only requires a `permits`
-clause — not that implementations share a file or package — so this keeps the exhaustive-switch
-guarantee (the actual value of the flat option) while keeping per-pattern folders (avoiding
-oversized files).
-
-**Naming inside the module:** no `Metric`-prefixed stutter (`MetricSnapshot`, `MetricCounters`) —
-the enclosing `metrics` package already provides that context. `Snapshot.java`/`Counters.java`
-unprefixed at the top level is more idiomatic than repeating the package's own name.
+`resiliencia-test` provides an in-memory `MetricSink` to assert what was recorded. Metrics tests use real patterns with
+a `ManualClock`, since events cannot be built by hand.
 
 ---
 
@@ -660,16 +202,16 @@ implementation at runtime. `resiliencia-opentelemetry` depends only on `opentele
 concrete `MeterRegistry` the app supplies (`SimpleMeterRegistry`, `PrometheusMeterRegistry`, etc.)
 — resiliencia doesn't choose that either.
 
-**Consequence:** a blanket guarantee that "`ResilienceMetrics` implementations must not pin
+**Consequence:** a blanket guarantee that "`MetricSink` implementations must not pin
 virtual threads" is not achievable end-to-end for OTel- or Micrometer-backed consumers, because
 pinning can originate inside a concrete backend implementation resiliencia does not control. For
-example, the OpenTelemetry Java SDK's `Histogram` aggregation implementations synchronize on every
-recorded measurement, by design (see "Verified findings" below for the exact class) — if an
-application wires in a `MeterProvider` backed by the SDK's default aggregation, pinning risk exists
-regardless of resiliencia's own code.
+example, some `Histogram` aggregations of the OpenTelemetry Java SDK synchronize on every recorded
+measurement, and which ones do depends on the SDK version (see "Verified findings" below) — if an
+application wires in a `MeterProvider` backed by one of them, pinning risk exists regardless of
+resiliencia's own code.
 
 **Decision — scope the contract precisely, don't weaken it globally.** "Must not pin virtual
-threads" applies strictly to code resiliencia itself writes (see "Implementation contract" above).
+threads" applies strictly to code resiliencia itself writes (see "`MetricSink`" above).
 It does not, and cannot, extend as a guarantee over the consuming application's chosen concrete
 backend — documented as a known, non-eliminable limitation, not silently assumed away.
 
@@ -681,17 +223,17 @@ own code decides whether to opt a `Timer` into those features, unlike the struct
 issue above. **Note the asymmetry with OTel:** for Micrometer this is avoidable because
 `publishPercentileHistogram()`/`serviceLevelObjectives()` are opt-in calls resiliencia's own
 `Timer`-creation code simply never makes. For OTel, `resiliencia-opentelemetry` records durations
-via `DoubleHistogram.record(...)` (see the mapping table above — `resilience.timeout.duration`,
-`resilience.circuitbreaker.calls`), and the OTel SDK's **default** aggregation for any `Histogram`
-instrument is the explicit-bucket histogram, which synchronizes on every record (see below). Unlike
-the Micrometer case, resiliencia's own code has no equivalent "don't opt in" lever here — the
+via `DoubleHistogram.record(...)` (see the table above — `resilience.timeout.duration`,
+`resilience.circuitbreaker.calls`), and whether that synchronizes depends on the aggregation and on the
+version of the OTel SDK (see below). Unlike the Micrometer case, resiliencia's own code has no equivalent
+"don't opt in" lever here — the
 aggregation strategy is chosen by the consuming application via SDK `View` configuration, not by
 anything the `Histogram.record()` API surface exposes to the caller. This is a second, narrower
 instance of the same structural finding above, not a new, independently-avoidable risk.
 
 **Verified findings** (direct source read against the pinned versions, GitHub tags
-`v1.17.0` of `micrometer-metrics/micrometer` and `v1.63.0` of `open-telemetry/opentelemetry-java`,
-July 2026):
+`v1.17.0` of `micrometer-metrics/micrometer`, July 2026, and the published sources of
+`opentelemetry-sdk-metrics` 1.69.1, January 2027):
 
 *Micrometer 1.17.0 (`micrometer-core`):*
 
@@ -717,7 +259,7 @@ July 2026):
   width), not incurred on every single recorded value — still a genuine, avoidable risk once
   percentile/SLO histograms are enabled, just less frequent in practice than "every call."
 
-*OpenTelemetry 1.63.0 (`opentelemetry-sdk-metrics`, the module an application wires in behind the
+*OpenTelemetry 1.69.1 (`opentelemetry-sdk-metrics`, the module an application wires in behind the
 `opentelemetry-api` interfaces `resiliencia-opentelemetry` depends on):*
 
 - The shared base class across all aggregations is
@@ -728,60 +270,62 @@ July 2026):
   `LongCounter`/`DoubleCounter`): `doRecordLong`/`doRecordDouble` is `current.add(value)` against a
   `LongAdder`/`DoubleAdder` field. No `synchronized`. Lock-free, confirmed.
 - **Gauge-equivalent** (`DoubleLastValueAggregator.Handle`, backing `DoubleGauge`/observable
-  gauges): backed by `AtomicReference`/`AtomicLong`. No `synchronized`. Lock-free, confirmed.
+  gauges): a write to a `volatile` field. No `synchronized`. Lock-free, confirmed.
 - **Histogram** (`DoubleExplicitBucketHistogramAggregator.Handle` — the SDK's **default**
   aggregation for any `Histogram` instrument absent an explicit `View` override — backing
   `DoubleHistogram`/`LongHistogram`, which is what `resiliencia-opentelemetry` uses for duration
-  metrics): `doRecordDouble` synchronizes on a private `Object lock` field on **every** recorded
-  value (`synchronized (lock) { this.sum += value; ...; this.counts[bucketIndex]++; }`) —
-  unconditionally, not periodically like Micrometer's rotation case above.
-  `DoubleBase2ExponentialHistogramAggregator.Handle` (the alternative exponential-histogram
-  aggregation, selectable via a `View`) also declares `doRecordDouble` and
+  metrics): lock-free. Bucket counts and sum are `LongAdder`/`DoubleAdder` fields, and a recording
+  that meets a collection in progress waits for it with `Thread.yield()`, which does not pin. In
+  1.63.0, the version audited before, the same class synchronized on **every** recorded value. The
+  application chooses the SDK version, so the risk remains with older ones.
+- **Exponential histogram** (`DoubleBase2ExponentialHistogramAggregator.Handle`, the alternative
+  aggregation, selectable via a `View`): still synchronizes on every recorded value. It declares
+  `doRecordDouble` and
   `doAggregateThenMaybeResetDoubles` as `synchronized` methods.
 - `io.opentelemetry.api.metrics.DefaultMeter` (the no-op implementation used when no SDK
   `MeterProvider` is configured, i.e. plain `opentelemetry-api` with nothing wired in) has trivial
   empty-body `add(...)` methods — confirms that with the API dependency alone (no SDK), there is no
-  pinning risk at all; the risk only materializes once a consuming application adds the SDK and
-  records durations through a `Histogram`-kind instrument.
+  pinning risk at all; the risk only materializes once a consuming application adds an SDK whose
+  histogram aggregation synchronizes.
 
 **Confidence:** high for all bullets above — each is a direct read of the exact source file at the
-exact pinned tag (`v1.17.0` / `v1.63.0`), not inference from general recollection or a different
+exact version (1.17.0 / 1.69.1), not inference from general recollection or a different
 version.
 
-### `resiliencia-opentelemetry` instrumentation modes (forward-looking — module not yet implemented)
+### Duration modes in `resiliencia-opentelemetry`
 
-Because of the OTel histogram asymmetry above — unlike Micrometer's percentile histograms, there is
-no "don't opt in" lever available to resiliencia's own code — `resiliencia-opentelemetry` will
-expose two named, sealed instrumentation modes for duration metrics (`resilience.timeout.duration`,
-`resilience.circuitbreaker.calls` in the mapping table above), not a single fixed mapping:
+Unlike with Micrometer's percentile histograms, resiliencia cannot avoid the possible lock of an OpenTelemetry
+histogram by not enabling an option. The OpenTelemetry sink therefore offers two modes for `time`:
 
-- **`SAFE` (default).** Duration recorded as a lock-free counter pair — a count and a summed
-  duration, both confirmed lock-free above (`LongSumAggregator`/`DoubleSumAggregator`). Mean is
-  derivable (`sum / count`) by the backend at query time; no percentile/distribution data; zero
-  per-call pinning risk by construction.
-- **`DETAILED` (explicit opt-in).** Duration recorded via `DoubleHistogram.record(...)`, yielding
-  full percentile/distribution data, with the documented per-call `synchronized` pinning risk from
-  the "Verified findings" above — same warning treatment already given to Micrometer's
-  percentile-histogram opt-in.
+- **`SAFE` (default)** — a lock-free pair of counters, `<name>.count` and `<name>.sum`. The mean can be calculated, but
+  there are no percentiles. A dashboard built on the base name alone finds nothing in this mode.
+- **`DETAILED` (opt-in)** — a `DoubleHistogram` with the base name. It provides the full distribution, with the pinning
+  risk described above, which depends on the SDK version and the aggregation of the application.
 
-**Sealed enumeration, not a consumer-supplied strategy.** A pluggable
-`Function`/strategy-object mapping was considered and rejected for the same reason the cause-tagging
-allowlist (see "Cardinality / tagging contract") rejects a `Function<Throwable, String>` mapper:
-resiliencia doesn't delegate safety-by-default to consumer discipline. A closed, named set of two
-modes keeps the safe default enforced by the API shape itself.
+Durations are in **seconds** in both modes, as the OpenTelemetry conventions recommend. The default bucket boundaries of
+a histogram are meant for milliseconds, so `DETAILED` suggests its own, from 5 ms to 10 s. A `View` of the application
+takes precedence over them. Micrometer chooses the unit of its timers for each registry.
 
-**Status:** recorded here so the decision isn't lost before the module exists; no implementation
-impact today, and no change to the `ResilienceMetrics` contract, the `Snapshot`/`Counters` sealed
-shapes, or anything else already specified above — scoped entirely to the not-yet-built
-`resiliencia-opentelemetry` backend.
+Both modes are an internal choice of the sink: `time` gives it the name, the tags and the duration, which is all either
+one needs.
+
+The modes are a closed enum rather than a strategy supplied by the user, so the safe default is guaranteed by the API.
+
+---
+
+## Supported versions of the metrics libraries
+
+The application decides which version of Micrometer or OpenTelemetry is used, often through a framework such as Spring
+Boot, and it can be older than the one these modules are compiled with.
+
+- **Micrometer 1.13 or later.** `resiliencia-micrometer` must not call methods added after that version. Its compiled
+  tests run a second time with 1.13.0 in every build, because compiling with the old version would hide the problem.
+- **OpenTelemetry 1.32 or later, only for `DETAILED`.** That version added the method that sets the buckets of the
+  histogram. `SAFE` does not use it.
 
 ---
 
 ## Failure handling
 
-`resiliencia-metrics` never throws. A broken backend degrades observability — logged at WARN, see
-"Exception isolation" above — never the business call being observed. There is no
-`ResilienceMetrics`-specific exception type; this is a deliberate asymmetry from every other module
-in this library, which all define an exception hierarchy for *business*-facing failures (rejected
-permits, exhausted retries, open circuits). Metrics failures are not business failures and must
-never surface as one.
+Binding `null` throws `NullPointerException`. Apart from that, `resiliencia-metrics` never throws: a broken backend
+degrades observability, never the call being observed.

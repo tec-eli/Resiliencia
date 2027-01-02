@@ -2,6 +2,7 @@ package io.github.teceli.resiliencia.core.spi;
 
 import io.github.teceli.resiliencia.core.internal.SystemClock;
 
+import java.time.Duration;
 import java.time.Instant;
 
 /**
@@ -21,21 +22,22 @@ public interface Clock {
      * A monotonic time reading in nanoseconds, with an arbitrary origin: only the difference
      * between two readings of the same clock is meaningful. Used to measure elapsed time, since
      * unlike {@link #instant()} it never goes backwards. It must advance together with
-     * {@link #sleep(long)}.
+     * {@link #sleep(Duration)}.
      */
     long nanoTime();
 
     /**
-     * Suspend the calling thread for the given duration, as measured by this clock.
-     * Deliberately mirrors {@link Thread#sleep(long)}'s checked {@link InterruptedException}
-     * rather than wrapping it in a resiliencia exception: callers already have an established,
-     * idiomatic interruption protocol (catch, restore the interrupt flag, react) to follow here,
-     * and every caller in this codebase does exactly that at the call site.
+     * Suspend the calling thread for the given duration, as measured by this clock. Like
+     * {@link Thread#sleep(Duration)}, it throws {@link InterruptedException} and clears the
+     * interrupt flag if the thread is interrupted, so the patterns can tell that the call was
+     * cancelled.
+     *
+     * @throws IllegalArgumentException if the duration is negative
      */
-    void sleep(long millis) throws InterruptedException;
+    void sleep(Duration duration) throws InterruptedException;
 
     /**
-     * The default clock, backed by the system wall clock and {@link Thread#sleep(long)}.
+     * The default clock, backed by the system wall clock and {@link Thread#sleep(Duration)}.
      */
     static Clock systemClock() {
         return SystemClock.INSTANCE;

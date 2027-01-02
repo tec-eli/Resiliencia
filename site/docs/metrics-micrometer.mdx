@@ -1,17 +1,16 @@
 ---
 sidebar_position: 4
 title: Metrics with Micrometer
-description: Wire pattern and Policy events into Micrometer counters, gauges and timers.
+description: Report what your patterns do as Micrometer counters, gauges and timers.
 ---
 
-Wire pattern and Policy events into Micrometer counters, gauges and timers with
+Report what your patterns do as Micrometer counters, gauges and timers with
 `resiliencia-metrics` and `resiliencia-micrometer`.
 
 <div className="section-lede">
-  Patterns already emit typed events for every call outcome and state transition — metrics are
-  just another listener on that same event stream. <code>resiliencia-metrics</code> defines a
-  backend-neutral contract; <code>resiliencia-micrometer</code> implements it against a Micrometer{' '}
-  <code>MeterRegistry</code>. Neither is required — by default, nothing is recorded.
+  <code>resiliencia-metrics</code> knows which metrics each pattern has;{' '}
+  <code>resiliencia-micrometer</code> records them in a Micrometer <code>MeterRegistry</code>. Neither is
+  required — by default, nothing is recorded.
 </div>
 
 <div className="detail-block">
@@ -31,29 +30,28 @@ Wire pattern and Policy events into Micrometer counters, gauges and timers with
 </dependency>
 ```
 
-`resiliencia-metrics` has no dependency on Micrometer itself — it's the neutral contract.
-`resiliencia-micrometer` is the module that actually depends on `micrometer-core`.
+`resiliencia-metrics` has no dependency on Micrometer itself — it maps the patterns to metrics.
+`resiliencia-micrometer` is the module that actually depends on `micrometer-core`. It works with Micrometer 1.13 or
+later, which includes the version of Spring Boot 3.3 and later.
 
 </div>
 
 <div className="detail-block">
 
-## The `ResilienceMetrics` contract
+## Two pieces
 
-Two methods, not one per pattern:
+`ResilienceMetrics` maps patterns to metrics, and writes them to a `MetricSink`. A sink only receives names, tags
+and values, so it knows nothing about patterns:
 
 ```java
-public interface ResilienceMetrics {
-    void observe(Snapshot snapshot);
-    void observe(Counters counters);
+public interface MetricSink {
+    void count(String metric, Map<String, String> tags, long amount);
+    void time(String metric, Map<String, String> tags, Duration elapsed);
+    Subscription gauge(String metric, Map<String, String> tags, DoubleSupplier value);
 }
 ```
 
-`Snapshot` (gauge-like, current-state values — circuit state, active bulkhead calls, remaining
-rate-limiter permits) and `Counters` (event-like — a retry attempt failed, a call was rejected)
-are both sealed hierarchies, one variant per thing a pattern can report. When no backend is
-configured, patterns use `NoOpMetrics.INSTANCE`, which discards everything — you don't need to
-null-check or wire up a backend you don't want.
+Implement it to record in another backend. `MicrometerMetricSink` implements it over a `MeterRegistry`.
 
 </div>
 
@@ -61,24 +59,37 @@ null-check or wire up a backend you don't want.
 
 ## Wire it up
 
-`MicrometerResilienceMetrics` adapts the contract onto a `MeterRegistry`.
-`ResilienceMetricsListener` translates pattern and `Policy` events into calls against it, and
-attaches like any other listener via `withListener(...)`:
+Create one `ResilienceMetrics` and bind each pattern once, right after creating it:
 
 ```java
-import io.github.teceli.resiliencia.metrics.ResilienceMetricsListener;
-import io.github.teceli.resiliencia.micrometer.MicrometerResilienceMetrics;
+import io.github.teceli.resiliencia.metrics.ResilienceMetrics;
+import io.github.teceli.resiliencia.micrometer.MicrometerMetricSink;
 
-var metrics = new MicrometerResilienceMetrics(meterRegistry);
-var listener = new ResilienceMetricsListener(metrics);
+var metrics = new ResilienceMetrics(new MicrometerMetricSink(meterRegistry));
 
-var circuitBreaker = CircuitBreaker.of("orders-api").withListener(listener);
-var policy = Policy.compose(circuitBreaker).and(retry).withListener(listener);
+var circuitBreaker = CircuitBreaker.of("orders-api");
+metrics.bind(circuitBreaker);
+metrics.bind(retry);
+metrics.bind(Policy.compose(retry).and(circuitBreaker));
 ```
 
-Attach the same listener to every pattern and to the `Policy` wrapping them — `Policy` only
-emits its own validation-warning events, so the individual patterns still need the listener too
-in order to report their own metrics.
+Binding a `Policy` only counts its warnings: bind the patterns inside it too, once each. Binding the same instance
+twice counts everything twice.
+
+If you replace a pattern or stop using it, close what `bind` returned. Otherwise Micrometer keeps reading the old
+instance, and it stays in memory:
+
+```java
+var binding = metrics.bind(circuitBreaker);
+// later
+binding.close();
+```
+
+Its gauges disappear, and what was already counted is kept. If two instances of the same type of pattern have the same
+name, the gauges show the one you bound last.
+
+Gauges read the pattern whenever Micrometer asks, so they exist as soon as the pattern is bound and are never
+stale.
 
 Every metric is tagged with the pattern's `name`, so name each instance something you'd
 recognize on a dashboard — and keep names static and reused across calls (patterns are
@@ -89,10 +100,10 @@ time series in Micrometer.
 
 <div className="detail-block">
 
-## Naming convention
+## All the metrics
 
 Metrics are dot-namespaced as `resilience.<pattern>.<metric>` — the separator both Micrometer and
-OTel already use natively. A few examples:
+OTel already use natively. These are all of them:
 
 <div className="table-scroll">
 <table className="bom-table">
@@ -100,18 +111,38 @@ OTel already use natively. A few examples:
     <tr><th>metric</th><th>type</th><th>notes</th></tr>
   </thead>
   <tbody>
-    <tr><td>resilience.retry.attempts</td><td>counter</td><td>one per failed attempt</td></tr>
-    <tr><td>resilience.retry.success</td><td>counter</td><td>one per successful call</td></tr>
-    <tr><td>resilience.circuitbreaker.state</td><td>gauge</td><td>current phase</td></tr>
-    <tr><td>resilience.circuitbreaker.calls</td><td>timer</td><td>tag: successful</td></tr>
-    <tr><td>resilience.bulkhead.active_calls</td><td>gauge</td><td>current permits in use</td></tr>
-    <tr><td>resilience.ratelimiter.remaining_permits</td><td>gauge</td><td>—</td></tr>
-    <tr><td>resilience.policy.validation_warnings</td><td>counter</td><td>tags: outer, inner</td></tr>
+    <tr><td>resilience.retry.failed_attempts</td><td>counter</td><td>one per failed attempt. Tag: cause</td></tr>
+    <tr><td>resilience.retry.succeeded</td><td>counter</td><td>one per successful call</td></tr>
+    <tr><td>resilience.retry.exhausted</td><td>counter</td><td>calls that ran out of attempts. Tag: cause</td></tr>
+    <tr><td>resilience.retry.not_retryable</td><td>counter</td><td>calls whose failure is not retried. Tag: cause</td></tr>
+    <tr><td>resilience.retry.interrupted</td><td>counter</td><td>calls cancelled by an interrupt. Tag: cause</td></tr>
+    <tr><td>resilience.timeout.duration</td><td>timer</td><td>calls that finished in time</td></tr>
+    <tr><td>resilience.timeout.failed</td><td>counter</td><td>calls that failed before the limit. Tag: cause</td></tr>
+    <tr><td>resilience.timeout.timed_out</td><td>counter</td><td>calls that reached the limit</td></tr>
+    <tr><td>resilience.timeout.abandoned</td><td>counter</td><td>operations that finished after the limit. Tag: outcome (SUCCEEDED, FAILED)</td></tr>
+    <tr><td>resilience.circuitbreaker.state</td><td>gauge</td><td>0 is Closed, 1 is Open and 2 is HalfOpen</td></tr>
+    <tr><td>resilience.circuitbreaker.failure_rate</td><td>gauge</td><td>from 0 to 1</td></tr>
+    <tr><td>resilience.circuitbreaker.transitions</td><td>counter</td><td>tags: to (OPEN, HALF_OPEN, CLOSED) and reason, which is NONE unless the circuit opens</td></tr>
+    <tr><td>resilience.circuitbreaker.closed_test_calls</td><td>counter</td><td>successful test calls that closed the circuit</td></tr>
+    <tr><td>resilience.circuitbreaker.calls</td><td>timer</td><td>tag: outcome (SUCCEEDED, FAILED)</td></tr>
+    <tr><td>resilience.circuitbreaker.rejected</td><td>counter</td><td>calls that never ran. Tag: phase (OPEN, HALF_OPEN)</td></tr>
+    <tr><td>resilience.bulkhead.active_calls</td><td>gauge</td><td>permits in use</td></tr>
+    <tr><td>resilience.bulkhead.calls</td><td>counter</td><td>tag: outcome (PERMITTED, REJECTED)</td></tr>
+    <tr><td>resilience.ratelimiter.remaining_permits</td><td>gauge</td><td>permits left in the current window</td></tr>
+    <tr><td>resilience.ratelimiter.calls</td><td>counter</td><td>tag: outcome (PERMITTED, REJECTED)</td></tr>
+    <tr><td>resilience.policy.validation_warnings</td><td>counter</td><td>tags: outer, inner. It has no name tag</td></tr>
   </tbody>
 </table>
 </div>
 
-A broken backend never breaks the call it's observing — a failure inside `observe(...)` is caught,
+The `cause` tag is off by default. To turn it on, pass the exception types you want to tell apart. Any other exception
+is reported as `other`:
+
+```java
+var metrics = new ResilienceMetrics(sink, Set.of(IOException.class, ResilientTimeoutException.class));
+```
+
+A broken backend never breaks the call it's observing — a failure inside the sink is caught,
 logged at `WARN`, and the protected call proceeds unaffected.
 
 </div>

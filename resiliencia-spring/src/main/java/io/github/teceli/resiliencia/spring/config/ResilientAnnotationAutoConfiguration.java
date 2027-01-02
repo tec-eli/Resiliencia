@@ -11,10 +11,10 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Role;
 
 /**
- * Autoconfigures the {@link AnnotationResilientAdvisor} beans backing the single-pattern
- * annotations ({@code @Retry}, {@code @CircuitBreaker}, {@code @Timeout}, {@code @Bulkhead},
- * {@code @RateLimiter}) and, via {@link ResilientAnnotationAutoProxyRegistrar}, the Spring AOP
- * infrastructure that applies them. Picked up automatically on the classpath through
+ * Autoconfigures the {@link AnnotationResilientAdvisor} bean backing {@code @Retry}, the only
+ * single-pattern annotation available so far, and, via
+ * {@link ResilientAnnotationAutoProxyRegistrar}, the Spring AOP infrastructure that applies it.
+ * Picked up automatically on the classpath through
  * {@code META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports} — no
  * action required from the consumer.
  */

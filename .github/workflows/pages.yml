@@ -3,6 +3,9 @@ name: Deploy GitHub Pages
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: pages
   cancel-in-progress: false
@@ -15,9 +18,11 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up JDK 21
-        uses: actions/setup-java@dd06d9cba3e5552c54d9f8ea23572deb30010f7c # v5
+        uses: actions/setup-java@dd06d9cba3e5552c54d9f8ea23572deb30010f7c # v6.0.0
         with:
           distribution: temurin
           java-version: '21'
@@ -25,9 +30,9 @@ jobs:
 
       - name: Generate aggregated Javadoc
         run: |
-          mvn -B -pl '!resiliencia-stress,!resiliencia-examples' \
+          mvn -B -pl '!resiliencia-stress,!resiliencia-examples,!resiliencia-spring' \
             javadoc:aggregate \
-            -Dstylesheetfile="${{ github.workspace }}/site/_legacy/resiliencia-javadoc.css"
+            -Dstylesheetfile="${{ github.workspace }}/site/javadoc/resiliencia-javadoc.css"
 
       - name: Copy Javadoc into Docusaurus static assets
         run: |
@@ -37,7 +42,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: '20'
+          node-version: '24'
           cache: npm
           cache-dependency-path: site/package-lock.json
 

@@ -13,8 +13,8 @@
     <packaging>jar</packaging>
 
     <name>Resiliencia :: Core</name>
-    <description>Foundational types for the resiliencia library: the Resilient execution contract, the sealed
-        Outcome result type, the exception hierarchy, and the pattern/metrics SPI. Zero external dependencies.
+    <description>Core types of Resiliencia, a library of resilience patterns for Java 21 built on virtual threads.
+        To use the patterns, add resiliencia-patterns. No external dependencies.
     </description>
 
     <scm>
@@ -33,7 +33,6 @@
         <dependency>
             <groupId>org.assertj</groupId>
             <artifactId>assertj-core</artifactId>
-            <version>3.27.7</version>
             <scope>test</scope>
         </dependency>
     </dependencies>

@@ -1,10 +1,8 @@
 name: Static Analysis
 
 on:
-  push:
-    branches: [ main ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, develop ]
 
 permissions:
   contents: read
@@ -13,19 +11,17 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  SONAR_TOKEN: ${{ secrets.SONARCLOUD_TOKEN }}
-  SONAR_HOST_URL: https://sonarcloud.io
-
 jobs:
   spotbugs-pmd:
     runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up Java 21
-        uses: actions/setup-java@dd06d9cba3e5552c54d9f8ea23572deb30010f7c # v5
+        uses: actions/setup-java@dd06d9cba3e5552c54d9f8ea23572deb30010f7c # v6.0.0
         with:
           java-version: '21'
           distribution: 'temurin'
@@ -36,20 +32,14 @@ jobs:
       - name: Install
         run: mvn -B install -DskipTests
 
-      # Skips modules that are still source-less skeletons (module-info only) — SpotBugs/PMD have
-      # nothing to analyze there — and resiliencia-stress, whose jcstress harness classes are
-      # annotation-processor-generated, not hand-written, and already exempt from per-PR gating.
+      # Skips the framework integrations, which are not ready yet, and resiliencia-stress, whose
+      # jcstress harness classes are annotation-processor-generated, not hand-written.
       - name: SpotBugs
         run: >
-          mvn -B -pl '!resiliencia-metrics,!resiliencia-micrometer,!resiliencia-opentelemetry,
-          !resiliencia-spring,!resiliencia-quarkus,!resiliencia-micronaut,!resiliencia-stress'
+          mvn -B -pl '!resiliencia-spring,!resiliencia-quarkus,!resiliencia-micronaut,!resiliencia-stress'
           com.github.spotbugs:spotbugs-maven-plugin:check
 
       - name: PMD
         run: >
-          mvn -B -pl '!resiliencia-metrics,!resiliencia-micrometer,!resiliencia-opentelemetry,
-          !resiliencia-spring,!resiliencia-quarkus,!resiliencia-micronaut,!resiliencia-stress'
+          mvn -B -pl '!resiliencia-spring,!resiliencia-quarkus,!resiliencia-micronaut,!resiliencia-stress'
           org.apache.maven.plugins:maven-pmd-plugin:check
-
-      - name: Run Tests and SonarCloud Scan
-        run: mvn -B clean verify org.sonarsource.scanner.maven:sonar-maven-plugin:sonar -Dsonar.projectKey=tec-eli_Resiliencia -Dsonar.organization=tec-eli

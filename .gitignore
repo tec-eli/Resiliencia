@@ -46,11 +46,11 @@ build/
 
 ### INTERNAL ###
 
-./internal
+/internal/
 
 ### GitHub Page ###
 
-./_site
+/_site/
 /site/node_modules/
 /site/.docusaurus/
 

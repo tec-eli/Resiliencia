@@ -4,18 +4,19 @@ import io.github.teceli.resiliencia.core.spi.ResilienceEvent;
 
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 
 /**
- * A {@link ResilienceEvent.Listener} that records every event it receives, in arrival order,
- * for assertion in tests. Thread-safe: patterns may emit from any calling thread, including
- * concurrently under jcstress-style tests.
+ * Records every event it receives, in arrival order, for assertion in tests. Subscribe it with
+ * {@code pattern.events().subscribe(listener)}, to as many patterns as needed. Thread-safe: patterns may
+ * emit from any calling thread.
  */
-public final class CapturingListener implements ResilienceEvent.Listener {
+public final class CapturingListener implements Consumer<ResilienceEvent> {
 
     private final List<ResilienceEvent> events = new CopyOnWriteArrayList<>();
 
     @Override
-    public void onEvent(ResilienceEvent event) {
+    public void accept(ResilienceEvent event) {
         events.add(event);
     }
 
@@ -29,6 +30,9 @@ public final class CapturingListener implements ResilienceEvent.Listener {
         return events.stream().filter(type::isInstance).map(type::cast).toList();
     }
 
+    /**
+     * How many events were received so far.
+     */
     public int count() {
         return events.size();
     }

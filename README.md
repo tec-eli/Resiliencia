@@ -3,6 +3,8 @@
 ![resiliencia](docs/assets/resiliencia-banner.png)
 
 > Engineered to endure.
+>
+> **Resilience patterns for Java 21, built on virtual threads.**
 
 [![License](https://badgen.net/badge/license/Apache%202.0/blue)](https://opensource.org/licenses/Apache-2.0)
 [![Java](https://badgen.net/badge/java/21%2B/orange)](https://openjdk.org/projects/jdk/21/)
@@ -11,7 +13,7 @@
 [![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=tec-eli_Resiliencia&metric=alert_status&token=18f4fe092678f4960cd01cfd2b44f5abc314b620)](https://sonarcloud.io/summary/new_code?id=tec-eli_Resiliencia)
 [![Trivy Vulnerability Scan](https://github.com/tec-eli/resiliencia/actions/workflows/security-scan.yml/badge.svg)](https://github.com/tec-eli/resiliencia/actions/workflows/security-scan.yml)
 [![OSS Index Dependency Scan](https://github.com/tec-eli/resiliencia/actions/workflows/ossindex.yml/badge.svg)](https://github.com/tec-eli/resiliencia/actions/workflows/ossindex.yml)
-[![OpenSSF Scorecard](https://badgen.net/badge/openssf%20scorecard/view%20report/blue)](https://scorecard.dev/viewer/?uri=github.com/tec-eli/Resiliencia)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/tec-eli/Resiliencia/badge)](https://scorecard.dev/viewer/?uri=github.com/tec-eli/Resiliencia)
 [![CodeQL](https://github.com/tec-eli/resiliencia/actions/workflows/codeql.yml/badge.svg)](https://github.com/tec-eli/resiliencia/actions/workflows/codeql.yml)
 [![Static Analysis](https://github.com/tec-eli/resiliencia/actions/workflows/quality.yml/badge.svg)](https://github.com/tec-eli/resiliencia/actions/workflows/quality.yml)
 
@@ -22,8 +24,8 @@
 
 **Resiliencia** brings Retry, Timeout, CircuitBreaker, Bulkhead, and RateLimiter to Java 21, built on virtual threads
 instead of thread pools and scheduler tricks — a timeout is a real interrupt, not a poll loop. Patterns compose into
-an explicit `Policy` chain, and that chain is checked when you build it: wire a `Retry` around an already-open
-`CircuitBreaker` and construction throws `InvalidPolicyException` instead of quietly burning your retry budget in
+an explicit `Policy` chain, and that chain is checked when you build it: put a `Bulkhead` around a `Timeout` and
+construction throws `InvalidPolicyException` instead of quietly letting more calls through than the limit in
 production. The Java Module System is enforced from the first commit, and the API leans on sealed interfaces,
 records, and pattern matching throughout.
 
@@ -34,60 +36,62 @@ records, and pattern matching throughout.
 ```xml
 <dependency>
     <groupId>io.github.tec-eli</groupId>
+    <artifactId>resiliencia-patterns</artifactId>
+    <version>1.0.0-beta.2</version>
+</dependency>
+<dependency>
+    <groupId>io.github.tec-eli</groupId>
     <artifactId>resiliencia-compose</artifactId>
     <version>1.0.0-beta.2</version>
 </dependency>
 ```
 
+`resiliencia-patterns` is enough to use a pattern on its own. `resiliencia-compose` adds `Policy`, to combine them.
+
 ### Single pattern
 
 ```java
-var retry = Retry.<String>create("api-fetch-retry")
+var retry = Retry.of("api-fetch-retry", RetryConfig.defaults()
     .withMaxAttempts(3)
-    .withInitialDelay(500);
+    .withInitialDelay(Duration.ofMillis(500)));
 
-String result = retry.call(() -> {
-    try {
-        return api.fetch();
-    } catch (IOException e) {
-        throw new UncheckedIOException(e);
-    }
-});
+String result = retry.call(() -> api.fetch());
+
+// For an operation that returns nothing
+retry.run(() -> mail.send(message));
 ```
 
-The default `shouldRetry` retries `IOException` and `UncheckedIOException`; operations cannot throw checked
-exceptions, so wrap them as above.
+If the operation fails, `call` throws its exception unchanged, and declares it when it is a checked one. The library
+throws an exception of its own, a `ResilientException`, only when it decides: a rejection, an expired timeout or a
+cancellation.
+
+The default `shouldRetry` retries `IOException` and `UncheckedIOException`.
 
 ### Composed policy
 
 ```java
-var policy = Policy.compose(circuitBreaker)
-                   .and(retry)
+var policy = Policy.compose(retry)
+                   .and(circuitBreaker)
                    .and(timeout);
 
-Resilient.Operation<String> fetch = () -> {
-    try {
-        return api.fetch();
-    } catch (IOException e) {
-        throw new UncheckedIOException(e);
-    }
-};
-
 // Blocking
-String result = policy.call(fetch);
+String result = policy.call(() -> api.fetch());
 
 // Async
-CompletableFuture<String> future = policy.callAsync(fetch);
+CompletableFuture<String> future = policy.callAsync(() -> api.fetch());
 
 // No exceptions — returns a typed result
-Outcome<String> outcome = policy.outcome(fetch);
+Outcome<String> outcome = policy.outcome(() -> api.fetch());
 
 switch (outcome) {
-    case Success<String> s  -> System.out.println(s.value());
-    case Failure<String> f  -> System.out.println("Error: " + f.cause().getMessage());
-    case TimedOut<String> t -> System.out.println("Timed out");
+    case Success<String>(var value) -> System.out.println(value);
+    case Failure<String>(ResilientTimeoutException e) -> System.out.println("Timed out");
+    case Failure<String>(var cause) -> System.out.println("Error: " + cause.getMessage());
 }
 ```
+
+A `Failure` carries exactly what `call` would have thrown. By default `Retry` does not retry timeouts; to retry them, include
+`ResilientTimeoutException` in `withShouldRetry`.
 
 ---
 
@@ -118,7 +122,7 @@ Published artifacts under `io.github.tec-eli`. `resiliencia-spring`, `resilienci
 | Bulkhead       | Concurrency limiter via semaphore                 |
 | RateLimiter    | Call frequency limiter                            |
 
-All five live in `resiliencia-patterns`, implement the same `Resilient` interface, and work standalone — no need to
+All five live in `resiliencia-patterns`, extend the same `Resilient` class, and work standalone — no need to
 compose them to use one.
 
 ---
@@ -130,7 +134,7 @@ explicitly — outermost to innermost, wrapping the call at the center. It isn't
 five combine.
 
 That order is meaningful, so `Policy` validates it as the chain is built. Some orderings have no legitimate use case
-— a `Retry` wrapping a `CircuitBreaker` would keep burning retry budget against a circuit that's already open — and
+— a `Bulkhead` wrapping a `Timeout` would release its permit while the operation may still be running — and
 are rejected at construction with `InvalidPolicyException`. Others are valid but non-default, and only logged as a
 `WARN`.
 
@@ -138,32 +142,37 @@ are rejected at construction with `InvalidPolicyException`. Others are valid but
 
 ## Metrics
 
-Patterns and `Policy` emit sealed events (`Snapshot`, `Counters`) for every state change — `resiliencia-metrics`
-turns those into counter/gauge/timer calls through one small, backend-neutral contract (`ResilienceMetrics`), without
-depending on any specific metrics library itself. `resiliencia-micrometer` and `resiliencia-opentelemetry` implement
-that contract against Micrometer's `MeterRegistry` and the OpenTelemetry SDK, respectively — pick a backend, or stay
-on the built-in `NoOpMetrics` and consume the events yourself.
+`resiliencia-metrics` maps every pattern to counters, timers and gauges, without depending on any metrics library.
+`ResilienceMetrics` does the mapping once and writes to a `MetricSink`, which each backend implements:
+`resiliencia-micrometer` and `resiliencia-opentelemetry`. Without metrics there is nothing to configure.
+
+```java
+var metrics = new ResilienceMetrics(new MicrometerMetricSink(meterRegistry));
+metrics.bind(circuitBreaker);
+metrics.bind(retry);
+```
 
 ---
 
 ## Micrometer
 
-`resiliencia-micrometer` implements `ResilienceMetrics` on top of a Micrometer `MeterRegistry` — every event becomes
-a counter, gauge, or timer tagged with the pattern instance's `name`. Timers never opt into percentile histograms or
-SLO buckets, and the gauge cache is bounded, so a misbehaving caller can't grow metrics cardinality without limit.
-Drop the module on the classpath and wire the resulting `ResilienceMetrics` into your patterns; `resiliencia-opentelemetry`
-covers the same contract for the OpenTelemetry SDK.
+`MicrometerMetricSink` records in a Micrometer `MeterRegistry`, with the `name` of the pattern instance as a tag. Its
+timers never opt into percentile histograms or SLO buckets. `OpenTelemetryMetricSink` does the same for the
+OpenTelemetry API.
 
 ---
 
 ## Design principles
 
 - **Java 21 is the baseline.** No compatibility shims, no legacy paths.
-- **Virtual threads are not optional.** All blocking operations run on virtual threads.
-- **Immutable configuration.** Pattern objects are created once and reused safely across threads.
+- **Virtual threads are not optional.** `Timeout` and `callAsync` run the operation on a new virtual thread. The rest runs
+  on the thread that makes the call, and blocks it while waiting, which is cheap if it is a virtual one.
+- **Immutable configuration.** Patterns are thread-safe: create each one once and reuse it.
 - **No global registry.** No hidden singletons. You own your instances.
-- **Unchecked exceptions only.** No checked exceptions in the public API.
-- **Zero external dependencies** in `resiliencia-core` and `resiliencia-patterns`.
+- **Your exceptions, unchanged.** A failure of the operation is never wrapped. The library's own exceptions are all
+  unchecked.
+- **Minimal dependencies.** None in `resiliencia-core`; only `slf4j-api`, for logging, in `resiliencia-patterns` and
+  `resiliencia-compose`.
 
 ---
 

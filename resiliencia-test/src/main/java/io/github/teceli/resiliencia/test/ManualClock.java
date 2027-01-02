@@ -2,6 +2,7 @@ package io.github.teceli.resiliencia.test;
 
 import io.github.teceli.resiliencia.core.spi.Clock;
 
+import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
@@ -12,7 +13,7 @@ import java.util.concurrent.locks.ReentrantLock;
  * {@link #advance} or when a pattern sleeps, so timing-based behavior (Retry backoff,
  * RateLimiter windows) can be asserted exactly and runs instantly.
  *
- * Thread-safe: patterns may read and sleep on this clock from multiple threads.
+ * <p>Thread-safe: patterns may read and sleep on this clock from multiple threads.
  */
 public final class ManualClock implements Clock {
 
@@ -64,22 +65,23 @@ public final class ManualClock implements Clock {
 
     /**
      * Does not block: advances the clock by the requested duration and returns immediately. Like
-     * {@link Thread#sleep(long)}, rejects a negative duration and throws if the calling thread is
+     * {@link Clock#systemClock()}, rejects a negative duration and throws if the calling thread is
      * interrupted, clearing its interrupt status.
      */
     @Override
-    public void sleep(long millis) throws InterruptedException {
-        if (millis < 0) {
-            throw new IllegalArgumentException("millis must not be negative");
+    public void sleep(Duration duration) throws InterruptedException {
+        if (duration.isNegative()) {
+            throw new IllegalArgumentException("duration must not be negative");
         }
         if (Thread.interrupted()) {
             throw new InterruptedException("interrupted before sleeping");
         }
-        advance(Duration.ofMillis(millis));
+        advance(duration);
     }
 
     /**
-     * Move the clock forward by the given duration.
+     * Move the clock forward by the given duration. A duration too long to represent moves it to the
+     * furthest time it can hold.
      */
     public void advance(Duration duration) {
         Objects.requireNonNull(duration, "duration must not be null");
@@ -88,16 +90,24 @@ public final class ManualClock implements Clock {
         }
         lock.lock();
         try {
-            now = now.plus(duration);
-            nanos += saturatedNanos(duration);
+            now = saturatedPlus(now, duration);
+            nanos = saturatedPlus(nanos, duration);
         } finally {
             lock.unlock();
         }
     }
 
-    private static long saturatedNanos(Duration duration) {
+    private static Instant saturatedPlus(Instant instant, Duration duration) {
         try {
-            return duration.toNanos();
+            return instant.plus(duration);
+        } catch (ArithmeticException | DateTimeException e) {
+            return Instant.MAX;
+        }
+    }
+
+    private static long saturatedPlus(long nanos, Duration duration) {
+        try {
+            return Math.addExact(nanos, duration.toNanos());
         } catch (ArithmeticException e) {
             return Long.MAX_VALUE;
         }

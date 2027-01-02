@@ -3,9 +3,10 @@
 Micronaut integration: declarative annotation support and DI wiring for `resiliencia-patterns` and
 `resiliencia-compose`.
 
-Depends on `resiliencia-patterns` and `resiliencia-compose`.
+**Not implemented yet.** The module is an empty skeleton that only depends on `resiliencia-core` and
+`resiliencia-patterns`. `resiliencia-compose` will be added with the implementation.
 
-## Scope
+## Planned scope
 
 - Micronaut bean factories wiring `Policy`/pattern beans from `application.yml`.
 - Declarative annotations for method-level application via AOP advice, as a convenience layer over the

@@ -1,6 +1,6 @@
 ---
 title: CircuitBreaker
-description: Monitors call outcomes and opens the circuit when failure or slow-call rates exceed configured thresholds.
+description: Monitors call outcomes and opens the circuit when failure or slow-call rates reach configured thresholds.
 ---
 
 import Link from '@docusaurus/Link';
@@ -11,7 +11,7 @@ import useBaseUrl from '@docusaurus/useBaseUrl';
 <p className="eyebrow">pattern</p>
 
 <div className="section-lede">
-  Monitors call outcomes and opens the circuit when failure or slow-call rates exceed
+  Monitors call outcomes and opens the circuit when failure or slow-call rates reach
   configured thresholds — preventing calls to a degraded downstream service from propagating load.
 </div>
 
@@ -25,9 +25,10 @@ import useBaseUrl from '@docusaurus/useBaseUrl';
   <img
     className="diagram-img"
     src={useBaseUrl('/img/circuit-breaker-diagram.svg')}
-    alt="State diagram: Closed transitions to Open when the failure or slow-call rate exceeds its
+    alt="State diagram: Closed transitions to Open when the failure or slow-call rate reaches its
       threshold. Open transitions to HalfOpen after waitDurationInOpenState elapses. HalfOpen transitions
-      to Closed when all permitted test calls succeed, or back to Open when any test call fails."
+      to Closed when all permitted test calls succeed, or back to Open when any test call fails, too many are
+      slow, or they do not finish in time."
   />
 </figure>
 <div className="diagram-legend">
@@ -35,10 +36,11 @@ import useBaseUrl from '@docusaurus/useBaseUrl';
   <span><span className="swatch failure" /> failure path (HalfOpen → Open)</span>
 </div>
 
-- **Closed → Open** — failure rate or slow-call rate exceeds its threshold, evaluated once the sliding window is full.
+- **Closed → Open** — failure rate or slow-call rate reaches its threshold, evaluated once the sliding window is full.
 - **Open → HalfOpen** — after `waitDurationInOpenState` elapses.
-- **HalfOpen → Closed** — all permitted test calls succeed.
-- **HalfOpen → Open** — any permitted test call fails.
+- **HalfOpen → Closed** — all permitted test calls succeed, and their slow-call rate is below its threshold.
+- **HalfOpen → Open** — any permitted test call fails, too many of them were slow, or they do not finish within
+  `maxWaitDurationInHalfOpenState`.
 
 </div>
 
@@ -49,12 +51,16 @@ import useBaseUrl from '@docusaurus/useBaseUrl';
 ## Behavior
 
 The CircuitBreaker maintains a sliding window of the last N call outcomes. After each call it
-recalculates the failure rate and the slow-call rate. If either rate exceeds its threshold, the circuit
+recalculates the failure rate and the slow-call rate. If either rate reaches its threshold, the circuit
 opens.
 
 When open, all calls are rejected immediately without executing the operation. After a configured wait,
-the circuit moves to half-open and allows a small number of test calls through. If those succeed, the
-circuit closes. If any fail, it opens again.
+the circuit moves to half-open and allows a small number of test calls through. If those succeed without being
+too slow, the circuit closes. Otherwise, it opens again.
+
+A test call that never returns cannot keep the circuit half-open forever. Once every test call has been let through,
+the circuit waits `maxWaitDurationInHalfOpenState` for them, counted from the last one, and then opens again. Set it
+above the time a healthy call normally takes.
 
 A name is required. It appears in events and exceptions to identify which breaker fired. The current
 state is inspectable at any time — the `Open` state carries the timestamp it was entered and
@@ -83,6 +89,9 @@ accumulated enough calls — before that, the circuit stays closed regardless of
 
 ## Configuration
 
+The options live in an immutable `CircuitBreakerConfig`. Each `withX` method returns a new configuration, and one
+configuration can be shared by several instances. Each instance keeps its own state.
+
 <div className="table-scroll">
 <table className="bom-table">
   <thead>
@@ -96,12 +105,15 @@ accumulated enough calls — before that, the circuit stays closed regardless of
     <tr><td>slidingWindowSize</td><td>no</td><td>Number of calls evaluated for rate calculation. Default: 10</td></tr>
     <tr><td>waitDurationInOpenState</td><td>no</td><td>Time in Open before transitioning to HalfOpen. Default: 60s</td></tr>
     <tr><td>permittedCallsInHalfOpenState</td><td>no</td><td>Test calls allowed in HalfOpen. Default: 3</td></tr>
-    <tr><td>recordOn</td><td>no</td><td>Exception types that count as failures. Default: any Exception</td></tr>
-    <tr><td>ignoreOn</td><td>no</td><td>Exception types that are not recorded</td></tr>
-    <tr><td>recordOnResult</td><td>no</td><td>Predicate — record a failure based on return value</td></tr>
-    <tr><td>withListener()</td><td>no</td><td>Subscribe to circuit events (e.g. Opened, Closed, CallRecorded)</td></tr>
+    <tr><td>maxWaitDurationInHalfOpenState</td><td>no</td><td>How long to wait for the test calls once all of them were let through, before opening again. Default: 60s</td></tr>
+    <tr><td>recordOn</td><td>no</td><td>Exception types that count as failures. An expired Timeout or an open circuit inside this one always counts, unless it is in ignoreOn. Default: any Exception</td></tr>
+    <tr><td>ignoreOn</td><td>no</td><td>Exception types that are not recorded. An Error always counts as a failure</td></tr>
+    <tr><td>recordOnResult</td><td>no</td><td>Result type and predicate — record a failure based on return value</td></tr>
     <tr><td>withClock()</td><td>no</td><td>Use a custom Clock instead of system (mainly for testing)</td></tr>
     <tr><td>state()</td><td>inspect</td><td>Get current state (Closed/Open/HalfOpen) with remaining wait</td></tr>
+    <tr><td>name() / config()</td><td>inspect</td><td>The name and the <code>CircuitBreakerConfig</code> of the instance</td></tr>
+    <tr><td>failureRate()</td><td>inspect</td><td>Fraction of failed calls in the current window</td></tr>
+    <tr><td>events()</td><td>inspect</td><td>Subscribe to circuit events (e.g. Opened, Closed, CallRecorded). Closing the returned subscription stops the delivery</td></tr>
   </tbody>
 </table>
 </div>
@@ -114,17 +126,20 @@ accumulated enough calls — before that, the circuit stays closed regardless of
 
 ## Events & failure
 
-- **Opened** — circuit transitioned to Open. Carries: name, reason.
-- **Closed** — circuit transitioned to Closed. Carries: name, number of successful test calls.
-- **HalfOpened** — circuit transitioned to HalfOpen. Carries: name.
-- **CallRecorded** — a call outcome was recorded. Carries: name, success/failure, elapsed time, current failure rate.
+- **Opened** — circuit transitioned to Open. Carries: timestamp, name, `reason`:
+  `FAILURE_RATE_EXCEEDED` or `SLOW_CALL_RATE_EXCEEDED` from Closed, `TEST_CALL_FAILED`,
+  `SLOW_CALL_RATE_EXCEEDED` or `HALF_OPEN_TIMEOUT` from HalfOpen.
+- **Closed** — circuit transitioned to Closed. Carries: timestamp, name, `successfulTestCalls`.
+- **HalfOpened** — circuit transitioned to HalfOpen. Carries: timestamp, name.
+- **CallRecorded** — a call outcome was recorded. Not emitted for a cancelled call, one in `ignoreOn`, or one that an
+  inner Bulkhead or RateLimiter rejected. Carries: timestamp, name, `successful`, `elapsed`, `failureRate`.
 - **Rejected** — a call was rejected without executing, because the circuit was Open or HalfOpen with no test-call permits left.
 
 <div style={{marginTop: '1rem'}}>
   Throws <code>CircuitBreakerOpenException</code> when a call is rejected — either the circuit is
-  Open, or it is HalfOpen with every permitted test call already issued. Fields: name, and, only for
-  the Open case, open since / remaining wait (both empty <code>Optional</code>s for a HalfOpen
-  rejection, which has nothing equivalent to report).
+  Open, or it is HalfOpen with every permitted test call already issued. Fields: <code>name()</code>, and, only
+  for the Open case, <code>openedAt()</code> and <code>remainingWait()</code> (both empty <code>Optional</code>s
+  for a HalfOpen rejection, which has nothing equivalent to report).
 </div>
 
 </div>

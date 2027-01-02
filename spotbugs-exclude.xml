@@ -20,9 +20,8 @@
     </Match>
 
     <!--
-        List-typed record components (e.g. the `listeners` field on every pattern) are defensively
-        copied with List.copyOf in the compact constructor, so the returned reference is already
-        unmodifiable — SpotBugs can't see through that factory call to know it's safe.
+        List fields returned by an accessor, such as the warnings of a Policy, are already unmodifiable.
+        SpotBugs can't see that.
     -->
     <Match>
         <Bug pattern="EI_EXPOSE_REP" />

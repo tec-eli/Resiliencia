@@ -14,22 +14,31 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  stress:
-    uses: ./.github/workflows/stress-tests.yml
-
   release:
-    needs: stress
     runs-on: ubuntu-latest
+    # The environment requires an approval, the last chance to stop a publication.
+    environment: release
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
+      # Runs before any step that receives credentials.
+      - name: Verify tag is on main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "Tag $GITHUB_REF_NAME points to a commit that is not on main" >&2
+            exit 1
+          fi
+
+      # No Maven cache: other workflows write it, and this job signs and publishes whatever it builds.
       - name: Set up Java 21
-        uses: actions/setup-java@dd06d9cba3e5552c54d9f8ea23572deb30010f7c # v5
+        uses: actions/setup-java@dd06d9cba3e5552c54d9f8ea23572deb30010f7c # v6.0.0
         with:
           java-version: '21'
           distribution: 'temurin'
-          cache: maven
           server-id: central
           server-username: MAVEN_CENTRAL_USERNAME
           server-password: MAVEN_CENTRAL_PASSWORD
@@ -47,11 +56,12 @@ jobs:
             exit 1
           fi
 
-      # Runs the full reactor: modules flagged maven.deploy.skip=true (spring, quarkus,
-      # micronaut, stress, examples) build and test but are not uploaded. -P release activates
-      # GPG signing. central-publishing-maven-plugin stages the bundle in the Central Publisher
-      # Portal; autoPublish=false means it still needs a manual "Publish" click there.
-      - name: Build, sign and stage on Central
+      # Runs the full reactor: the modules in excludeArtifacts (spring, quarkus, micronaut, stress,
+      # examples) build and test but are not uploaded. -P release activates
+      # GPG signing. central-publishing-maven-plugin uploads the bundle and publishes it once Central
+      # validates it. The step waits for that, so it only passes if the artifacts are published. If it
+      # fails after the upload, check the deployment in the Central Portal before running it again.
+      - name: Build, sign and publish to Central
         env:
           MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
           MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}

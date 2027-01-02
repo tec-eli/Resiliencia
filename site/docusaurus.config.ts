@@ -98,6 +98,10 @@ const config: Config = {
               label: 'Patterns',
               to: '/docs/patterns/circuit-breaker',
             },
+            {
+              label: 'Migration guides',
+              to: '/docs/migration/beta-1-to-beta-2',
+            },
           ],
         },
         {

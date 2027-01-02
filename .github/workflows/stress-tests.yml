@@ -1,16 +1,8 @@
 name: Stress Tests (jcstress)
 
 on:
-  push:
+  pull_request:
     branches: [ main ]
-    paths:
-      - '.github/workflows/stress-tests.yml'
-      - 'pom.xml'
-      - 'resiliencia-core/**'
-      - 'resiliencia-patterns/**'
-      - 'resiliencia-stress/**'
-  # Called by the release workflow, which only publishes if this passes.
-  workflow_call:
   workflow_dispatch:
     inputs:
       mode:
@@ -22,15 +14,43 @@ on:
 permissions:
   contents: read
 
+# A run takes about two hours, so a new push to the pull request replaces the run in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   jcstress:
     runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      # This job is a required check, so it has to report a result on every pull request. A path filter
+      # on the trigger would leave unrelated ones waiting forever; instead, they pass without testing.
+      # A pull request is checked out as a merge commit whose first parent is the target branch.
+      - name: Check whether the change needs stress tests
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            changed="$(git diff --name-only HEAD^1 HEAD)"
+            pattern='^(\.github/workflows/stress-tests\.yml|pom\.xml|resiliencia-(core|patterns|stress)/)'
+            if ! grep -qE "$pattern" <<< "$changed"; then
+              echo "No changes in core, patterns, stress or the root pom.xml: stress tests not needed."
+              echo "run=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          echo "run=true" >> "$GITHUB_OUTPUT"
 
       - name: Set up Java 21
-        uses: actions/setup-java@dd06d9cba3e5552c54d9f8ea23572deb30010f7c # v5
+        if: steps.scope.outputs.run == 'true'
+        uses: actions/setup-java@dd06d9cba3e5552c54d9f8ea23572deb30010f7c # v6.0.0
         with:
           java-version: '21'
           distribution: 'temurin'
@@ -39,6 +59,7 @@ jobs:
       # jcstress silently skips a test with more actors than the runner has CPUs, so a test that is
       # too big would pass without ever running.
       - name: Reject tests the runner would skip
+        if: steps.scope.outputs.run == 'true'
         run: |
           for file in $(grep -rl '@JCStressTest' resiliencia-stress/src); do
             actors=$(grep -c '^ *@Actor' "$file")
@@ -50,17 +71,19 @@ jobs:
 
       # Builds only what resiliencia-stress needs: itself and its own dependencies.
       - name: Build the stress module and its shaded jcstress jar
+        if: steps.scope.outputs.run == 'true'
         run: mvn -B -pl resiliencia-stress -am package -DskipTests
 
       # jcstress exits non-zero when any run produces a FORBIDDEN outcome, which fails this job.
       - name: Run jcstress
+        if: steps.scope.outputs.run == 'true'
         working-directory: resiliencia-stress
         env:
           MODE: ${{ inputs.mode || 'quick' }}
         run: java -jar target/resiliencia-stress-*-shaded.jar -m "$MODE"
 
       - name: Upload jcstress HTML report
-        if: always()
+        if: always() && steps.scope.outputs.run == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: jcstress-report

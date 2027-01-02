@@ -23,6 +23,7 @@
   align-items: center;
 }
 .nav a {
+  white-space: nowrap;
   text-decoration: none;
   font-family: var(--font-mono);
   font-size: .85rem;
@@ -63,8 +64,9 @@
   .nav {
     order: 3;
     width: 100%;
+    flex-wrap: wrap;
     justify-content: center;
-    gap: 1.1rem;
+    gap: .6rem 1.1rem;
     font-size: .8rem;
   }
 }

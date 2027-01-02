@@ -1,4 +1,4 @@
-cl# resiliencia-stress
+# resiliencia-stress
 
 Concurrency correctness tests for the resilience patterns, using [jcstress](https://github.com/openjdk/jcstress).
 
@@ -6,9 +6,9 @@ Unlike unit tests, these don't assert a single expected outcome — they run an 
 forks, deliberately reordering and interleaving instructions (via JIT stress flags), and check that only the
 outcomes listed as `@Outcome(expect = Expect.ACCEPTABLE)` are ever observed. Anything else fails the run.
 
-This module is **not published** to Maven Central (`maven.deploy.skip=true`). CI runs it in `quick` mode on merges
-to `main` that touch `core`, `patterns` or this module, and a release is only published if it passes. Results depend
-on the CPU/JIT behavior of the machine running them.
+This module is **not published** to Maven Central (`maven.deploy.skip=true`). CI runs it in `quick` mode only on
+pull requests to `main` that touch `core`, `patterns` or this module. It is a required check, so the merge waits
+for it. Merging and publishing do not run it again. Results depend on the CPU/JIT behavior of the machine running them.
 
 ## Running
 

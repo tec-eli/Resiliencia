@@ -27,8 +27,23 @@
     <properties>
         <!-- Early preview (only the Retry annotation is supported); not ready to publish. -->
         <maven.deploy.skip>true</maven.deploy.skip>
+        <!-- Its auto-configuration names a package-private class, which javac reports as not exported. -->
+        <maven.compiler.failOnWarning>false</maven.compiler.failOnWarning>
         <maven.javadoc.skip>false</maven.javadoc.skip>
     </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <!-- Keeps every Spring Framework module on one version, newer than the one Spring Boot brings. -->
+            <dependency>
+                <groupId>org.springframework</groupId>
+                <artifactId>spring-framework-bom</artifactId>
+                <version>7.0.12</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
 
     <dependencies>
         <dependency>
@@ -54,7 +69,6 @@
         <dependency>
             <groupId>org.springframework</groupId>
             <artifactId>spring-aop</artifactId>
-            <version>7.0.8</version>
         </dependency>
         <dependency>
             <groupId>org.jspecify</groupId>
@@ -70,7 +84,6 @@
         <dependency>
             <groupId>org.assertj</groupId>
             <artifactId>assertj-core</artifactId>
-            <version>3.27.7</version>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -82,13 +95,11 @@
         <dependency>
             <groupId>org.mockito</groupId>
             <artifactId>mockito-core</artifactId>
-            <version>5.14.1</version>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.mockito</groupId>
             <artifactId>mockito-junit-jupiter</artifactId>
-            <version>5.14.1</version>
             <scope>test</scope>
         </dependency>
     </dependencies>

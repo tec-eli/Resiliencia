@@ -1,13 +1,15 @@
 package io.github.teceli.resiliencia.compose;
 
 import io.github.teceli.resiliencia.core.api.Outcome;
+import io.github.teceli.resiliencia.core.api.PatternKind;
 import io.github.teceli.resiliencia.core.api.Resilient;
-import io.github.teceli.resiliencia.core.api.ResilientException;
+import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreaker;
 import io.github.teceli.resiliencia.patterns.retry.Retry;
+import io.github.teceli.resiliencia.patterns.retry.RetryConfig;
 import io.github.teceli.resiliencia.patterns.retry.RetryEvent;
-import io.github.teceli.resiliencia.patterns.retry.RetryExhaustedException;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -21,13 +23,50 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  */
 class PolicyTest {
     @Test
+    void should_returnEachResultType_when_samePolicyIsShared() {
+        var policy = Policy.compose(CircuitBreaker.of("breaker")).and(Retry.of("retry"));
+
+        String text = policy.call(() -> "a");
+        Integer number = policy.call(() -> 1);
+
+        assertThat(text).isEqualTo("a");
+        assertThat(number).isEqualTo(1);
+    }
+
+    @Test
+    void should_identifyItselfAsAPolicy_when_patternNameAndKindQueried() {
+        var policy = Policy.compose(Retry.of("retry"));
+
+        assertThat(policy.patternName()).isEqualTo("policy");
+        assertThat(policy.patternKind()).isEqualTo(PatternKind.CUSTOM);
+    }
+
+    @Test
+    void should_goThroughEveryPattern_when_operationReturnsNothing() {
+        var attempts = new AtomicInteger();
+        var retry = Retry.of("retry", RetryConfig.defaults()
+                .withInitialDelay(Duration.ofMillis(1))
+                .withShouldRetry(e -> true));
+        var breaker = CircuitBreaker.of("breaker");
+
+        Policy.compose(retry).and(breaker).run(() -> {
+            if (attempts.incrementAndGet() < 2) {
+                throw new IllegalStateException("boom");
+            }
+        });
+
+        assertThat(attempts).hasValue(2);
+        assertThat(breaker.failureRate()).isEqualTo(0.5);
+    }
+
+    @Test
     void should_composeRetryPattern_and_executeSuccessfully() {
         var counter = new AtomicInteger(0);
 
-        var retry = Retry.<String>create("retry-under-test")
+        var retry = Retry.of("retry-under-test", RetryConfig.defaults()
                 .withMaxAttempts(3)
-                .withInitialDelay(10)
-                .withShouldRetry(e -> true);
+                .withInitialDelay(Duration.ofMillis(10))
+                .withShouldRetry(e -> true));
 
         var policy = Policy.compose(retry);
 
@@ -45,15 +84,15 @@ class PolicyTest {
 
     @Test
     void should_throwException_when_policyFails() {
-        var retry = Retry.<String>create("retry-under-test")
+        var retry = Retry.of("retry-under-test", RetryConfig.defaults()
                 .withMaxAttempts(2)
-                .withInitialDelay(10)
-                .withShouldRetry(e -> true);
+                .withInitialDelay(Duration.ofMillis(10))
+                .withShouldRetry(e -> true));
 
         var policy = Policy.compose(retry);
 
-        assertThrows(RetryExhaustedException.class, () -> policy.call(() -> {
-            throw new RuntimeException("Always fails");
+        assertThrows(IllegalStateException.class, () -> policy.call(() -> {
+            throw new IllegalStateException("Always fails");
         }));
     }
 
@@ -61,10 +100,10 @@ class PolicyTest {
     void should_returnOutcome_when_usingOutcomeMethod() {
         var counter = new AtomicInteger(0);
 
-        var retry = Retry.<String>create("retry-under-test")
+        var retry = Retry.of("retry-under-test", RetryConfig.defaults()
                 .withMaxAttempts(3)
-                .withInitialDelay(10)
-                .withShouldRetry(e -> true);
+                .withInitialDelay(Duration.ofMillis(10))
+                .withShouldRetry(e -> true));
 
         var policy = Policy.compose(retry);
 
@@ -85,10 +124,10 @@ class PolicyTest {
     void should_chainMultiplePatterns_and_executeInOrder() {
         var callCount = new AtomicInteger(0);
 
-        var retry = Retry.<String>create("retry-under-test")
+        var retry = Retry.of("retry-under-test", RetryConfig.defaults()
                 .withMaxAttempts(2)
-                .withInitialDelay(10)
-                .withShouldRetry(e -> true);
+                .withInitialDelay(Duration.ofMillis(10))
+                .withShouldRetry(e -> true));
 
         var policy = Policy.compose(retry);
 
@@ -107,17 +146,17 @@ class PolicyTest {
     void should_handleComplexRetryScenario_withEventListener() {
         var events = new ArrayList<String>();
 
-        var retry = Retry.<Integer>create("retry-under-test")
+        var retry = Retry.of("retry-under-test", RetryConfig.defaults()
                 .withMaxAttempts(3)
-                .withInitialDelay(10)
-                .withListener(event -> {
-                    if (event instanceof RetryEvent.AttemptFailed) {
-                        events.add("attempt");
-                    } else if (event instanceof RetryEvent.Success) {
-                        events.add("success");
-                    }
-                })
-                .withShouldRetry(e -> true);
+                .withInitialDelay(Duration.ofMillis(10))
+                .withShouldRetry(e -> true));
+        retry.events().subscribe(event -> {
+            if (event instanceof RetryEvent.AttemptFailed) {
+                events.add("attempt");
+            } else if (event instanceof RetryEvent.Succeeded) {
+                events.add("success");
+            }
+        });
 
         var policy = Policy.compose(retry);
         var counter = new AtomicInteger(0);
@@ -164,36 +203,25 @@ class PolicyTest {
 
     @Test
     void should_throwOriginalExceptionType_when_composedPatternFails() {
-        var retry = Retry.<String>create("retry-under-test")
+        var retry = Retry.of("retry-under-test", RetryConfig.defaults()
                 .withMaxAttempts(2)
-                .withInitialDelay(10)
-                .withShouldRetry(e -> true);
+                .withInitialDelay(Duration.ofMillis(10))
+                .withShouldRetry(e -> true));
 
         var policy = Policy.compose(retry);
 
-        var exception = assertThrows(RetryExhaustedException.class, () -> policy.call(() -> {
+        var exception = assertThrows(IllegalStateException.class, () -> policy.call(() -> {
             throw new IllegalStateException("boom");
         }));
-        assertThat(exception)
-                .hasCauseInstanceOf(IllegalStateException.class);
-        assertThat(exception.attemptCount()).isEqualTo(2);
+        assertThat(exception).hasMessage("boom");
     }
 
     @Test
     void should_propagateOriginalRuntimeException_when_patternDoesNotWrap() {
-        Resilient<String> passthrough = new Resilient<>() {
+        Resilient passthrough = new Resilient() {
             @Override
-            public String call(Operation<String> operation) throws ResilientException {
+            public <T, X extends Exception> T call(Operation<T, X> operation) throws X {
                 return operation.execute();
-            }
-
-            @Override
-            public Outcome<String> outcome(Operation<String> operation) {
-                try {
-                    return new Outcome.Success<>(operation.execute());
-                } catch (Exception e) {
-                    return new Outcome.Failure<>(e);
-                }
             }
         };
 
@@ -214,7 +242,7 @@ class PolicyTest {
 
     @Test
     void should_throwNullPointerException_when_addingNullPattern() {
-        var retry = Retry.<String>create("retry-under-test").withMaxAttempts(1);
+        var retry = Retry.of("retry-under-test", RetryConfig.defaults().withMaxAttempts(1));
         var policy = Policy.compose(retry);
 
         assertThrows(NullPointerException.class, () ->
@@ -222,20 +250,11 @@ class PolicyTest {
     }
 
     @Test
-    void should_returnFailureWithOriginalCause_when_outcomeMethodUsedWithNonResilientException() {
-        var passthroughPattern = new Resilient<String>() {
+    void should_returnFailureWithOriginalCause_when_operationFailsAndOutcomeUsed() {
+        var passthroughPattern = new Resilient() {
             @Override
-            public String call(Operation<String> operation) throws ResilientException {
+            public <T, X extends Exception> T call(Operation<T, X> operation) throws X {
                 return operation.execute();
-            }
-
-            @Override
-            public Outcome<String> outcome(Operation<String> operation) {
-                try {
-                    return new Outcome.Success<>(operation.execute());
-                } catch (Exception e) {
-                    return new Outcome.Failure<>(e);
-                }
             }
         };
 
@@ -254,8 +273,10 @@ class PolicyTest {
 
     @Test
     void should_reportOwnDeadline_when_composedPatternHasOverallDeadline() {
-        var retryWithDeadline = Retry.<String>create("retry-under-test").withMaxAttempts(2).withInitialDelay(10)
-                .withOverallDeadline(5_000);
+        var retryWithDeadline = Retry.of("retry-under-test", RetryConfig.defaults()
+                .withMaxAttempts(2)
+                .withInitialDelay(Duration.ofMillis(10))
+                .withOverallDeadline(Duration.ofMillis(5_000)));
 
         var policy = Policy.compose(retryWithDeadline);
 
@@ -264,7 +285,9 @@ class PolicyTest {
 
     @Test
     void should_reportNoOwnDeadline_when_noComposedPatternHasOne() {
-        var retry = Retry.<String>create("retry-under-test").withMaxAttempts(2).withInitialDelay(10);
+        var retry = Retry.of("retry-under-test", RetryConfig.defaults()
+                .withMaxAttempts(2)
+                .withInitialDelay(Duration.ofMillis(10)));
 
         var policy = Policy.compose(retry);
 
@@ -273,8 +296,10 @@ class PolicyTest {
 
     @Test
     void should_reportOwnDeadline_when_deadlineIsOnlyInsideNestedPolicy() {
-        var retryWithDeadline = Retry.<String>create("retry-under-test").withMaxAttempts(2).withInitialDelay(10)
-                .withOverallDeadline(5_000);
+        var retryWithDeadline = Retry.of("retry-under-test", RetryConfig.defaults()
+                .withMaxAttempts(2)
+                .withInitialDelay(Duration.ofMillis(10))
+                .withOverallDeadline(Duration.ofMillis(5_000)));
         var nestedPolicy = Policy.compose(retryWithDeadline);
 
         var outerPolicy = Policy.compose(nestedPolicy);
@@ -282,23 +307,14 @@ class PolicyTest {
         assertThat(outerPolicy.hasOwnDeadline()).isTrue();
     }
 
-    private static Resilient<String> recordingPattern(List<String> callOrder, String name) {
-        return new Resilient<>() {
+    private static Resilient recordingPattern(List<String> callOrder, String name) {
+        return new Resilient() {
             @Override
-            public String call(Operation<String> operation) throws ResilientException {
+            public <T, X extends Exception> T call(Operation<T, X> operation) throws X {
                 callOrder.add(name + "-before");
-                try {
-                    var result = operation.execute();
-                    callOrder.add(name + "-after");
-                    return result;
-                } catch (Exception e) {
-                    throw new ResilientException(name + " failed", e);
-                }
-            }
-
-            @Override
-            public Outcome<String> outcome(Operation<String> operation) {
-                throw new UnsupportedOperationException();
+                var result = operation.execute();
+                callOrder.add(name + "-after");
+                return result;
             }
         };
     }

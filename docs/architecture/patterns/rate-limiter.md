@@ -1,59 +1,87 @@
 # Spec — RateLimiter
 
-Limits the frequency of calls over a time window. Callers wait for a permit; if none is available within the configured
-timeout, the call is rejected.
+Limits the frequency of calls over a time window. Callers wait for a permit; if none is available in time, the call is
+rejected.
+
+```java
+var rateLimiter = RateLimiter.of("payments", RateLimiterConfig.of(100, Duration.ofSeconds(1)));
+```
 
 ---
 
 ## Behavior
 
-Permits are issued up to `limit` per `period`. At the start of each period the full permit count is
-restored. Unused permits do not carry over to the next period.
+Up to `limit` permits are issued per `period`. At the start of each period the full count is restored. Unused permits do
+not carry over.
 
-When a call arrives, it attempts to acquire a permit. If one is available, the call proceeds immediately. If not, the
-caller waits up to `maxWait`. If no permit becomes available within that window, the call is rejected.
+If a permit is available, the call proceeds immediately. If not, the caller waits up to `maxWait`, and is rejected if no
+permit can become available in that time. With `maxWait` at zero, it is rejected immediately. Waits are not rounded, so
+a wait shorter than a millisecond is respected.
 
-`maxWait` of zero means reject immediately if no permit is available.
+### Composition
+
+In the recommended order, RateLimiter sits inside Retry and CircuitBreaker:
+
+- Every real call uses up quota, retries included.
+- With a `maxWait` above zero, the wait counts as part of the call's duration in the CircuitBreaker, so it can make a
+  call slow.
+
+This assumes outgoing calls. To limit **incoming** calls, put the RateLimiter outermost by hand with `Policy.compose`.
+
+- If a Timeout outside expires while the call waits for a permit, the wait ends and `Rejected` is emitted. The caller gets
+  `RateLimitExceededException`, unless an earlier attempt already ran or the patterns were nested by hand instead of
+  with `Policy`. In both cases it gets `ResilientTimeoutException`.
+
+### Cancellation
+
+If the thread is interrupted while waiting for a permit, `CancelledException` is thrown and no event is emitted. If it
+was already interrupted before the call, the same happens without using a permit.
 
 ### Extreme values
 
-`Instant` arithmetic (`plus`) throws `ArithmeticException` on `long` overflow and `DateTimeException` when the
-result falls outside `Instant`'s representable range — both reachable in practice: a huge `maxWait`, a period left
-idle for centuries, or a custom `Clock` (a documented extension point) returning an `Instant` near `Instant.MAX`.
-RateLimiter never lets either escape:
+Windows and waits are measured in nanoseconds with `Clock.nanoTime()`, a monotonic reading, so changing the system
+clock never moves a window or a deadline. Readings are only ever compared as differences, because a single one has no
+meaning and may be negative. Huge durations never make a call throw:
 
-- Durations that would overflow `Duration.toMillis()` are clamped to `Long.MAX_VALUE` millis first.
-- Any `Instant.plus` that would still overflow is either clamped to `Instant.MAX` (`safePlus`, used for deadlines —
-  an unreachable deadline just means the wait is correctly never satisfied) or treated as "unreachable, reject
-  immediately" (the next window's start, in `tryAcquire` — no `maxWait`, however generous, could wait that out) or
-  falls back to resetting the window straight to the current instant (`advanceWindow`, for idle periods so long that
-  even the clamped elapsed duration can't be multiplied back into a valid `Instant`).
-
-This mirrors `CircuitBreaker.openDeadline()`, which handles the same `Instant`-near-`Instant.MAX` case the same way.
+- A `period` or `maxWait` too long to express in nanoseconds (about 292 years) is clamped to `Long.MAX_VALUE`.
+- Adding up the time until the next window saturates at the `long` limits instead of overflowing. If the next window
+  opens later than `maxWait` allows, the call is rejected immediately, without waiting.
+- After an idle time of any length, the window advances by whole periods, so windows stay aligned with the moment the
+  limiter was created.
 
 ---
 
 ## Configuration surface
 
-| Property  | Required | Description                                                                                                          |
-|-----------|----------|------------------------------------------------------------------------------------------------------------------------|
-| `name`    | yes      | Identifier used in events and exceptions (instance-specific). First positional argument of `of(name, limit, period)`, no wither |
-| `limit`   | yes      | Maximum calls allowed per period                                                                                     |
-| `period`  | yes      | How often the permit count resets                                                                                    |
-| `maxWait` | no       | How long to wait for a permit before rejecting. Default: no wait                                                     |
+`RateLimiterConfig.of(int, Duration)`, refined with `withX` methods:
+
+| Property  | Description                                                       | Default      |
+|-----------|-------------------------------------------------------------------|--------------|
+| `limit`   | Maximum calls allowed per period. Must be >= 1                    | required     |
+| `period`  | How often the permit count resets. Must be > 0                    | required     |
+| `maxWait` | How long to wait for a permit before rejecting. Must be >= 0      | no wait      |
+| `clock`   | Time source for windows, waits and event timestamps               | system clock |
+
+The instance is created with `RateLimiter.of(name, config)`, and exposes `name()`, `config()`, `events()` and
+`remainingPermits()`. The last one reads the live window: once the period has passed, it returns the full limit, even if
+no call has arrived since. Reading it never uses a permit.
 
 ---
 
 ## Events
 
-Every `RateLimiterEvent` carries `name` (the identifier passed to `of(name, limit, period)`), in addition to the
-fields below.
+Every `RateLimiterEvent` carries the timestamp and `name()`.
 
-- **Permitted** — a permit was granted, call will proceed. Carries: remaining permits in this period.
-- **Rejected** — no permit available within timeout. Carries: estimated time until next permit.
+| Event       | When                                         | Also carries       |
+|-------------|----------------------------------------------|--------------------|
+| `Permitted` | A permit was granted; the call will proceed  | `remainingPermits` |
+| `Rejected`  | No permit could become available in time     | `estimatedWait`    |
 
 ---
 
 ## Failure
 
-Throws `RateLimiterException` when no permit is available within `maxWait`. Fields: name, limit, period, max wait.
+Throws `RateLimitExceededException` when no permit is available in time. Fields: name, limit, period, max wait and
+`estimatedWait`, the time left until the next window when the call was rejected, as in the `Rejected` event. It lets the
+caller answer with, for example, an HTTP `Retry-After`. It is not a guarantee: other calls can use up that window first.
+The operation was not executed.

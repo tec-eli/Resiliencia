@@ -41,24 +41,25 @@ before it:
 ```java
 import io.github.teceli.resiliencia.compose.Policy;
 
-var policy = Policy.compose(circuitBreaker)
-        .and(retry)
+var policy = Policy.compose(retry)
+        .and(circuitBreaker)
         .and(timeout);
 
 var order = policy.call(() -> api.fetchOrder(orderId));
 ```
 
-Here `circuitBreaker` sees every call first — if the circuit is open, nothing else in the chain
-runs. `retry` sits inside it, retrying only calls the circuit actually let through. `timeout` sits
-innermost, bounding each individual attempt.
+Here `retry` runs first, so each attempt goes through the rest of the chain. `circuitBreaker` sits
+inside it and counts every attempt; while the circuit is open, `retry` does not retry the rejection by
+default. `timeout` sits innermost, bounding each individual attempt.
 
 Don't want to think about ordering yourself? `Policy.useOptimumOrder(...)` takes any set of
-patterns and composes them in the library's recommended order — RateLimiter, CircuitBreaker,
-Bulkhead, Retry, Timeout, outermost to innermost — regardless of the order you pass them in:
+patterns and composes them in the recommended order for outgoing calls — Retry, CircuitBreaker,
+RateLimiter, Timeout, Bulkhead, outermost to innermost — regardless of the order you pass them in. To limit
+incoming calls, compose the RateLimiter outermost by hand instead:
 
 ```java
 var policy = Policy.useOptimumOrder(retry, circuitBreaker, timeout);
-// composed as circuitBreaker → retry → timeout, the same chain as above
+// composed as retry → circuitBreaker → timeout, the same chain as above
 ```
 
 </div>
@@ -70,25 +71,29 @@ var policy = Policy.useOptimumOrder(retry, circuitBreaker, timeout);
 Every `.and(pattern)` call checks the new pattern against everything already in the chain — not
 just the adjacent one. Two severities:
 
-- **Rejected at construction.** Retry wrapping CircuitBreaker throws `InvalidPolicyException` —
-  the retry loop would burn its attempt budget against an already-open circuit, which fails fast
-  on every attempt. There's no legitimate use case, so construction fails immediately:
+- **Rejected at construction.** Bulkhead wrapping Timeout throws `InvalidPolicyException`: when the timeout
+  expires, the permit is released while the operation may still be running, so more calls than the limit can
+  run at once:
 
   ```java
-  Policy.compose(retry).and(circuitBreaker);
-  // throws InvalidPolicyException — compose CircuitBreaker before Retry instead
+  Policy.compose(bulkhead).and(timeout);
+  // throws InvalidPolicyException — compose Timeout before Bulkhead instead
   ```
 
-- **Logged and allowed.** Timeout wrapping Retry logs a `WARN` via SLF4J but lets construction
-  proceed — valid for a per-attempt timeout, which is what's implemented today, but potentially a
-  mistake if an overall deadline across the whole retry loop was intended instead. Configuring
-  `Retry.withOverallDeadline(...)` suppresses the warning, since that Retry already bounds its own
-  total duration.
+  The same instance of a pattern can't be twice in the chain either, because each call would take two permits from it.
+  Two instances of the same pattern are fine, such as a limit per second and another per hour.
 
-A handful of other combinations follow the same two rules — Bulkhead wrapping CircuitBreaker or
-RateLimiter is rejected outright; Retry wrapping RateLimiter or Bulkhead only warns. In every case
-the message names the exact problem and the suggested fix, so there's no need to memorize the
-table — the library tells you at construction time.
+- **Reported and allowed.** An order that is valid but often a mistake is logged at `WARN` via SLF4J and kept in
+  `policy.warnings()`:
+  - Timeout wrapping Retry: the limit covers the whole retry loop, not each attempt. A Retry with
+    `RetryConfig.withOverallDeadline(...)` does not trigger it.
+  - Bulkhead wrapping CircuitBreaker or RateLimiter: calls that will be rejected use up a permit first.
+  - Bulkhead wrapping Retry: the permit is held while the call waits to retry.
+  - Retry wrapping Retry: the attempts multiply.
+  - Timeout directly wrapping another Timeout: only the shorter one has any effect.
+
+In every case the message names the exact problem and the suggested fix, so there's no need to memorize the
+list. A `Policy` inside another one is checked as if its patterns were in a flat chain.
 
 </div>
 
@@ -96,12 +101,15 @@ table — the library tells you at construction time.
 
 ## Call it
 
-`Policy` implements `Resilient<T>`, the same interface every individual pattern implements, so it
-supports all three call styles:
+`Policy` extends `Resilient`, the same class every individual pattern extends, so it
+supports the same ways to call it:
 
 ```java
 // Blocking
 var order = policy.call(() -> api.fetchOrder(orderId));
+
+// Blocking, for an operation that returns nothing
+policy.run(() -> mail.send(message));
 
 // Async
 CompletableFuture<Order> future = policy.callAsync(() -> api.fetchOrder(orderId));
@@ -110,14 +118,17 @@ CompletableFuture<Order> future = policy.callAsync(() -> api.fetchOrder(orderId)
 var outcome = policy.outcome(() -> api.fetchOrder(orderId));
 switch (outcome) {
     case Outcome.Success<Order>(var value) -> log.info("Got order {}", value);
+    case Outcome.Failure<Order>(ResilientTimeoutException e) -> log.warn("Timed out");
     case Outcome.Failure<Order>(var cause) -> log.warn("Failed", cause);
-    case Outcome.TimedOut<Order> ignored -> log.warn("Timed out");
 }
 ```
 
-`call` propagates whichever exception the innermost failing pattern throws — a
-`CircuitBreakerOpenException` from the circuit breaker, a `RetryExhaustedException` from the
-retry loop, and so on — unwrapped, so catching the specific exception type still works through a
-composed `Policy` exactly as it would against the pattern directly.
+If the operation fails, `call` throws its exception unchanged, whatever patterns are in the chain. A decision of the
+chain has its own exception: `CircuitBreakerOpenException` from the circuit breaker, `ResilientTimeoutException` from
+the timeout, and so on.
+
+A `Failure` carries exactly what `call` would have thrown. By default `Retry` does not
+retry timeouts; to retry them, include
+`ResilientTimeoutException` in `withShouldRetry`.
 
 </div>

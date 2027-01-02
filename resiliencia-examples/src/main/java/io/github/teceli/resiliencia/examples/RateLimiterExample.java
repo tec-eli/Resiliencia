@@ -1,8 +1,9 @@
 package io.github.teceli.resiliencia.examples;
 
 import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiter;
+import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiterConfig;
 import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiterEvent;
-import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimiterException;
+import io.github.teceli.resiliencia.patterns.ratelimiter.RateLimitExceededException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -13,7 +14,7 @@ import java.time.Duration;
  *
  * <ol>
  *   <li>Calls within the limit are permitted</li>
- *   <li>Calls beyond the limit are rejected with {@link RateLimiterException}</li>
+ *   <li>Calls beyond the limit are rejected with {@link RateLimitExceededException}</li>
  *   <li>The same rejection without exceptions, via {@code outcome()}</li>
  * </ol>
  */
@@ -29,8 +30,8 @@ public final class RateLimiterExample {
     public static void main(String[] args) {
         log.info("=== RateLimiter ===");
 
-        var limiter = RateLimiter.<String>of("public-api", LIMIT, PERIOD)
-                .withListener(event -> {
+        var limiter = RateLimiter.of("public-api", RateLimiterConfig.of(LIMIT, PERIOD));
+        limiter.events().subscribe(event -> {
                     if (event instanceof RateLimiterEvent.Permitted permitted) {
                         log.info("Permitted, {} permits remaining", permitted.remainingPermits());
                     } else if (event instanceof RateLimiterEvent.Rejected rejected) {
@@ -43,7 +44,7 @@ public final class RateLimiterExample {
         exampleOutcome(limiter);
     }
 
-    static void exampleWithinLimit(RateLimiter<String> limiter) {
+    static void exampleWithinLimit(RateLimiter limiter) {
         log.info("Example 1: Calls within the limit");
 
         for (var i = 1; i <= LIMIT; i++) {
@@ -51,17 +52,17 @@ public final class RateLimiterExample {
         }
     }
 
-    static void exampleRejected(RateLimiter<String> limiter) {
+    static void exampleRejected(RateLimiter limiter) {
         log.info("Example 2: Call beyond the limit");
 
         try {
             limiter.call(() -> "never runs");
-        } catch (RateLimiterException e) {
-            log.warn("Rejected: {}", e.getMessage());
+        } catch (RateLimitExceededException e) {
+            log.warn("Rejected: {}. Try again in {}", e.getMessage(), e.estimatedWait());
         }
     }
 
-    static void exampleOutcome(RateLimiter<String> limiter) {
+    static void exampleOutcome(RateLimiter limiter) {
         log.info("Example 3: Outcome instead of exceptions");
 
         var outcome = limiter.outcome(() -> "never runs");

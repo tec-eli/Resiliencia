@@ -1,6 +1,6 @@
 package io.github.teceli.resiliencia.patterns.bulkhead;
 
-import io.github.teceli.resiliencia.core.api.ResilientException;
+import io.github.teceli.resiliencia.core.api.RejectedException;
 
 import java.io.Serial;
 import java.time.Duration;
@@ -15,30 +15,41 @@ import java.util.Objects;
  * cardinality-bounded key/tag in metrics and logging; unbounded distinct names would cause
  * unbounded memory growth in metrics backends.
  */
-public final class BulkheadFullException extends ResilientException {
+public final class BulkheadFullException extends RejectedException {
 
     @Serial
     private static final long serialVersionUID = 1L;
 
-    private final String name;
     private final int maxConcurrentCalls;
     private final Duration maxWait;
 
+    /**
+     * A rejection by a full bulkhead.
+     *
+     * @param name               the name of the bulkhead
+     * @param maxConcurrentCalls the concurrency limit that was reached
+     * @param maxWait            the configured maximum wait for a permit
+     */
     public BulkheadFullException(String name, int maxConcurrentCalls, Duration maxWait) {
-        super("Bulkhead '" + Objects.requireNonNull(name, "name must not be null") + "' is full: "
+        this("Bulkhead '" + Objects.requireNonNull(name, "name must not be null") + "' is full: "
                 + maxConcurrentCalls + " concurrent calls in flight"
                 + (Objects.requireNonNull(maxWait, "maxWait must not be null").isZero()
-                        ? "" : ", no permit became available within " + maxWait));
-        this.name = name;
+                        ? "" : ", no permit became available (maximum wait " + maxWait + ")"),
+                name, maxConcurrentCalls, maxWait);
+    }
+
+    private BulkheadFullException(String message, String name, int maxConcurrentCalls, Duration maxWait) {
+        super(name, message);
         this.maxConcurrentCalls = maxConcurrentCalls;
         this.maxWait = maxWait;
     }
 
-    /**
-     * The bulkhead instance name.
-     */
-    public String name() {
-        return name;
+    /** The maximum wait did not pass, so the message must not blame it. */
+    static BulkheadFullException whenTimeoutExpired(String name, int maxConcurrentCalls, Duration maxWait) {
+        return new BulkheadFullException(
+                "Bulkhead '" + name + "' gave the call no permit before a timeout around it expired (limit of "
+                        + maxConcurrentCalls + " concurrent calls)",
+                name, maxConcurrentCalls, maxWait);
     }
 
     /**
@@ -49,7 +60,8 @@ public final class BulkheadFullException extends ResilientException {
     }
 
     /**
-     * How long the call waited for a permit before being rejected (zero means fail-fast).
+     * The configured maximum wait for a permit (zero means fail-fast). The call can have waited less if
+     * a timeout around the bulkhead expired first.
      */
     public Duration maxWait() {
         return maxWait;

@@ -3,9 +3,10 @@
 Quarkus integration: extension and declarative annotation support for `resiliencia-patterns` and
 `resiliencia-compose`.
 
-Depends on `resiliencia-patterns` and `resiliencia-compose`.
+**Not implemented yet.** The module is an empty skeleton that only depends on `resiliencia-core` and
+`resiliencia-patterns`. `resiliencia-compose` will be added with the implementation.
 
-## Scope
+## Planned scope
 
 - Quarkus extension (build-time processing + runtime config) wiring `Policy`/pattern beans from
   `application.properties`.

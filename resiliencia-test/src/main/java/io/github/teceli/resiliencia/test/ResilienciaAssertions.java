@@ -17,6 +17,9 @@ public final class ResilienciaAssertions {
     private ResilienciaAssertions() {
     }
 
+    /**
+     * Starts the assertions on an outcome.
+     */
     public static <T> OutcomeAssert<T> assertThat(Outcome<T> actual) {
         return new OutcomeAssert<>(actual);
     }

@@ -1,6 +1,7 @@
 package io.github.teceli.resiliencia.stress.circuitbreaker;
 
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreaker;
+import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreakerConfig;
 import io.github.teceli.resiliencia.patterns.circuitbreaker.CircuitBreakerEvent;
 import org.openjdk.jcstress.annotations.Actor;
 import org.openjdk.jcstress.annotations.Arbiter;
@@ -30,17 +31,9 @@ public class ConcurrentOutcomeRecordingTest {
     private final AtomicInteger recordedCount = new AtomicInteger(0);
     private final AtomicInteger finalRateObservedCount = new AtomicInteger(0);
 
-    private final CircuitBreaker<String> breaker = CircuitBreaker.<String>of("stress-outcome-recording")
+    private final CircuitBreaker breaker = CircuitBreaker.of("stress-outcome-recording", CircuitBreakerConfig.defaults()
         .withSlidingWindowSize(2)
-        .withFailureRateThreshold(1.0)
-        .withListener(event -> {
-            if (event instanceof CircuitBreakerEvent.CallRecorded recorded) {
-                recordedCount.incrementAndGet();
-                if (recorded.currentFailureRate() == 0.5) {
-                    finalRateObservedCount.incrementAndGet();
-                }
-            }
-        });
+        .withFailureRateThreshold(1.0));
 
     /**
      * Intentionally starts with an empty window to verify outcome recording atomicity from
@@ -48,6 +41,14 @@ public class ConcurrentOutcomeRecordingTest {
      * captures the race condition of concurrent success/failure recording with no prior history.
      */
     public ConcurrentOutcomeRecordingTest() {
+        breaker.events().subscribe(event -> {
+            if (event instanceof CircuitBreakerEvent.CallRecorded recorded) {
+                recordedCount.incrementAndGet();
+                if (recorded.failureRate() == 0.5) {
+                    finalRateObservedCount.incrementAndGet();
+                }
+            }
+        });
     }
 
     @Actor

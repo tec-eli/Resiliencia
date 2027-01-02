@@ -27,6 +27,12 @@ operational friction on the consumer that contradicts the project's existing sta
 burden (see `ARCHITECTURE.md`'s virtual-threads section, which rejected `--enable-preview` for the same reason).
 Not offered as an opt-in alternative either, to keep a single, well-understood AOP path.
 
+An annotation can be on the method itself, or on the interface or superclass method that it implements or overrides. The
+one closest to the implementation wins. This works with both kinds of proxy, as with `@Transactional`.
+
+Every attempt of a `@Retry` runs the interceptors inside it again. If `@Transactional` is inside, each attempt has its
+own transaction.
+
 ### Composing multiple patterns on one method
 
 A method is advised against a single named `Policy` bean, referenced by name:
@@ -42,8 +48,8 @@ or `Policy.useOptimumOrder(...)`), going through `Policy`'s existing order valid
 
 **Rejected:** stacking single-pattern annotations directly on a method with an explicit order
 (`@Retry(order=1) @CircuitBreaker(order=2)`). Execution order in that model is determined by Spring AOP advice
-precedence, which never passes through `Policy.ORDERING_RULES` — it would silently reopen the exact ordering
-footguns `Policy` was designed to reject or warn on (e.g. Retry wrapping CircuitBreaker), with no construction-time
+precedence, which never passes through `Policy`'s order validation — it would silently reopen the exact ordering
+footguns `Policy` was designed to reject or warn on (e.g. Bulkhead wrapping Timeout), with no construction-time
 guardrail and no flattening of nested `Policy` instances.
 
 Single-pattern annotations (`@Retry`, `@CircuitBreaker`, etc., see "YAML-driven pattern beans" below) remain valid
@@ -73,10 +79,9 @@ resiliencia:
       max-attempts: 3
 ```
 
-produces a `Retry` bean named `orderRetry`, built internally via the same fluent API a consumer would use by hand.
-Property binding maps to an internal configuration record per pattern (permitted by `ARCHITECTURE.md`'s fluent-API
-section: "Configuration records passed to a factory... may still exist as an internal implementation detail") — the
-record is never exposed as public API; it exists solely to translate bound properties into fluent-API calls.
+produces a `Retry` bean named `orderRetry`, equivalent to `Retry.of("orderRetry", config)`. The bound properties are
+translated into the pattern's public configuration type (`RetryConfig` here), so the options, defaults and validation
+are the same as when a consumer builds it by hand. The class that receives the properties is internal to this module.
 
 **`Policy` composition is explicitly out of this mechanism.** There is no YAML shape for declaring pattern order or
 building a `Policy`. Composition is Java-only, via the fluent API, as specified above. This boundary is intentional
@@ -86,23 +91,22 @@ YAML has no path to that validation.
 ### Auto-binding to observability backends
 
 If `resiliencia-micrometer` and/or `resiliencia-opentelemetry` are present on the classpath, and a corresponding
-`MeterRegistry` (or OTel equivalent) bean exists in the context, `resiliencia-spring` attaches the matching
-`ResilienceEvent.Listener` automatically — but **only to pattern beans this module itself creates from YAML**
-(see above). Detection uses `@ConditionalOnClass` against the concrete listener class from each backend module, so
+`MeterRegistry` (or OTel equivalent) bean exists in the context, `resiliencia-spring` binds them with
+`ResilienceMetrics.bind(...)` automatically — but **only pattern beans this module itself creates from YAML**
+(see above). Detection uses `@ConditionalOnClass` against the concrete `MetricSink` class of each backend module, so
 this compiles regardless of whether either backend module is present.
 
-Pattern beans a consumer constructs by hand in Java (`@Bean Retry paymentRetry() { ... }`) do **not** receive this
-listener automatically, regardless of classpath contents — the consumer attaches it explicitly via
-`.withListener(...)`. This is the same YAML-vs-hand-built boundary drawn for configuration above, applied
-consistently to observability wiring.
+Pattern beans a consumer constructs by hand in Java (`@Bean Retry paymentRetry() { ... }`) are **not** bound
+automatically, regardless of classpath contents — the consumer calls `ResilienceMetrics.bind(...)` explicitly. This is
+the same YAML-vs-hand-built boundary drawn for configuration above, applied consistently to observability wiring.
 
 ### Custom listener registration
 
-Consumer-defined `ResilienceEvent.Listener` beans (e.g. a custom audit listener) are **not** auto-discovered or
-auto-attached to any pattern bean, YAML-created or otherwise. The consumer wires them explicitly.
+Consumer-defined event listener beans (e.g. a custom audit listener) are **not** auto-discovered or
+auto-attached to any pattern bean, YAML-created or otherwise. The consumer wires them with `events().subscribe(...)`.
 
 This is a deliberate asymmetry with the observability auto-binding above, not an inconsistency: the observability
-case binds a single, known, project-owned listener class of narrow purpose (translating events to metrics). A
+case binds a single, known, project-owned class of narrow purpose (translating events to metrics). A
 consumer's custom listener is of arbitrary, unknown purpose and scope — auto-attaching it to every YAML-created
 pattern risks silent fan-out (a listener meant for one `CircuitBreaker` ending up wired to unrelated patterns too),
 compounded by the fact that the event/metrics contract already documents **no dedup guard for multi-registration**.
@@ -118,6 +122,11 @@ advice inspects the method's return type (cached per method after first resoluti
 Failures on the async path resolve via `future.completeExceptionally(...)`; they are never thrown from the advice
 itself on that path.
 
+### Failures
+
+The advice adds no exception of its own. A checked exception thrown by the method reaches the pattern, and then the
+caller, as it is, so `@Retry` retries an `IOException` by default. See "Failure contract" in `core/core.md`.
+
 **Reactor types (`Mono`/`Flux`) are out of scope** and require explicit future approval — they would introduce a new
 external dependency, which no decision here authorizes.
 
@@ -127,7 +136,7 @@ external dependency, which no decision here authorizes.
 
 | Property | Required | Description |
 |----------|----------|-------------|
-| `resiliencia.<pattern-type>.<name>.*` | no | Per-instance configuration for a single pattern bean, bound to that pattern's fluent-API options. `<pattern-type>` is one of `retry`, `circuit-breaker`, `timeout`, `bulkhead`, `rate-limiter`. |
+| `resiliencia.<pattern-type>.<name>.*` | no | Per-instance configuration for a single pattern bean, bound to the options of that pattern's configuration type. `<pattern-type>` is one of `retry`, `circuit-breaker`, `timeout`, `bulkhead`, `rate-limiter`. |
 
 There is no property namespace for `Policy` composition or ordering.
 
@@ -155,26 +164,25 @@ build-time weaving step) is exactly the category of consumer-facing operational 
 rejected elsewhere (`ARCHITECTURE.md`, virtual-threads section, rejecting `--enable-preview` for the same reason).
 
 **Single-`Policy`-bean composition over stacked annotations.** Stacked annotations with an `@Order`-style attribute
-would determine execution order via Spring AOP advice precedence — a mechanism with no relationship to
-`Policy.ORDERING_RULES`. Adopting it would silently reopen the ordering footguns `Policy` exists to catch
-(`InvalidPolicyException` for pairs with no legitimate use, `WARN` for risky-but-valid pairs), including the
-transitive and nested-`Policy`-flattening checks specified in `compose/policy.md`. Referencing a single, already-
-validated `Policy` bean preserves those guarantees intact.
+would determine execution order via Spring AOP advice precedence — a mechanism with no relationship to `Policy`'s order
+validation. Adopting it would silently reopen the ordering footguns `Policy` exists to catch (`InvalidPolicyException`
+for an order that breaks a pattern's guarantee, `WARN` for risky-but-valid ones), including the transitive and
+nested-`Policy`-flattening checks specified in `compose/policy.md`. Referencing a single, already-validated `Policy`
+bean preserves those guarantees intact.
 
 **No standalone registry.** Though `ARCHITECTURE.md` permits integration modules to build one, doing so here would
 create a second name→instance mapping duplicating what `@Qualifier`/bean-name resolution already provides, once
 `Policy` beans are the unit of composition (previous decision) — solving a friction that Spring's own container
 already resolves.
 
-**YAML boundary drawn at individual patterns, not `Policy`.** `ARCHITECTURE.md` explicitly permits an internal
-configuration record behind the fluent API ("may still exist as an internal implementation detail"), which is what
-property binding is here — not a new public entry point. Composition validation is a construction-time concern with
-no natural YAML representation, so it stays Java-only. The same YAML-vs-hand-built line then governs observability
-auto-binding by extension: what the module builds from YAML, the module can also wire; what the consumer builds by
-hand, the consumer also wires.
+**YAML boundary drawn at individual patterns, not `Policy`.** Each pattern already has a public configuration type that
+properties can be translated into, so binding adds no new entry point. Composition validation is a construction-time
+concern with no natural YAML representation, so it stays Java-only. The same YAML-vs-hand-built line then governs
+observability auto-binding by extension: what the module builds from YAML, the module can also wire; what the consumer
+builds by hand, the consumer also wires.
 
 **Custom listeners require explicit wiring, deliberately inconsistent with backend auto-binding.** Auto-binding
-Micrometer/OTel listeners is safe because the module knows exactly which class it's attaching and why. Consumer
+Micrometer/OTel metrics is safe because the module knows exactly which class it's attaching and why. Consumer
 listeners are unknown in scope and purpose; auto-attaching them by type risks unintended fan-out across unrelated
 patterns, with no dedup guard in the underlying event contract to catch double-registration if a consumer also
 wires the same listener elsewhere.

@@ -1,24 +1,54 @@
 package io.github.teceli.resiliencia.compose;
 
 import io.github.teceli.resiliencia.core.api.PatternKind;
-import io.github.teceli.resiliencia.core.spi.ResilienceEvent;
-
-import java.time.Instant;
 
 /**
- * A pattern ordering that is allowed but easy to get wrong. The same problem is also logged as a warning.
- * Orderings that are rejected outright never produce this event.
- *
- * @param outer        the kind of the pattern sitting further out in the chain
- * @param inner        the kind of the pattern being added, sitting further in
- * @param problem      human-readable description of why this ordering is a footgun
- * @param suggestedFix human-readable suggestion for how to avoid it
+ * An order of patterns that is valid but often a mistake. It is also logged when the Policy is built.
  */
-public record PolicyValidationWarning(Instant timestamp, PatternKind outer, PatternKind inner, String problem,
-                                       String suggestedFix) implements ResilienceEvent {
+public final class PolicyValidationWarning {
+
+    private final PatternKind outer;
+    private final PatternKind inner;
+    private final String problem;
+    private final String suggestedFix;
+
+    PolicyValidationWarning(PatternKind outer, PatternKind inner, String problem, String suggestedFix) {
+        this.outer = outer;
+        this.inner = inner;
+        this.problem = problem;
+        this.suggestedFix = suggestedFix;
+    }
+
+    /**
+     * The kind of the pattern further out in the chain.
+     */
+    public PatternKind outer() {
+        return outer;
+    }
+
+    /**
+     * The kind of the pattern further in, closer to the operation.
+     */
+    public PatternKind inner() {
+        return inner;
+    }
+
+    /**
+     * Why this order is often a mistake.
+     */
+    public String problem() {
+        return problem;
+    }
+
+    /**
+     * How to avoid it.
+     */
+    public String suggestedFix() {
+        return suggestedFix;
+    }
 
     @Override
-    public String patternName() {
-        return "policy";
+    public String toString() {
+        return problem + ". " + suggestedFix + ".";
     }
 }
